@@ -16,7 +16,7 @@ type HuaweiGridCodeSelector struct {
 	WireType                       string
 }
 
-// HuaweiGridCodeRows exposes readable scalar rows and the original namespace
+// HuaweiGridCodeRows exposes readable native rows and the original namespace
 // settings for manual operations. The settings retain raw block access and
 // determine access from the selected card.
 func HuaweiGridCodeRows(card string) (roweval.Table[HuaweiGridCodeSelector], []huawei.GridCodeSetting) {
@@ -28,7 +28,7 @@ func HuaweiGridCodeRows(card string) (roweval.Table[HuaweiGridCodeSelector], []h
 		}
 		settings = append(settings, setting)
 		fn, address, width, err := setting.ReadSpan()
-		if err != nil || setting.Type == "MLD" || setting.Type == "BYTES" {
+		if err != nil {
 			continue
 		}
 		codec := "uint"
@@ -44,8 +44,13 @@ func HuaweiGridCodeRows(card string) (roweval.Table[HuaweiGridCodeSelector], []h
 			At:   HuaweiGridCodeSelector{wire.FunctionCode(fn), address, width, setting.Occurrence, setting.Type},
 			Wire: roweval.Layout{Width: 16 * width, Codec: codec, ByteOrder: "big", WordOrder: "high-first", BitOrder: "lsb"},
 		}
-		if gain, ok := setting.IntegerGain(); ok && gain != 1 {
-			p.Decode.Numeric = &roweval.Affine{Num: 1, Den: int64(gain)}
+		switch setting.Type {
+		case "MLD", "BYTES":
+			addGridCodeRawHook(&table, &p, 0, int(width))
+		default:
+			if gain, ok := setting.IntegerGain(); ok && gain != 1 {
+				p.Decode.Numeric = &roweval.Affine{Num: 1, Den: int64(gain)}
+			}
 		}
 		table.Native = append(table.Native, p)
 	}

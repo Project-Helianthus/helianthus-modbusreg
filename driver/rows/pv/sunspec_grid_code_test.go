@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
-	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
@@ -16,14 +16,14 @@ import (
 func TestSunSpecGridCodeNativeAccess(t *testing.T) {
 	var vectors struct {
 		Read []struct {
-			Name, NativeCoefficient, NativeUnit string
-			Model, Offset, Count, ScaleOffset   uint16
-			Occurrence                          uint32
-			NativeExponent10                    int32
-			WriteCoefficient                    int64
-			WriteExponent                       int16
-			Words                               map[uint16]uint16
-			WriteWords                          []uint16
+			Name, Point, Group, NativeCoefficient, NativeUnit string
+			Model, Offset, Count, ScaleOffset, Repeat         uint16
+			Occurrence                                        uint32
+			NativeExponent10                                  int32
+			WriteCoefficient                                  int64
+			WriteExponent                                     int16
+			Words                                             map[uint16]uint16
+			WriteWords                                        []uint16
 		}
 	}
 	data, err := os.ReadFile("sunspec_grid_code_vectors.json")
@@ -31,10 +31,6 @@ func TestSunSpecGridCodeNativeAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal(data, &vectors); err != nil {
-		t.Fatal(err)
-	}
-	registry, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV2)
-	if err != nil {
 		t.Fatal(err)
 	}
 	common := make([]uint16, 68)
@@ -46,6 +42,10 @@ func TestSunSpecGridCodeNativeAccess(t *testing.T) {
 				block[offset] = word
 			}
 			snapshot := replayDER(t, common, block)
+			registry, err := sunspec.NewStandardSunSpecDecoderRegistry(snapshot.Occurrences()[v.Occurrence-1].SchemaRevision)
+			if err != nil {
+				t.Fatal(err)
+			}
 			table, writes, err := SunSpecGridCodeRows(registry, snapshot, v.Occurrence)
 			if err != nil {
 				t.Fatal(err)
@@ -73,19 +73,38 @@ func TestSunSpecGridCodeNativeAccess(t *testing.T) {
 			if q == nil || q.Number.Coefficient != v.NativeCoefficient || q.Number.Exponent10 != v.NativeExponent10 || got.Native.Unit != v.NativeUnit {
 				t.Fatalf("native quantity = %+v", q)
 			}
+			for _, row := range table.Native {
+				if row.At == a.Selector {
+					scaleAt := SunSpecSelector{3, v.Model, v.Occurrence, v.ScaleOffset, 1}
+					checkGridScale(t, table.Native, row, v.Point, scaleAt)
+				}
+			}
+			for field, selector := range map[string]SunSpecSelector{
+				"function":   {4, v.Model, v.Occurrence, v.Offset, v.Count},
+				"model":      {3, 702, v.Occurrence, v.Offset, v.Count},
+				"occurrence": {3, v.Model, 1, v.Offset, v.Count},
+				"offset":     {3, v.Model, v.Occurrence, v.Offset + uint16(len(block)), v.Count},
+				"count":      {3, v.Model, v.Occurrence, v.Offset, v.Count + 1},
+			} {
+				a.Selector = selector
+				result, err := roweval.Evaluate(table, a)
+				if err != nil || result.Native != nil || result.Reason != roweval.ReasonNoMatch {
+					t.Fatalf("%s mismatch returned %+v, %v", field, result, err)
+				}
+			}
 			number := 0
 			for _, w := range writes {
-				field, _, _ := w.Point()
+				field, group, repeat := w.Point()
 				if field == "sunspec.der.v2.703.ESDlyRemTms" {
 					t.Fatal("read-only point gained a write")
 				}
-				if field != got.Native.RowID {
+				if field != strings.TrimSuffix(got.Native.RowID, fmt.Sprintf(".%d", v.Offset)) || group != v.Group || repeat != v.Repeat {
 					continue
 				}
 				number++
 				request, err := w.Encode(sunspec.Decimal{Coefficient: v.WriteCoefficient, Exponent: v.WriteExponent})
 				address := snapshot.Occurrences()[v.Occurrence-1].HeaderOffset + v.Offset
-				if err != nil || request.Function != 16 || request.Address != address || request.WordCount != v.Count || !reflect.DeepEqual(request.Words, v.WriteWords) {
+				if err != nil || request.Address != address || request.Function != 16 || request.WordCount != v.Count || !reflect.DeepEqual(request.Words, v.WriteWords) {
 					t.Fatalf("write request = %+v,%v", request, err)
 				}
 			}
@@ -170,16 +189,24 @@ func TestSunSpecGridCodeModelCoverage(t *testing.T) {
 func TestSunSpecGridCodeCurveReadAndWrite(t *testing.T) {
 	common := make([]uint16, 68)
 	common[0], common[1] = 1, 66
-	for _, v := range []struct{ id, length, offset, count uint16 }{{707, 20, 11, 1}, {708, 20, 11, 1}, {709, 23, 11, 2}} {
-		t.Run(fmt.Sprint(v.id), func(t *testing.T) {
+	for _, v := range []struct {
+		id, offset, count, high uint16
+		point, coefficient      string
+		encoded                 int64
+	}{
+		{707, 11, 1, 0, "V", "123", 123},
+		{707, 12, 2, 1, "Tms", "65659", 65659},
+		{708, 11, 1, 0, "V", "123", 123},
+	} {
+		t.Run(fmt.Sprintf("%d/%s", v.id, v.point), func(t *testing.T) {
 			registry, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV2)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, access := range []uint16{0, 1} {
-				block := make([]uint16, v.length+2)
-				block[0], block[1], block[5], block[6], block[7], block[9] = v.id, v.length, 1, 1, 65535, access
-				block[v.offset+v.count-1] = 123
+				block := make([]uint16, 22)
+				block[0], block[1], block[5], block[6], block[7], block[8], block[9] = v.id, 20, 1, 1, 65535, 65535, access
+				block[v.offset], block[v.offset+v.count-1] = v.high, 123
 				snapshot := replayDER(t, common, block)
 				table, writes, err := SunSpecGridCodeRows(registry, snapshot, 2)
 				if err != nil {
@@ -194,13 +221,19 @@ func TestSunSpecGridCodeCurveReadAndWrite(t *testing.T) {
 					payload = binary.BigEndian.AppendUint16(payload, word)
 				}
 				got, err := roweval.Evaluate(table, roweval.Acquired[SunSpecSelector]{Selector: SunSpecSelector{3, v.id, 2, v.offset, v.count}, Payload: payload, Descriptors: desc})
-				if err != nil || got.Native == nil || got.Native.Value == nil || got.Native.Value.Quantity == nil || got.Native.Value.Quantity.Number.Coefficient != "123" || got.Native.Value.Quantity.Number.Exponent10 != -1 {
+				if err != nil || got.Native == nil || got.Native.Value == nil || got.Native.Value.Quantity == nil || got.Native.Value.Quantity.Number.Coefficient != v.coefficient || got.Native.Value.Quantity.Number.Exponent10 != -1 {
 					t.Fatalf("curve read = %+v, %v", got, err)
+				}
+				if v.id == 707 {
+					checkGridStructuralRead(t, snapshot, got.Native.RowID, v.point, v.offset, v.count)
 				}
 				writable := false
 				for _, w := range writes {
-					req, err := w.Encode(sunspec.Decimal{Coefficient: 123, Exponent: -1})
+					req, err := w.Encode(sunspec.Decimal{Coefficient: v.encoded, Exponent: -1})
 					if err == nil && req.Address == snapshot.Occurrences()[1].HeaderOffset+v.offset {
+						if req.Function != 16 || req.WordCount != v.count || !reflect.DeepEqual(req.Words, block[v.offset:v.offset+v.count]) {
+							t.Fatalf("curve write = %+v", req)
+						}
 						writable = true
 					}
 				}
@@ -212,43 +245,149 @@ func TestSunSpecGridCodeCurveReadAndWrite(t *testing.T) {
 	}
 }
 
-func TestHuaweiGridCodeNativeAccess(t *testing.T) {
-	const card = "HA"
-	table, settings := HuaweiGridCodeRows(card)
-	if len(table.Bindings) != 0 {
-		t.Fatal("vendor grid-code semantic binding")
+func checkGridStructuralRead(t *testing.T, snapshot sunspec.ChainSnapshot, rowID, point string, offset, count uint16) {
+	t.Helper()
+	for _, projection := range sunspec.ProjectSunSpecStructuralFacts(snapshot) {
+		if projection.Ordinal() != 2 {
+			continue
+		}
+		for _, fact := range projection.Facts() {
+			span, ok := fact.OccurrenceSourceRange()
+			path, nested := fact.NestedPath()
+			if !ok || !nested || span.OccurrenceOffset() != uint32(offset) || span.WordCount() != uint32(count) {
+				continue
+			}
+			segments := path.Segments()
+			if rowID != fmt.Sprintf("%s.%d", fact.FieldID, offset) || len(segments) != 4 ||
+				segments[0].Name != "Crv" || segments[0].Index != 1 ||
+				segments[1].Name != "MustTrip" || segments[2].Name != "Pt" ||
+				segments[2].Index != 1 || segments[3].Name != point {
+				t.Fatalf("structural row = %s, path = %+v", rowID, segments)
+			}
+			return
+		}
 	}
-	desc := RegisterReadDescriptors[HuaweiGridCodeSelector]()
-	if err := roweval.ValidateTable(table, desc, roweval.Roles{}); err != nil {
+	t.Fatal("native selector has no structural fact")
+}
+
+func checkGridScale(t *testing.T, rows []roweval.NativeRow[SunSpecSelector], row roweval.NativeRow[SunSpecSelector], point string, scaleAt SunSpecSelector) {
+	t.Helper()
+	if row.SpecRef != point || row.Decode.Numeric == nil {
+		t.Fatalf("native point or scale mismatch: %+v", row)
+	}
+	for _, scale := range rows {
+		if scale.At == scaleAt && row.Decode.Numeric.ExponentRow == scale.ID {
+			return
+		}
+	}
+	t.Fatalf("no scale row at %+v for %s", scaleAt, row.ID)
+}
+
+func TestSunSpecGridCodeTextAndUnresolvedWordOrder(t *testing.T) {
+	var vectors struct {
+		Text struct {
+			Model, Length, CurveCountOffset, NameOffset uint16
+			NameWords, WriteWords                       []uint16
+			Text, Write                                 string
+		}
+		Raw []struct {
+			Model, Length, Offset uint16
+			Point, Text           string
+			Words                 []uint16
+		}
+	}
+	data, err := os.ReadFile("sunspec_grid_code_vectors.json")
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, v := range []struct {
-		address            uint16
-		key                string
-		readable, writable bool
-	}{
-		{40122, "ha.control.dispatch.40122", true, true},
-		{40200, "ha.control.dispatch.40200", false, true},
-	} {
-		var setting huawei.GridCodeSetting
-		for _, s := range settings {
-			if s.Key == v.key {
-				setting = s
-				break
+	if err := json.Unmarshal(data, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	common := make([]uint16, 68)
+	common[0], common[1] = 1, 66
+	registry, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desc := SunSpecDescriptors()
+	v := vectors.Text
+	t.Run("second-curve-name", func(t *testing.T) {
+		block := make([]uint16, v.Length+2)
+		block[0], block[1], block[v.CurveCountOffset] = v.Model, v.Length, 2
+		copy(block[v.NameOffset:], v.NameWords)
+		snapshot := replayDER(t, common, block)
+		legacy, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		table, writes, err := SunSpecGridCodeRows(legacy, snapshot, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		acquired := roweval.Acquired[SunSpecSelector]{Selector: SunSpecSelector{3, v.Model, 2, v.NameOffset, uint16(len(v.NameWords))}, Payload: gridCodePayload(block), Descriptors: desc}
+		assertGridText(t, table, acquired, v.Text)
+		acquired.Payload = acquired.Payload[:int(v.NameOffset)*2+2]
+		got, err := roweval.Evaluate(table, acquired)
+		if err != nil || got.Native == nil || got.Native.Value != nil {
+			t.Fatalf("truncated name = %+v, %v", got, err)
+		}
+		count := 0
+		for _, w := range writes {
+			req, err := w.Encode(v.Write)
+			if err != nil || req.Address != snapshot.Occurrences()[1].HeaderOffset+v.NameOffset {
+				continue
+			}
+			count++
+			if req.Function != 16 || req.WordCount != uint16(len(v.WriteWords)) || !reflect.DeepEqual(req.Words, v.WriteWords) {
+				t.Fatalf("text write = %+v", req)
 			}
 		}
-		if setting.Address != v.address || setting.Readable() != v.readable || setting.Writable() != v.writable {
-			t.Fatalf("setting = %+v", setting)
+		if count != 1 {
+			t.Fatalf("text write count = %d", count)
 		}
-		words, err := setting.EncodeWrite(1)
-		if err != nil || !reflect.DeepEqual(words, []uint16{1}) {
-			t.Fatalf("write = %v, %v", words, err)
-		}
-		got, err := roweval.Evaluate(table, roweval.Acquired[HuaweiGridCodeSelector]{
-			Selector: HuaweiGridCodeSelector{Function: 3, Address: v.address, WordCount: 1, WireType: setting.Type}, Payload: []byte{0, 1}, Descriptors: desc,
+	})
+	for _, v := range vectors.Raw {
+		t.Run(fmt.Sprintf("%d/%s", v.Model, v.Point), func(t *testing.T) {
+			block := make([]uint16, v.Length+2)
+			block[0], block[1], block[5], block[6], block[7], block[8] = v.Model, v.Length, 1, 1, 65535, 65534
+			copy(block[v.Offset:], v.Words)
+			snapshot := replayDER(t, common, block)
+			table, writes, err := SunSpecGridCodeRows(registry, snapshot, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertGridText(t, table, roweval.Acquired[SunSpecSelector]{
+				Selector: SunSpecSelector{3, v.Model, 2, v.Offset, uint16(len(v.Words))},
+				Payload:  gridCodePayload(block), Descriptors: desc,
+			}, v.Text)
+			for _, w := range writes {
+				field, _, _ := w.Point()
+				if strings.HasSuffix(field, "."+v.Point) {
+					t.Fatalf("unresolved word order offered an encoder: %s", field)
+				}
+			}
 		})
-		if err != nil || (got.Native != nil) != v.readable || got.Candidate != nil {
-			t.Fatalf("read = %+v, %v", got, err)
-		}
+	}
+}
+
+func gridCodePayload(words []uint16) []byte {
+	var payload []byte
+	for _, word := range words {
+		payload = binary.BigEndian.AppendUint16(payload, word)
+	}
+	return payload
+}
+
+func assertGridText[S comparable](t *testing.T, table roweval.Table[S], acquired roweval.Acquired[S], want string) {
+	t.Helper()
+	if len(table.Bindings) != 0 {
+		t.Fatal("grid-code semantic binding")
+	}
+	if err := roweval.ValidateTable(table, acquired.Descriptors, roweval.Roles{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := roweval.Evaluate(table, acquired)
+	if err != nil || got.Reason != roweval.ReasonNoBinding || got.Native == nil || got.Native.Value == nil || got.Native.Value.Text == nil || *got.Native.Value.Text != want {
+		t.Fatalf("native text = %+v, %v; want %q", got, err, want)
 	}
 }
