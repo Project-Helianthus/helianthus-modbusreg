@@ -1,3 +1,5 @@
+// Package evse maps passive legacy charger observations to native rows and
+// connector-scoped SemReg facts.
 package evse
 
 import (

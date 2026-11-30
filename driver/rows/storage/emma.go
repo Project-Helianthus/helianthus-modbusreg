@@ -1,3 +1,4 @@
+// Package storage maps Modbus storage observations to native rows and SemReg facts.
 package storage
 
 import (
