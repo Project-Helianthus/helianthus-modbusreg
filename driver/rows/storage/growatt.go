@@ -1,0 +1,82 @@
+package storage
+
+import (
+	"strconv"
+
+	wire "github.com/Project-Helianthus/helianthus-modbus"
+	producer "github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
+	"github.com/Project-Helianthus/helianthus-modbusreg/growatt"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
+)
+
+// RegisterSelector identifies the addressed slice of a register table.
+type RegisterSelector struct {
+	Table         wire.LogicalTable
+	Offset, Count uint16
+}
+
+// GrowattStatusWords returns the producer's named conditions and raw words.
+func GrowattStatusWords(status producer.NativeStatus) growatt.BMSStatusWords {
+	return status.Status.StatusWords
+}
+
+// GrowattCell retains the 1-based cell index, native value and register selector.
+type GrowattCell struct {
+	Index      int
+	Millivolts uint16
+	Selector   RegisterSelector
+}
+
+// GrowattCells retains the already acquired diagnostic and its valid extrema.
+// SpreadMillivolts is valid only when both extrema have a nonzero index.
+type GrowattCells struct {
+	Diagnostic       *growatt.BMSMultiGroupDiagnostic
+	Minimum, Maximum GrowattCell
+	SpreadMillivolts uint16
+}
+
+// GrowattCellRows consumes the diagnostic attached to the base observation.
+func GrowattCellRows(status producer.NativeStatus) GrowattCells {
+	if status.Diagnostic == nil {
+		return GrowattCells{}
+	}
+	diagnostic := status.Diagnostic.Typed
+	slices := diagnostic.RawSlices()
+	if len(slices) != 5 {
+		return GrowattCells{}
+	}
+	result := GrowattCells{Diagnostic: &diagnostic}
+	for group, block := range slices[2:4] {
+		for i, mv := range block.Words {
+			if mv == 0 {
+				continue
+			}
+			cell := GrowattCell{Index: group*len(block.Words) + i + 1, Millivolts: mv, Selector: RegisterSelector{wire.HoldingRegisters, block.Offset + uint16(i), 1}}
+			if result.Minimum.Index == 0 || mv < result.Minimum.Millivolts {
+				result.Minimum = cell
+			}
+			if result.Maximum.Index == 0 || mv > result.Maximum.Millivolts {
+				result.Maximum = cell
+			}
+		}
+	}
+	result.SpreadMillivolts = result.Maximum.Millivolts - result.Minimum.Millivolts
+	return result
+}
+
+// EvaluateGrowattExtrema evaluates one extrema row selected by its physical
+// register. The caller resolves the cell subject from the returned index.
+func EvaluateGrowattExtrema(cells GrowattCells, maximum bool, a roweval.Acquired[RegisterSelector]) (GrowattCell, roweval.Evaluation, error) {
+	cell, id, element := cells.Minimum, "cell_voltage_minimum_millivolts", "storage.cell.voltage_minimum"
+	if maximum {
+		cell, id, element = cells.Maximum, "cell_voltage_maximum_millivolts", "storage.cell.voltage_maximum"
+	}
+	if cell.Index == 0 || a.Selector != cell.Selector {
+		return GrowattCell{}, roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
+	}
+	n := normalizedDecimal(strconv.Itoa(int(cell.Millivolts)), 0)
+	result, err := evaluateWords(a, id, "mV", []uint16{cell.Millivolts}, n, pointBinding{semreg.DefinitionID(element), "unit.volt", "cell", affine(1, 1000)})
+	return cell, result, err
+}

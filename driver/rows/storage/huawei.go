@@ -1,0 +1,155 @@
+package storage
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+
+	wire "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
+)
+
+type huaweiRow struct {
+	offset, count uint16
+	unit          string
+	binding       pointBinding
+}
+
+var (
+	huaweiSOC         = pointBinding{"storage.state.soc", "unit.ratio", "pack", affine(1, 100)}
+	huaweiVoltage     = pointBinding{"storage.pack.voltage", "unit.volt", "pack", roweval.Convert{}}
+	huaweiCurrent     = pointBinding{"storage.pack.current", "unit.ampere", "pack", roweval.Convert{}}
+	huaweiTemperature = pointBinding{"storage.temperature.pack", "unit.kelvin", "pack", roweval.Convert{Numeric: &roweval.Affine{Num: 1, Den: 1, Add: normalizedDecimal("27315", -2)}}}
+	huaweiCharge      = pointBinding{"storage.energy.charged", "unit.joule", "pack", affine(3600000, 1)}
+	huaweiDischarge   = pointBinding{"storage.energy.discharged", "unit.joule", "pack", affine(3600000, 1)}
+	huaweiCapacity    = pointBinding{"storage.energy.nominal_capacity", "unit.joule", "pack", affine(3600, 1)}
+)
+
+var huaweiBatteryRows = []huaweiRow{
+	{37000, 1, "none", pointBinding{}},
+	{37001, 2, "W", pointBinding{}},
+	{37003, 1, "V", huaweiVoltage}, {37004, 1, "%", huaweiSOC},
+	{37006, 1, "none", pointBinding{}}, {37007, 2, "W", pointBinding{}}, {37009, 2, "W", pointBinding{}},
+	{37021, 1, "A", huaweiCurrent}, {37022, 1, "℃", huaweiTemperature},
+	{37046, 2, "W", pointBinding{"storage.limit.charge_power", "unit.watt", "interface", roweval.Convert{}}},
+	{37048, 2, "W", pointBinding{"storage.limit.discharge_power", "unit.watt", "interface", roweval.Convert{}}},
+	{37066, 2, "kWh", huaweiCharge}, {37068, 2, "kWh", huaweiDischarge},
+	{37741, 1, "none", pointBinding{}}, {37743, 2, "W", pointBinding{}},
+	{37750, 1, "V", huaweiVoltage}, {37751, 1, "A", huaweiCurrent}, {37752, 1, "℃", huaweiTemperature},
+	{37753, 2, "kWh", huaweiCharge}, {37755, 2, "kWh", huaweiDischarge},
+	{37758, 2, "Wh", huaweiCapacity}, {37760, 1, "%", huaweiSOC}, {37762, 1, "none", pointBinding{}},
+	{37763, 1, "V", huaweiVoltage}, {37764, 1, "A", huaweiCurrent}, {37765, 2, "W", pointBinding{}},
+	{37780, 2, "kWh", huaweiCharge}, {37782, 2, "kWh", huaweiDischarge},
+}
+
+var huaweiPackRows = []huaweiRow{
+	{28, 1, "none", pointBinding{}}, {29, 1, "%", huaweiSOC}, {33, 2, "kW", pointBinding{}},
+	{35, 1, "V", huaweiVoltage}, {36, 1, "A", huaweiCurrent},
+	{38, 2, "kWh", huaweiCharge}, {40, 2, "kWh", huaweiDischarge},
+}
+
+// HuaweiBatteryPoint retains the original reading and group receipt, with
+// the native unit and pack positions the caller resolves to its subjects.
+type HuaweiBatteryPoint struct {
+	ChildUnit            uint8
+	IdentifiedGeneration uint64
+	StorageUnit, Pack    int
+	Fact                 huawei.SUN2000Fact
+	Group                huawei.ProviderGroupEvidence
+}
+
+func huaweiBatteryRow(a RegisterSelector) (huaweiRow, int, int, bool) {
+	if a.Table != wire.HoldingRegisters {
+		return huaweiRow{}, 0, 0, false
+	}
+	for _, row := range huaweiBatteryRows {
+		if a.Offset == row.offset && a.Count == row.count {
+			unit := 0
+			switch {
+			case a.Offset < 37046 || a.Offset == 37066 || a.Offset == 37068:
+				unit = 1
+			case a.Offset >= 37741 && a.Offset <= 37755:
+				unit = 2
+			}
+			return row, unit, 0, true
+		}
+	}
+	for unit := 1; unit <= 2; unit++ {
+		for pack := 1; pack <= 3; pack++ {
+			origin := uint16(38200 + 126*(unit-1) + 42*(pack-1))
+			for _, row := range huaweiPackRows {
+				row.offset += origin
+				if a.Offset == row.offset && a.Count == row.count {
+					return row, unit, pack, true
+				}
+			}
+			max := uint16(38452 + 2*((unit-1)*3+pack-1))
+			if a.Count == 1 && (a.Offset == max || a.Offset == max+1) {
+				return huaweiRow{a.Offset, 1, "℃", pointBinding{}}, unit, pack, true
+			}
+		}
+	}
+	return huaweiRow{}, 0, 0, false
+}
+
+// EvaluateHuaweiBattery maps the selected point in an admitted child reading.
+// Retained samples serve native evidence and leave the existing candidate age
+// intact. Unavailable samples cannot replace it.
+func EvaluateHuaweiBattery(child huawei.ProviderChildObservation, a roweval.Acquired[RegisterSelector]) (HuaweiBatteryPoint, roweval.Evaluation, error) {
+	row, unit, pack, ok := huaweiBatteryRow(a.Selector)
+	if !ok || child.Reading.UnitID() != child.UnitID || !child.Reading.BatteryFactsAdmitted() {
+		return HuaweiBatteryPoint{}, roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
+	}
+	return evaluateHuaweiBatteryPoint(child.UnitID, child.IdentifiedGeneration, child.Reading.Facts(), child.Reading.Groups(), child.Groups, row, unit, pack, a)
+}
+
+func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huawei.SUN2000Fact, readings []huawei.SUN2000GroupReading, groups []huawei.ProviderGroupEvidence, row huaweiRow, unit, pack int, a roweval.Acquired[RegisterSelector]) (HuaweiBatteryPoint, roweval.Evaluation, error) {
+	suffix := ".storage." + strconv.Itoa(int(row.offset))
+	for _, fact := range facts {
+		if !strings.HasSuffix(fact.Key, suffix) {
+			continue
+		}
+		p := HuaweiBatteryPoint{ChildUnit: childUnit, IdentifiedGeneration: generation, StorageUnit: unit, Pack: pack, Fact: fact}
+		if fact.Availability != huawei.FactValue {
+			return p, roweval.Evaluation{Reason: roweval.ReasonSentinel}, nil
+		}
+		groupIndex := slices.IndexFunc(groups, func(g huawei.ProviderGroupEvidence) bool {
+			return covers(g.Offset, g.Quantity, a.Selector) && g.Cycle == fact.Cycle && g.Retained == fact.Retained
+		})
+		if groupIndex < 0 {
+			break
+		}
+		p.Group = groups[groupIndex]
+		for _, g := range readings {
+			if g.Offset != p.Group.Offset || g.Quantity != p.Group.Quantity || g.Cycle != p.Group.Cycle || g.Retained != p.Group.Retained || len(g.Words) != int(g.Quantity) {
+				continue
+			}
+			binding := row.binding
+			if row.offset == 37000 || row.offset == 37741 || row.offset == 37762 {
+				binding = huaweiOperatingBinding(fact)
+			}
+			if fact.Retained {
+				binding = pointBinding{}
+			}
+			start := int(row.offset - g.Offset)
+			n := normalizedDecimal(strconv.FormatInt(fact.Value.Coefficient, 10), int32(fact.Value.Exponent))
+			result, err := evaluateWords(a, fact.Key, fact.Unit, g.Words[start:start+int(row.count)], n, binding)
+			return p, result, err
+		}
+	}
+	return HuaweiBatteryPoint{}, roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
+}
+
+func huaweiOperatingBinding(fact huawei.SUN2000Fact) pointBinding {
+	state := map[string]string{"running": "active", "idle": "idle", "sleep": "standby", "standby": "standby"}[fact.State]
+	if state == "" {
+		return pointBinding{}
+	}
+	const element = "storage.status.operating"
+	return pointBinding{element, "", "pack", roweval.Convert{Symbols: map[string]string{strconv.FormatInt(fact.Value.Coefficient, 10): element + "." + state}}}
+}
+
+func covers(offset, count uint16, at RegisterSelector) bool {
+	return at.Offset >= offset && uint32(at.Offset)+uint32(at.Count) <= uint32(offset)+uint32(count)
+}

@@ -1,0 +1,228 @@
+package storage
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"testing"
+
+	wire "github.com/Project-Helianthus/helianthus-modbus"
+	reg "github.com/Project-Helianthus/helianthus-modbusreg"
+	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+	storagepack "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/packs/storage"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
+)
+
+func chain(t *testing.T, revision sunspec.SchemaRevision, keys []sunspec.DecoderKey, blocks ...[]uint16) sunspec.ChainSnapshot {
+	t.Helper()
+	cells := []uint16{0x5375, 0x6e53}
+	for _, b := range blocks {
+		cells = append(cells, b...)
+	}
+	cells = append(cells, 0xffff, 0)
+	plan, err := sunspec.NewChainPlan(sunspec.ChainPlanSpec{BaseCandidates: []uint16{0}, SchemaRevision: revision, DecoderKeys: keys,
+		Limits: sunspec.ChainLimits{MaxTotalWords: uint32(len(cells)), MaxOccurrences: uint32(len(blocks))}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := sunspec.NewChain(plan)
+	var snap sunspec.ChainSnapshot
+	var id uint64
+	for next := c.NextRequests(); len(next) > 0; next = c.NextRequests() {
+		for _, request := range next {
+			id++
+			words := append([]uint16(nil), cells[request.Address():int(request.Address())+int(request.WordCount())]...)
+			view, err := reg.NewLogicalViewSnapshot(reg.LogicalViewRecord{LogicalViewID: id, WireResponseID: id + 100, PhysicalRequestID: id + 200,
+				Endpoint: "fixture-endpoint", ConnectionID: 4, Transport: reg.TransportTCP, TransportGeneration: 5, UnitID: 1,
+				RequestedFunction: reg.FunctionReadHoldingRegisters, ReceivedFunction: reg.FunctionReadHoldingRegisters, Table: reg.HoldingRegisters,
+				PhysicalOffset: request.Address(), PhysicalWordCount: request.WordCount(), AuthorizationScope: "fixture-read-only", PollGeneration: 6, DeadlineIdentity: 7,
+				LogicalOffset: request.Address(), LogicalWordCount: request.WordCount(), SliceWordCount: request.WordCount(), Words: words, WireResponseBytes: []byte{0, byte(id)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if snap, err = c.AdmitReplay(request, view); err != nil {
+				t.Fatalf("admit: %v", err)
+			}
+		}
+	}
+	return snap
+}
+
+func candidate(policy semreg.PolicyID, received string, raw []byte) semreg.FactCandidate {
+	binding, source, epoch, gen := semreg.NativeBindingID("binding.synthetic"), semreg.SourceID("source.synthetic"), semreg.SourceEpochID("epoch.synthetic"), semreg.Uint64("2")
+	ev := []semreg.EvidenceRef{{Owner: "test.synthetic", Kind: "evidence.native", Digest: semreg.Digest(fmt.Sprintf("sha256:%x", sha256.Sum256(raw))), Contract: "test.native/v1", Access: semreg.EvidenceAccessPublic, Redaction: semreg.RedactionNone}}
+	return semreg.FactCandidate{CandidateID: "candidate.synthetic.1", Revision: "7", BindingID: &binding, SourceEpochID: &epoch, DriverGeneration: &gen,
+		Quality:         semreg.Quality{Assertion: semreg.AssertionObserved, Qualification: semreg.QualificationQualified, Promotion: semreg.PromotionPromoted, Validity: semreg.ValidityGood, Availability: semreg.AvailabilityAvailable, Freshness: semreg.FreshnessFresh, Reasons: []semreg.DefinitionID{}},
+		Times:           semreg.Times{ReceivedAt: semreg.TimePoint{UnixNanoseconds: semreg.Int64(received), ClockID: "clock.synthetic", UncertaintyNS: "0"}, ReceiptMonotonic: semreg.MonotonicPoint{ClockEpochID: "clock:synthetic", Nanoseconds: "100"}, EvaluatedAt: semreg.TimePoint{UnixNanoseconds: "300", ClockID: "clock.synthetic", UncertaintyNS: "0"}, EvaluateMonotonic: semreg.MonotonicPoint{ClockEpochID: "clock:synthetic", Nanoseconds: "200"}, SourceAt: &semreg.TimePoint{UnixNanoseconds: "90", ClockID: "clock.synthetic", UncertaintyNS: "5"}},
+		FreshnessPolicy: semreg.FreshnessPolicy{PolicyID: policy, Version: "1.0.0", FreshForNS: "1000", RetainForNS: "2000", MaxWallUncertaintyNS: "0"},
+		Origin:          semreg.OriginRef{OriginID: "origin.synthetic", Kind: semreg.OriginNativeObservation, SourceID: &source, SourceEpochID: &epoch, BindingID: &binding, Evidence: ev}, Evidence: ev}
+}
+
+// The inferred operand exercises non-nil derivation preservation separately
+// from the observed monitoring comparisons.
+func setDerivedTemplate(tpl *semreg.FactCandidate) {
+	path := semreg.SourcePathRef{BindingID: *tpl.BindingID, SourceID: *tpl.Origin.SourceID, SourceEpochID: *tpl.SourceEpochID, DriverGeneration: *tpl.DriverGeneration}
+	tpl.BindingID, tpl.SourceEpochID, tpl.DriverGeneration = nil, nil, nil
+	tpl.Quality.Assertion = semreg.AssertionInferred
+	tpl.Origin = semreg.OriginRef{OriginID: "origin.synthetic.derived", Kind: semreg.OriginDerived, Evidence: tpl.Evidence}
+	tpl.Derivation = &semreg.Derivation{Algorithm: "derivation.synthetic", Version: "2.0.0", Evidence: tpl.Evidence, Inputs: []semreg.DerivationInput{{CandidateID: "candidate.synthetic.input", CandidateRevision: "4", SourcePaths: []semreg.SourcePathRef{path}}}}
+}
+
+func storageInput[S any](selector S, role, resource string) roweval.Acquired[S] {
+	index := storagepack.New().Definitions()
+	tpl := candidate("storage.telemetry.synthetic.v1", "100", []byte{1})
+	return roweval.Acquired[S]{Selector: selector, Template: tpl, Roles: roweval.Roles{Catalog: []semreg.DefinitionIndex{index}, Subjects: map[string]roweval.RoleBinding{role: {ServiceInstance: semreg.ServiceInstanceID(resource)}}}, Coordinates: map[string]string{role + "-resource": resource}}
+}
+
+func modelBlock(id, size uint16) []uint16 {
+	words := make([]uint16, int(size)+2)
+	words[0], words[1] = id, size
+	return words
+}
+
+func storageModels(t *testing.T, blocks ...[]uint16) []sunspec.DecodedModel {
+	t.Helper()
+	r, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	common := modelBlock(1, 66)
+	common[2], common[18], common[42], common[50] = 0x4100, 0x4200, 0x4300, 0x4400
+	blocks = append([][]uint16{common}, blocks...)
+	var keys []sunspec.DecoderKey
+	for _, b := range blocks {
+		keys = append(keys, sunspec.DecoderKey{ModelID: b[0], ModelLength: b[1], SchemaRevision: sunspec.ModelsRevisionV2})
+	}
+	got, err := r.DecodeChain(chain(t, sunspec.ModelsRevisionV2, keys, blocks...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got.Models()[1:]
+}
+
+func TestSunSpecPackCycleCountAndSelector(t *testing.T) {
+	b := modelBlock(802, 62)
+	b[15] = 73
+	model := storageModels(t, b)[0]
+	sel := SunSpecSelector{wire.FunctionReadHoldingRegisters, 802, model.Ordinal(), 14, 2}
+	a := storageInput(sel, "pack", "resource:synthetic-pack")
+	_, got, err := EvaluateSunSpec(model, a)
+	if err != nil || got.Candidate == nil || got.Native == nil || got.Native.Raw != 73 {
+		t.Fatalf("cycle count: %+v, %v", got, err)
+	}
+	assertStorageQuantity(t, got.Candidate, "storage.state.cycle_count", "storage.dimension.pack", "resource:synthetic-pack", "unit.one", "73", 0)
+	t.Logf("cycle count native expected=73 observed=%d; key expected=storage.state.cycle_count observed=%s; subject expected=resource:synthetic-pack observed=%s; value expected=73 observed=%+v",
+		got.Native.Raw, got.Candidate.Key.FactID, *got.Candidate.Key.Dimensions[0].Value.Text, got.Candidate.Value.Quantity.Number)
+
+	for name, alter := range map[string]func(*SunSpecSelector){
+		"function":   func(s *SunSpecSelector) { s.Function = wire.FunctionReadInputRegisters },
+		"model":      func(s *SunSpecSelector) { s.ModelID = 803 },
+		"occurrence": func(s *SunSpecSelector) { s.Occurrence++ },
+		"offset":     func(s *SunSpecSelector) { s.WordOffset++ },
+		"count":      func(s *SunSpecSelector) { s.WordCount = 1 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			changed := a
+			alter(&changed.Selector)
+			_, result, err := EvaluateSunSpec(model, changed)
+			if err != nil || (result.Candidate != nil && result.Candidate.Key.FactID == "storage.state.cycle_count") {
+				t.Fatalf("mutated selector matched: %+v %v", result, err)
+			}
+		})
+	}
+}
+
+func assertStorageQuantity(t *testing.T, c *semreg.FactCandidate, id, dimension, subject, unit semreg.DefinitionID, coefficient string, exponent int32) {
+	t.Helper()
+	if c == nil || c.Key.FactID != id || len(c.Key.Dimensions) != 1 || c.Key.Dimensions[0].ID != dimension ||
+		c.Key.Dimensions[0].Value.Text == nil || *c.Key.Dimensions[0].Value.Text != string(subject) ||
+		c.Value == nil || c.Value.Quantity == nil || c.Value.Quantity.Unit != unit ||
+		c.Value.Quantity.Number != (semreg.Decimal{Coefficient: coefficient, Exponent10: exponent}) {
+		t.Fatalf("want %s %s=%s: %se%d %s; got %#v", id, dimension, subject, coefficient, exponent, unit, c)
+	}
+}
+
+func TestSunSpecRepeatedStorageSubjects(t *testing.T) {
+	port, bank, str := modelBlock(714, 68), modelBlock(803, 90), modelBlock(804, 78)
+	port[4], bank[2], str[2], str[3] = 2, 2, 7, 2
+	bank[32], bank[64] = 73, 89
+	str[49], str[65] = 37, 61
+	models := storageModels(t, port, bank, str)
+	if len(models) != 3 {
+		t.Fatalf("models %d", len(models))
+	}
+	for _, tc := range []struct {
+		model           int
+		name, role      string
+		offsets, values [2]uint16
+		parent          [2]uint16
+	}{
+		{1, "StrSoC", "string", [2]uint16{32, 64}, [2]uint16{73, 89}, [2]uint16{1, 2}},
+		{2, "ModSoC", "module", [2]uint16{49, 65}, [2]uint16{37, 61}, [2]uint16{7, 7}},
+	} {
+		count := 0
+		for _, p := range SunSpecPoints(models[tc.model]) {
+			if !p.Point.Repeated || p.Point.PointName != tc.name {
+				continue
+			}
+			if count >= 2 || p.Index != uint16(count+1) || p.StringIndex != tc.parent[count] || p.Role != tc.role || p.Selector.WordOffset != tc.offsets[count] {
+				t.Fatalf("member placement: %+v", p)
+			}
+			a := storageInput(p.Selector, "pack", "resource:synthetic-pack")
+			_, e, err := EvaluateSunSpec(models[tc.model], a)
+			if err != nil || e.Candidate != nil || e.Native == nil || e.Native.Raw != uint64(tc.values[count]) {
+				t.Fatalf("member fell through to pack: %+v %v", e, err)
+			}
+			count++
+		}
+		if count != 2 {
+			t.Fatalf("member count %d", count)
+		}
+	}
+	for _, index := range []uint16{1, 2} {
+		names := map[string]bool{"DCA": true, "DCV": true, "DCW": true, "DCWhInj": true, "DCWhAbs": true, "Tmp": true, "DCSta": true, "DCAlrm": true}
+		for _, p := range SunSpecPoints(models[0]) {
+			if p.Role == "port" && p.Index == index {
+				delete(names, p.Point.PointName)
+			}
+		}
+		if len(names) > 0 {
+			t.Fatalf("port %d missing %v", index, names)
+		}
+	}
+}
+
+func TestSunSpecCapacityAndPortNativeUnits(t *testing.T) {
+	capacity, ports := modelBlock(713, 7), modelBlock(714, 68)
+	capacity[2], capacity[3], capacity[4], capacity[5] = 123, 87, 75, 93
+	ports[4], ports[30], ports[55] = 2, 120, 340
+	ports[15] = 0xffff // DCA scale of -1.
+	models := storageModels(t, capacity, ports)
+	for _, tc := range []struct {
+		offset      uint16
+		key, unit   semreg.DefinitionID
+		coefficient string
+		exponent    int32
+	}{
+		{2, "storage.energy.nominal_capacity", "unit.joule", "4428", 2},
+		{3, "storage.energy.remaining", "unit.joule", "3132", 2},
+		{4, "storage.state.soc", "unit.ratio", "75", -2},
+		{5, "storage.state.soh", "unit.ratio", "93", -2},
+	} {
+		at := SunSpecSelector{wire.FunctionReadHoldingRegisters, 713, models[0].Ordinal(), tc.offset, 1}
+		_, e, err := EvaluateSunSpec(models[0], storageInput(at, "pack", "resource:synthetic-pack"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertStorageQuantity(t, e.Candidate, tc.key, "storage.dimension.pack", "resource:synthetic-pack", tc.unit, tc.coefficient, tc.exponent)
+	}
+	for i, offset := range []uint16{30, 55} {
+		at := SunSpecSelector{wire.FunctionReadHoldingRegisters, 714, models[1].Ordinal(), offset, 1}
+		p, e, err := EvaluateSunSpec(models[1], storageInput(at, "pack", "resource:synthetic-pack"))
+		want := []string{"12", "34"}[i]
+		if err != nil || p.Index != uint16(i+1) || e.Candidate != nil || e.Native == nil || e.Native.Unit != "A" ||
+			e.Native.Value == nil || e.Native.Value.Quantity == nil || e.Native.Value.Quantity.Number != (semreg.Decimal{Coefficient: want}) {
+			t.Fatalf("port %d native points: %+v %+v %v", i+1, p, e, err)
+		}
+	}
+}

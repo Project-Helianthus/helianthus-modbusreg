@@ -1,0 +1,216 @@
+package storage
+
+import (
+	"encoding/binary"
+	"errors"
+	"strconv"
+
+	wire "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
+)
+
+// SunSpecSelector identifies a point within a decoded model occurrence.
+type SunSpecSelector struct {
+	Function              wire.FunctionCode
+	ModelID               uint16
+	Occurrence            uint32
+	WordOffset, WordCount uint16
+}
+
+// SunSpecPoint keeps the exact native value, including sentinel and scale
+// information, and the coordinates of its enclosing subject.
+type SunSpecPoint struct {
+	Selector    SunSpecSelector
+	Point       sunspec.Fact
+	Role        string
+	Index       uint16
+	StringIndex uint16
+}
+
+// SunSpecPoints enumerates the points in an admitted occurrence in wire order.
+func SunSpecPoints(model sunspec.DecodedModel) []SunSpecPoint {
+	id := model.Key().ModelID
+	switch id {
+	case 713, 714, 802, 803, 804, 805:
+	default:
+		return nil
+	}
+	if model.Key().SchemaRevision != sunspec.ModelsRevisionV2 || !model.GeometryValid() || !model.Qualifies() {
+		return nil
+	}
+	var points []SunSpecPoint
+	offset := uint16(2)
+	var stringIndex, moduleIndex uint16
+	for _, fact := range model.Facts() {
+		if !fact.Repeated && (id == 804 || id == 805) {
+			number, ok := fact.Value.Unsigned()
+			if fact.Value.State() == sunspec.ValueValid && ok {
+				switch fact.PointName {
+				case "Idx", "StrIdx":
+					stringIndex = uint16(number)
+				case "ModIdx":
+					moduleIndex = uint16(number)
+				}
+			}
+		}
+	}
+	for _, fact := range model.Facts() {
+		count := uint16(len(fact.Value.RawWords()))
+		point := SunSpecPoint{Selector: SunSpecSelector{wire.FunctionReadHoldingRegisters, id, model.Ordinal(), offset, count}, Point: fact, Role: "pack"}
+		offset += count
+		switch {
+		case id == 714 && fact.Repeated:
+			point.Role, point.Index = "port", fact.RepeatIndex
+		case id == 803 && fact.Repeated:
+			point.Role, point.Index, point.StringIndex = "string", fact.RepeatIndex, fact.RepeatIndex
+		case id == 804 && fact.Repeated:
+			point.Role, point.Index, point.StringIndex = "module", fact.RepeatIndex, stringIndex
+		case id == 804:
+			point.Role, point.Index, point.StringIndex = "string", stringIndex, stringIndex
+		case id == 805:
+			point.Role, point.Index, point.StringIndex = "module", moduleIndex, stringIndex
+		}
+		points = append(points, point)
+	}
+	return points
+}
+
+type pointBinding struct {
+	element, unit semreg.DefinitionID
+	role          string
+	convert       roweval.Convert
+}
+
+func affine(num, den int64) roweval.Convert {
+	return roweval.Convert{Numeric: &roweval.Affine{Num: num, Den: den}}
+}
+
+var sunSpecPackPoints = map[uint16]map[string]pointBinding{
+	713: {
+		"WHRtg":   {"storage.energy.nominal_capacity", "unit.joule", "pack", affine(3600, 1)},
+		"WHAvail": {"storage.energy.remaining", "unit.joule", "pack", affine(3600, 1)},
+		"SoC":     {"storage.state.soc", "unit.ratio", "pack", affine(1, 100)},
+		"SoH":     {"storage.state.soh", "unit.ratio", "pack", affine(1, 100)},
+	},
+	802: {
+		"WHRtg":         {"storage.energy.nominal_capacity", "unit.joule", "pack", affine(3600, 1)},
+		"WChaRteMax":    {"storage.nameplate.dc_charge_power_maximum", "unit.watt", "pack", roweval.Convert{}},
+		"WDisChaRteMax": {"storage.nameplate.dc_discharge_power_maximum", "unit.watt", "pack", roweval.Convert{}},
+		"SoC":           {"storage.state.soc", "unit.ratio", "pack", affine(1, 100)},
+		"SoH":           {"storage.state.soh", "unit.ratio", "pack", affine(1, 100)},
+		"CellVMax":      {"storage.cell.voltage_maximum", "unit.volt", "cell", roweval.Convert{}},
+		"CellVMin":      {"storage.cell.voltage_minimum", "unit.volt", "cell", roweval.Convert{}},
+		"NCyc":          {"storage.state.cycle_count", "unit.one", "pack", roweval.Convert{}},
+		"A":             {"storage.pack.current", "unit.ampere", "pack", roweval.Convert{}},
+		"V":             {"storage.pack.voltage", "unit.volt", "pack", roweval.Convert{}},
+		"W":             {"storage.pack.power", "unit.watt", "pack", roweval.Convert{}},
+		"AChaMax":       {"storage.limit.charge_current", "unit.ampere", "pack", roweval.Convert{}},
+		"ADisChaMax":    {"storage.limit.discharge_current", "unit.ampere", "pack", roweval.Convert{}},
+	},
+}
+
+func storageBinding(id, spec string, b pointBinding, policy semreg.PolicyID) roweval.BindingRow {
+	pack := semreg.PackRef{ID: "helianthus.pack.storage", Version: "1.1.0"}
+	ref := func(id semreg.DefinitionID) semreg.DefinitionRef {
+		return semreg.DefinitionRef{Pack: pack, ID: id, Version: "1.1.0"}
+	}
+	return roweval.BindingRow{
+		NativeID: id, SpecRef: spec, SubjectRole: b.role,
+		Service:    ref(semreg.DefinitionID("storage.service." + b.role)),
+		Capability: ref(semreg.DefinitionID("storage.capability.read." + b.role)),
+		Read: &roweval.ReadRow{Fact: ref(b.element), Unit: b.unit, Policy: policy, ToRegistry: b.convert,
+			Dimensions: map[semreg.DefinitionID]string{semreg.DefinitionID("storage.dimension." + b.role): b.role + "-resource"}},
+	}
+}
+
+// EvaluateSunSpec matches one selector and retains the decoded point even when
+// its value is unusable or the exact subject role has no pack binding.
+func EvaluateSunSpec(model sunspec.DecodedModel, a roweval.Acquired[SunSpecSelector]) (SunSpecPoint, roweval.Evaluation, error) {
+	for _, p := range SunSpecPoints(model) {
+		if a.Selector != p.Selector {
+			continue
+		}
+		value := p.Point.Value
+		if value.State() != sunspec.ValueValid {
+			return p, roweval.Evaluation{Reason: roweval.Reason(string(value.State()))}, nil
+		}
+		var number semreg.Decimal
+		switch {
+		case value.PointType() == sunspec.TypeString:
+			return p, roweval.Evaluation{Reason: roweval.ReasonNoBinding}, nil
+		default:
+			number = sunSpecDecimal(value)
+		}
+		b := sunSpecPackPoints[p.Selector.ModelID][p.Point.PointName]
+		result, err := evaluateWords(a, p.Point.PointName, p.Point.Unit, value.RawWords(), number, b)
+		return p, result, err
+	}
+	return SunSpecPoint{}, roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
+}
+
+func sunSpecDecimal(value sunspec.Value) semreg.Decimal {
+	if d, ok := value.Decimal(); ok {
+		return normalizedDecimal(strconv.FormatInt(d.Coefficient, 10), int32(d.Exponent))
+	}
+	if d, ok := value.UnsignedDecimal(); ok {
+		return normalizedDecimal(strconv.FormatUint(d.Coefficient, 10), int32(d.Exponent))
+	}
+	if n, ok := value.Signed(); ok {
+		return normalizedDecimal(strconv.FormatInt(n, 10), 0)
+	}
+	words := value.RawWords()
+	var n uint64
+	for _, w := range words {
+		n = n<<16 | uint64(w)
+	}
+	return normalizedDecimal(strconv.FormatUint(n, 10), 0)
+}
+
+func normalizedDecimal(coefficient string, exponent int32) semreg.Decimal {
+	if coefficient == "0" {
+		return semreg.Decimal{Coefficient: "0"}
+	}
+	for len(coefficient) > 1 && coefficient[len(coefficient)-1] == '0' && exponent < 18 {
+		coefficient = coefficient[:len(coefficient)-1]
+		exponent++
+	}
+	return semreg.Decimal{Coefficient: coefficient, Exponent10: exponent}
+}
+
+func evaluateWords[S any](a roweval.Acquired[S], id, unit string, words []uint16, number semreg.Decimal, binding pointBinding, hooks ...roweval.RowHook) (roweval.Evaluation, error) {
+	const order = "native"
+	identity := func(n uint64, _ uint16) (uint64, error) { return n, nil }
+	bigEndian := func(n uint64, width uint16) (uint64, error) {
+		var out uint64
+		for i := uint16(0); i < width; i += 8 {
+			out = out<<8 | n&0xff
+			n >>= 8
+		}
+		return out, nil
+	}
+	decode := func(_ uint64, _ uint16) (semreg.Decimal, error) { return number, nil }
+	encode := func(_ semreg.Decimal, _ uint16) (uint64, error) { return 0, errors.New("read-only point") }
+	a.Descriptors = roweval.Descriptors[S]{
+		Codecs:     map[string]roweval.Codec{"point": {Decode: decode, Encode: encode}},
+		ByteOrders: map[string]roweval.Order{order: {Decode: bigEndian, Encode: bigEndian}},
+		WordOrders: map[string]roweval.Order{order: {Decode: identity, Encode: identity}},
+		BitOrders:  map[string]roweval.Order{order: {Decode: identity, Encode: identity}},
+	}
+	a.Payload = nil
+	for _, word := range words {
+		a.Payload = binary.BigEndian.AppendUint16(a.Payload, word)
+	}
+	t := roweval.Table[S]{Native: []roweval.NativeRow[S]{
+		{ID: id, SpecRef: id, At: a.Selector, Unit: unit,
+			Wire: roweval.Layout{Width: uint16(len(words)) * 16, Codec: "point", ByteOrder: order, WordOrder: order, BitOrder: order}},
+	}}
+	if len(hooks) != 0 {
+		t.Hooks = map[string]roweval.RowHook{"derived": hooks[0]}
+	}
+	if binding.element != "" {
+		t.Bindings = []roweval.BindingRow{storageBinding(id, id, binding, a.Template.FreshnessPolicy.PolicyID)}
+	}
+	return roweval.Evaluate(t, a)
+}
