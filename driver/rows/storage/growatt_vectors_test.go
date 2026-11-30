@@ -51,8 +51,20 @@ func TestGrowattUsesAcquiredDiagnosticSlicesAndRawStatus(t *testing.T) {
 		t.Fatalf("acquisition: %v %+v", err, s)
 	}
 	status := GrowattStatusWords(s)
-	if len(status.Conditions) != 0 || status.RawWords[5].Word != 0x80 {
-		t.Fatalf("opaque status lost: %+v", status)
+	if len(status.Conditions) != 0 {
+		t.Fatalf("undefined status bits became named conditions: %+v", status.Conditions)
+	}
+	if !reflect.DeepEqual(status, s.Status.StatusWords) {
+		t.Fatalf("row changed the producer's status words: got %+v, want %+v", status, s.Status.StatusWords)
+	}
+	if len(status.RawWords) < len(base) {
+		t.Fatalf("retained %d raw words, want at least the %d base words", len(status.RawWords), len(base))
+	}
+	for index, word := range base {
+		offset := 0x000d + uint16(index)
+		if got := status.RawWords[index]; got.Offset != offset || got.Word != word {
+			t.Fatalf("raw base word at %#04x: got %+v, want %#04x", offset, got, word)
+		}
 	}
 	cells := GrowattCellRows(s)
 	if cells.Minimum.Index != 3 || cells.Maximum.Index != 30 || cells.SpreadMillivolts != 361 ||
