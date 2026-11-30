@@ -12,6 +12,7 @@ import (
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+	pvpack "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/packs/pv"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
 
@@ -130,4 +131,47 @@ func testCandidate(policy semreg.PolicyID, raw []byte) semreg.FactCandidate {
 		Times:           semreg.Times{ReceivedAt: semreg.TimePoint{UnixNanoseconds: "100", ClockID: "clock.synthetic", UncertaintyNS: "0"}, ReceiptMonotonic: semreg.MonotonicPoint{ClockEpochID: "clock:synthetic", Nanoseconds: "100"}, EvaluatedAt: semreg.TimePoint{UnixNanoseconds: "300", ClockID: "clock.synthetic", UncertaintyNS: "0"}, EvaluateMonotonic: semreg.MonotonicPoint{ClockEpochID: "clock:synthetic", Nanoseconds: "200"}, SourceAt: &semreg.TimePoint{UnixNanoseconds: "90", ClockID: "clock.synthetic", UncertaintyNS: "5"}},
 		FreshnessPolicy: semreg.FreshnessPolicy{PolicyID: policy, Version: "1.0.0", FreshForNS: "1000", RetainForNS: "2000", MaxWallUncertaintyNS: "0"},
 		Origin:          semreg.OriginRef{OriginID: "origin.synthetic", Kind: semreg.OriginNativeObservation, SourceID: &source, SourceEpochID: &epoch, BindingID: &binding, Evidence: ev}, Evidence: ev}
+}
+
+func TestSunSpecFloat32ReadingsRetainWireBits(t *testing.T) {
+	for _, tc := range []struct {
+		raw  uint32
+		want semreg.Decimal
+	}{
+		{0x3dcccccd, semreg.Decimal{Coefficient: "1", Exponent10: -1}},
+		{0x3f8ccccd, semreg.Decimal{Coefficient: "11", Exponent10: -1}},
+		{0x69045951, semreg.Decimal{Coefficient: "9999999562023526247432192"}},
+	} {
+		t.Run(fmt.Sprintf("%08x", tc.raw), func(t *testing.T) {
+			registry, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			key := sunspec.DecoderKey{ModelID: 113, ModelLength: 60, SchemaRevision: sunspec.ModelsRevisionV1}
+			const policy = "pv.telemetry.fast.v1"
+			table, err := SunSpecInverterRows(registry, key, 2, policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload := make([]byte, 2*(int(key.ModelLength)+2))
+			const offset = 2
+			binary.BigEndian.PutUint32(payload[2*offset:], tc.raw)
+			got, err := roweval.Evaluate(table, roweval.Acquired[SunSpecSelector]{
+				Selector: SunSpecSelector{3, 113, 2, offset, 2},
+				Payload:  payload, Descriptors: SunSpecDescriptors(), Template: testCandidate(policy, payload),
+				Coordinates: map[string]string{"inverter-resource": "resource:synthetic-inverter"},
+				Roles: roweval.Roles{
+					Subjects: map[string]roweval.RoleBinding{"inverter": {ServiceInstance: "service.synthetic.inverter"}},
+					Catalog:  []semreg.DefinitionIndex{pvpack.New().Definitions()},
+				},
+			})
+			if err != nil || got.Native == nil || got.Native.Raw != uint64(tc.raw) || got.Candidate == nil {
+				t.Fatalf("current reading: %+v, %v", got, err)
+			}
+			q := got.Candidate.Value.Quantity
+			if got.Candidate.Key.FactID != "pv.ac.aggregate_current" || q == nil || q.Number != tc.want || q.Unit != "unit.ampere" {
+				t.Fatalf("current candidate: %+v", got.Candidate)
+			}
+		})
+	}
 }

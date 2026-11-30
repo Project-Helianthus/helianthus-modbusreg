@@ -3,6 +3,7 @@ package pv
 import (
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -113,4 +114,85 @@ func TestHuaweiStringCatalogEndpoints(t *testing.T) {
 		t.Fatal("expected the array-to-string relation with its array parent")
 	}
 	t.Log("missing typed relation with endpoints resource.inverter → resource.pv_string")
+}
+
+func TestHuaweiStringRowsUseProfileLayout(t *testing.T) {
+	profiles, err := huawei.CatalogMonitoringProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const policy = "pv.telemetry.fast.v1"
+	for _, tc := range []struct {
+		card           string
+		index          int
+		group, offset  uint16
+		current, power semreg.Decimal
+	}{
+		{"COMMERCIAL", 24, 32062, 0, semreg.Decimal{Coefficient: "316", Exponent10: -2}, semreg.Decimal{Coefficient: "1131912", Exponent10: -3}},
+		{"HA", 14, 32016, 26, semreg.Decimal{}, semreg.Decimal{}},
+		{"HA", 15, 32044, 0, semreg.Decimal{}, semreg.Decimal{}},
+		{"HA", 24, 32046, 16, semreg.Decimal{Coefficient: "316", Exponent10: -2}, semreg.Decimal{Coefficient: "1131912", Exponent10: -3}},
+		{"HA", 25, 32344, 0, semreg.Decimal{Coefficient: "316", Exponent10: -2}, semreg.Decimal{Coefficient: "1131912", Exponent10: -3}},
+		{"HD", 25, 32344, 0, semreg.Decimal{Coefficient: "316", Exponent10: -2}, semreg.Decimal{Coefficient: "1131912", Exponent10: -3}},
+		{"SUN-C81", 1, 32262, 0, semreg.Decimal{Coefficient: "316", Exponent10: -1}, semreg.Decimal{Coefficient: "1131912", Exponent10: -2}},
+	} {
+		t.Run(fmt.Sprintf("%s-%d", tc.card, tc.index), func(t *testing.T) {
+			i := slices.IndexFunc(profiles, func(p huawei.CatalogMonitoringProfile) bool { return p.Card() == tc.card })
+			if i < 0 {
+				t.Fatalf("missing profile %s", tc.card)
+			}
+			table, err := HuaweiStringRows(profiles[i], tc.index, policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload := make([]byte, 2*(int(tc.offset)+2))
+			binary.BigEndian.PutUint16(payload[2*tc.offset:], 3582)
+			binary.BigEndian.PutUint16(payload[2*tc.offset+2:], 316)
+			points := []struct {
+				fact          semreg.DefinitionID
+				offset, width uint16
+				raw           uint64
+				want          semreg.Decimal
+			}{
+				{"pv.string.voltage", tc.offset, 1, 3582, semreg.Decimal{Coefficient: "3582", Exponent10: -1}},
+				{"pv.string.current", tc.offset + 1, 1, 316, tc.current},
+				{"pv.string.power", tc.offset, 2, 3582<<16 | 316, tc.power},
+			}
+			if tc.current.Coefficient == "" {
+				if len(table.Native) != 1 || len(table.Bindings) != 1 {
+					t.Fatalf("voltage-only channel has extra rows: %+v", table)
+				}
+				points = points[:1]
+			}
+			for _, point := range points {
+				template := testCandidate(policy, payload)
+				if point.width == 2 {
+					setDerivedTemplate(&template)
+				}
+				got, err := roweval.Evaluate(table, roweval.Acquired[HuaweiSelector]{
+					Selector: HuaweiSelector{3, tc.group, point.offset, point.width},
+					Payload:  payload, Descriptors: RegisterReadDescriptors[HuaweiSelector](), Template: template,
+					Roles: roweval.Roles{
+						Subjects: map[string]roweval.RoleBinding{"string": {ServiceInstance: "service.synthetic.string"}},
+						Catalog:  []semreg.DefinitionIndex{pvpack.New().Definitions()},
+					},
+					Coordinates: map[string]string{"string-resource": "resource:synthetic-string"},
+				})
+				if err != nil || got.Native == nil || got.Native.Raw != point.raw || got.Candidate == nil {
+					t.Fatalf("%s reading: %+v, %v", point.fact, got, err)
+				}
+				q := got.Candidate.Value.Quantity
+				if got.Candidate.Key.FactID != point.fact || q == nil || q.Number != point.want {
+					t.Fatalf("%s candidate: %+v", point.fact, got.Candidate)
+				}
+			}
+		})
+	}
+	i := slices.IndexFunc(profiles, func(p huawei.CatalogMonitoringProfile) bool { return p.Card() == "COMMERCIAL" })
+	if i < 0 {
+		t.Fatal("missing COMMERCIAL profile")
+	}
+	if _, err := HuaweiStringRows(profiles[i], 3, policy); err == nil {
+		t.Fatal("accepted undocumented channel 3")
+	}
 }

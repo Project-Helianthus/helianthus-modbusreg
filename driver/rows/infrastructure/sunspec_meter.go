@@ -101,7 +101,7 @@ func SunSpecMeterRows(registry sunspec.DecoderRegistry, key sunspec.DecoderKey, 
 			}
 			if p.native == "meter.events" {
 				binding.Read.ToRegistry.Hook = "meter_fault"
-				table.Hooks = map[string]roweval.RowHook{"meter_fault": meterFaultHook(point.WordOffset)}
+				table.Hooks = map[string]roweval.RowHook{"meter_fault": meterFaultHook(key.ModelID, point.WordOffset)}
 			}
 			if p.role == "grid_connection" {
 				binding.When.Requires = []string{"grid_connection_configured"}
@@ -129,11 +129,21 @@ func infrastructureBinding(id, name string, fact semreg.DefinitionID, role strin
 	}
 }
 
-func meterFaultHook(offset uint16) roweval.RowHook {
+func meterFaultHook(model, offset uint16) roweval.RowHook {
+	// Evt defines fault bits 2–7 and OEM bits 16–30 on every meter.
+	// The other meter layouts also name bits 8–15 as reserved.
+	const faultMask uint32 = 0x000000fc
+	knownMask := faultMask | 0x7fff0000
+	if model != 201 {
+		knownMask |= 0x0000ff00
+	}
 	return func(in roweval.DetachedInputs, _ roweval.RowID, _ roweval.Direction, _ roweval.TypedValue) (roweval.DerivedValue, roweval.Reason) {
 		word := binary.BigEndian.Uint32(in.Inputs()[0].Payload[int(offset)*2:])
+		if word&^knownMask != 0 {
+			return roweval.DerivedValue{}, roweval.ReasonConversion
+		}
 		token := "infrastructure.status.fault.clear"
-		if word&0xfc != 0 {
+		if word&faultMask != 0 {
 			token = "infrastructure.status.fault.present"
 		}
 		return roweval.DerivedValue{Value: semreg.Value{

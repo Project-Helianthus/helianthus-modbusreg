@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/big"
 	"math/bits"
+	"strconv"
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
@@ -192,11 +193,18 @@ func RegisterReadDescriptors[S any]() roweval.Descriptors[S] {
 				return exactDecimal(new(big.Rat).SetInt(new(big.Int).SetUint64(raw)))
 			}, Encode: readOnly},
 			"float32": {Decode: func(raw uint64, _ uint16) (semreg.Decimal, error) {
-				x := new(big.Rat).SetFloat64(float64(math.Float32frombits(uint32(raw))))
-				if x == nil {
+				// Match the SunSpec capability's shortest float32 round-trip decimal.
+				value := float64(math.Float32frombits(uint32(raw)))
+				x, ok := new(big.Rat).SetString(strconv.FormatFloat(value, 'g', -1, 32))
+				if !ok {
 					return semreg.Decimal{}, fmt.Errorf("invalid IEEE FLOAT")
 				}
-				return exactDecimal(x)
+				if decimal, err := exactDecimal(x); err == nil {
+					return decimal, nil
+				}
+				// The shortest form can exceed SemReg's exponent range
+				// even when the exact binary value fits.
+				return exactDecimal(x.SetFloat64(value))
 			}, Encode: readOnly},
 		},
 		ByteOrders: map[string]roweval.Order{"big": {Decode: bigEndian, Encode: bigEndian}},
