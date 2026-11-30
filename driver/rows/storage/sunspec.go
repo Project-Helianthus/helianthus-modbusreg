@@ -123,6 +123,13 @@ var sunSpecPackPoints = map[uint16]map[string]pointBinding{
 	},
 }
 
+const sunSpecStoragePortRole = "storage-port"
+
+var sunSpecStoragePortEnergy = map[string]pointBinding{
+	"DCWhInj": {"storage.energy.discharged", "unit.joule", sunSpecStoragePortRole, affine(3600, 1)},
+	"DCWhAbs": {"storage.energy.charged", "unit.joule", sunSpecStoragePortRole, affine(3600, 1)},
+}
+
 var sunSpecCellTemperature = pointBinding{"storage.temperature.cell", "unit.kelvin", "cell", roweval.Convert{
 	Numeric: &roweval.Affine{Num: 1, Den: 1, Add: normalizedDecimal("27315", -2)},
 }}
@@ -143,17 +150,24 @@ func storageBinding(id, spec string, b pointBinding, policy semreg.PolicyID) row
 	ref := func(id semreg.DefinitionID) semreg.DefinitionRef {
 		return semreg.DefinitionRef{Pack: pack, ID: id, Version: "1.1.0"}
 	}
+	dimension := b.role
+	if b.role == sunSpecStoragePortRole {
+		dimension = "pack"
+	}
 	return roweval.BindingRow{
 		NativeID: id, SpecRef: spec, SubjectRole: b.role,
-		Service:    ref(semreg.DefinitionID("storage.service." + b.role)),
-		Capability: ref(semreg.DefinitionID("storage.capability.read." + b.role)),
+		Service:    ref(semreg.DefinitionID("storage.service." + dimension)),
+		Capability: ref(semreg.DefinitionID("storage.capability.read." + dimension)),
 		Read: &roweval.ReadRow{Fact: ref(b.element), Unit: b.unit, Policy: policy, ToRegistry: b.convert,
-			Dimensions: map[semreg.DefinitionID]string{semreg.DefinitionID("storage.dimension." + b.role): b.role + "-resource"}},
+			Dimensions: map[semreg.DefinitionID]string{semreg.DefinitionID("storage.dimension." + dimension): b.role + "-resource"}},
 	}
 }
 
 // EvaluateSunSpec matches one selector and retains the decoded point even when
 // its value is unusable or the exact subject role has no pack binding.
+// For model 714, the caller supplies the storage-port role and resource
+// coordinate only for the selected occurrence and port whose reported type
+// establishes a storage role.
 func EvaluateSunSpec(model sunspec.DecodedModel, a roweval.Acquired[SunSpecSelector]) (SunSpecPoint, roweval.Evaluation, error) {
 	for _, p := range SunSpecPoints(model) {
 		if a.Selector != p.Selector {
@@ -171,6 +185,9 @@ func EvaluateSunSpec(model sunspec.DecodedModel, a roweval.Acquired[SunSpecSelec
 			number = sunSpecDecimal(value)
 		}
 		b := sunSpecPackPoints[p.Selector.ModelID][p.Point.PointName]
+		if _, resolved := a.Roles.Subjects[sunSpecStoragePortRole]; resolved && p.Role == "port" {
+			b = sunSpecStoragePortEnergy[p.Point.PointName]
+		}
 		if _, resolved := a.Roles.Subjects["cell"]; resolved && p.CellIndex != 0 {
 			b = sunSpecModuleCellPoints[p.Point.PointName]
 		}

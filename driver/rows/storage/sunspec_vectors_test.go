@@ -353,6 +353,48 @@ func TestSunSpecPortsRetainEachNativeMeasurement(t *testing.T) {
 				got.Candidate != nil || got.Native == nil || got.Native.Raw != uint64(tc.raw) || got.Native.Unit != tc.unit {
 				t.Fatalf("port %d %s: %+v %+v %v", n, tc.name, p, got, err)
 			}
+			if tc.unit != "Wh" {
+				_, resolved, err := EvaluateSunSpec(model, storageInput(at, "storage-port", "resource:synthetic-port"))
+				if err != nil || resolved.Candidate != nil || resolved.Native == nil ||
+					resolved.Native.Raw != uint64(tc.raw) || resolved.Native.Unit != tc.unit {
+					t.Fatalf("port %d %s native fallback: %+v %v", n, tc.name, resolved, err)
+				}
+			}
+		}
+	}
+}
+
+func TestSunSpecResolvedStoragePortsPublishSeparateEnergyCounters(t *testing.T) {
+	block := modelBlock(714, 68)
+	block[4] = 2
+	block[36], block[40], block[61], block[65] = 2, 3, 4, 5
+	model := storageModels(t, block)[0]
+
+	for _, tc := range []struct {
+		offset, index, raw       uint16
+		subject, id, coefficient string
+		exponent                 int32
+	}{
+		{33, 1, 2, "resource:synthetic-port-one", "storage.energy.discharged", "72", 2},
+		{37, 1, 3, "resource:synthetic-port-one", "storage.energy.charged", "108", 2},
+		{58, 2, 4, "resource:synthetic-port-two", "storage.energy.discharged", "144", 2},
+		{62, 2, 5, "resource:synthetic-port-two", "storage.energy.charged", "18", 3},
+	} {
+		at := SunSpecSelector{wire.FunctionReadHoldingRegisters, 714, model.Ordinal(), tc.offset, 4}
+		a := storageInput(at, "storage-port", tc.subject)
+		point, got, err := EvaluateSunSpec(model, a)
+		if err != nil || point.Index != tc.index || point.Role != "port" ||
+			got.Native == nil || got.Native.Raw != uint64(tc.raw) || got.Native.Unit != "Wh" {
+			t.Fatalf("port counter: %+v %+v %v", point, got, err)
+		}
+		assertStorageQuantity(t, got.Candidate, semreg.DefinitionID(tc.id), "storage.dimension.pack", semreg.DefinitionID(tc.subject), "unit.joule", tc.coefficient, tc.exponent)
+	}
+
+	for _, offset := range []uint16{7, 11} {
+		at := SunSpecSelector{wire.FunctionReadHoldingRegisters, 714, model.Ordinal(), offset, 4}
+		_, got, err := EvaluateSunSpec(model, storageInput(at, "storage-port", "resource:synthetic-port-one"))
+		if err != nil || got.Native == nil || got.Candidate != nil {
+			t.Fatalf("aggregate counter matched a port: %+v %v", got, err)
 		}
 	}
 }

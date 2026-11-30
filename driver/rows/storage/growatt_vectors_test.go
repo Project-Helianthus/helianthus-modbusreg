@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -21,6 +22,18 @@ func (b *diagnosticBus) ReadHolding(_ context.Context, _ byte, r wire.ReadRegist
 	offset, count := r.Offset(), r.Quantity()
 	b.reads = append(b.reads, RegisterSelector{wire.HoldingRegisters, offset, count})
 	return wire.ReadRegistersResponse{Provenance: wire.ReadProvenance{Function: wire.FunctionReadHoldingRegisters, Table: wire.HoldingRegisters, Offset: offset, Quantity: count}, Words: b.words[offset]}, nil
+}
+
+func TestGrowattReaderWithoutConfiguredUnitDoesNotRead(t *testing.T) {
+	bus := &diagnosticBus{}
+	reader := producer.GrowattReader{
+		Session: bus,
+		Receipt: func() producer.Receipt { return producer.Receipt{} },
+	}
+	status, err := reader.Acquire(context.Background())
+	if !errors.Is(err, producer.ErrNativeReaderInvalid) || status.Diagnostic != nil || len(bus.reads) != 0 {
+		t.Fatalf("unconfigured reader returned diagnostic %v, error %v, requests %v", status.Diagnostic, err, bus.reads)
+	}
 }
 
 func TestGrowattUsesAcquiredDiagnosticSlicesAndRawStatus(t *testing.T) {
