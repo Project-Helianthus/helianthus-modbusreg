@@ -31,16 +31,21 @@ var huaweiBatteryRows = []huaweiRow{
 	{37001, 2, "W", pointBinding{}},
 	{37003, 1, "V", huaweiVoltage}, {37004, 1, "%", huaweiSOC},
 	{37006, 1, "none", pointBinding{}}, {37007, 2, "W", pointBinding{}}, {37009, 2, "W", pointBinding{}},
+	{37014, 1, "none", pointBinding{}},
+	{37015, 2, "kWh", pointBinding{}}, {37017, 2, "kWh", pointBinding{}},
 	{37021, 1, "A", huaweiCurrent}, {37022, 1, "℃", huaweiTemperature},
+	{37025, 1, "mins", pointBinding{}},
 	{37046, 2, "W", pointBinding{"storage.limit.charge_power", "unit.watt", "interface", roweval.Convert{}}},
 	{37048, 2, "W", pointBinding{"storage.limit.discharge_power", "unit.watt", "interface", roweval.Convert{}}},
 	{37066, 2, "kWh", huaweiCharge}, {37068, 2, "kWh", huaweiDischarge},
 	{37741, 1, "none", pointBinding{}}, {37743, 2, "W", pointBinding{}},
+	{37746, 2, "kWh", pointBinding{}}, {37748, 2, "kWh", pointBinding{}},
 	{37750, 1, "V", huaweiVoltage}, {37751, 1, "A", huaweiCurrent}, {37752, 1, "℃", huaweiTemperature},
 	{37753, 2, "kWh", huaweiCharge}, {37755, 2, "kWh", huaweiDischarge},
 	{37758, 2, "Wh", huaweiCapacity}, {37760, 1, "%", huaweiSOC}, {37762, 1, "none", pointBinding{}},
 	{37763, 1, "V", huaweiVoltage}, {37764, 1, "A", huaweiCurrent}, {37765, 2, "W", pointBinding{}},
 	{37780, 2, "kWh", huaweiCharge}, {37782, 2, "kWh", huaweiDischarge},
+	{37784, 2, "kWh", pointBinding{}}, {37786, 2, "kWh", pointBinding{}},
 }
 
 var huaweiPackRows = []huaweiRow{
@@ -78,6 +83,10 @@ func huaweiBatteryRow(a RegisterSelector) (huaweiRow, int, int, bool) {
 	}
 	for unit := 1; unit <= 2; unit++ {
 		for pack := 1; pack <= 3; pack++ {
+			packIndex := (unit-1)*3 + pack - 1
+			if a.Count == 1 && a.Offset == uint16(37920+packIndex) {
+				return huaweiRow{a.Offset, 1, "none", pointBinding{}}, unit, pack, true
+			}
 			origin := uint16(38200 + 126*(unit-1) + 42*(pack-1))
 			for _, row := range huaweiPackRows {
 				row.offset += origin
@@ -85,7 +94,7 @@ func huaweiBatteryRow(a RegisterSelector) (huaweiRow, int, int, bool) {
 					return row, unit, pack, true
 				}
 			}
-			max := uint16(38452 + 2*((unit-1)*3+pack-1))
+			max := uint16(38452 + 2*packIndex)
 			if a.Count == 1 && (a.Offset == max || a.Offset == max+1) {
 				return huaweiRow{a.Offset, 1, "℃", pointBinding{}}, unit, pack, true
 			}
