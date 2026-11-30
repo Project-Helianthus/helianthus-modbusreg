@@ -80,3 +80,16 @@ func EvaluateGrowattExtrema(cells GrowattCells, maximum bool, a roweval.Acquired
 	result, err := evaluateWords(a, id, "mV", []uint16{cell.Millivolts}, n, pointBinding{semreg.DefinitionID(element), "unit.volt", "cell", affine(1, 1000)})
 	return cell, result, err
 }
+
+// EvaluateGrowattSpread evaluates the derived native spread from the two
+// adjacent diagnostic cell blocks. Raw retains the minimum and maximum words
+// in that order; cells retains their individual selectors and indices.
+func EvaluateGrowattSpread(cells GrowattCells, a roweval.Acquired[RegisterSelector]) (roweval.Evaluation, error) {
+	at := RegisterSelector{wire.HoldingRegisters, 0x0071, 32}
+	if a.Selector != at || cells.Minimum.Index == 0 || cells.Maximum.Index == 0 {
+		return roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
+	}
+	number := normalizedDecimal(strconv.Itoa(int(cells.SpreadMillivolts)), 0)
+	words := []uint16{cells.Minimum.Millivolts, cells.Maximum.Millivolts}
+	return evaluateWords(a, "cell_voltage_spread_millivolts", "mV", words, number, pointBinding{})
+}

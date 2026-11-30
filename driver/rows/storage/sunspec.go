@@ -27,6 +27,7 @@ type SunSpecPoint struct {
 	Role        string
 	Index       uint16
 	StringIndex uint16
+	CellIndex   uint16
 }
 
 // SunSpecPoints enumerates the points in an admitted occurrence in wire order.
@@ -43,7 +44,8 @@ func SunSpecPoints(model sunspec.DecodedModel) []SunSpecPoint {
 	var points []SunSpecPoint
 	offset := uint16(2)
 	var stringIndex, moduleIndex uint16
-	for _, fact := range model.Facts() {
+	facts := model.Facts()
+	for _, fact := range facts {
 		if !fact.Repeated && (id == 804 || id == 805) {
 			number, ok := fact.Value.Unsigned()
 			if fact.Value.State() == sunspec.ValueValid && ok {
@@ -56,7 +58,7 @@ func SunSpecPoints(model sunspec.DecodedModel) []SunSpecPoint {
 			}
 		}
 	}
-	for _, fact := range model.Facts() {
+	for i, fact := range facts {
 		count := uint16(len(fact.Value.RawWords()))
 		point := SunSpecPoint{Selector: SunSpecSelector{wire.FunctionReadHoldingRegisters, id, model.Ordinal(), offset, count}, Point: fact, Role: "pack"}
 		offset += count
@@ -71,6 +73,15 @@ func SunSpecPoints(model sunspec.DecodedModel) []SunSpecPoint {
 			point.Role, point.Index, point.StringIndex = "string", stringIndex, stringIndex
 		case id == 805:
 			point.Role, point.Index, point.StringIndex = "module", moduleIndex, stringIndex
+		}
+		if point.Role == "module" && sunSpecModuleCellVoltage[fact.PointName].element != "" && i+1 < len(facts) {
+			index := facts[i+1]
+			if index.PointName == fact.PointName+"Cell" && index.RepeatIndex == fact.RepeatIndex &&
+				index.Value.State() == sunspec.ValueValid {
+				if number, ok := index.Value.Unsigned(); ok {
+					point.CellIndex = uint16(number)
+				}
+			}
 		}
 		points = append(points, point)
 	}
@@ -95,6 +106,7 @@ var sunSpecPackPoints = map[uint16]map[string]pointBinding{
 		"SoH":     {"storage.state.soh", "unit.ratio", "pack", affine(1, 100)},
 	},
 	802: {
+		"AHRtg":         {"storage.capacity.charge", "unit.ampere_hour", "pack", roweval.Convert{}},
 		"WHRtg":         {"storage.energy.nominal_capacity", "unit.joule", "pack", affine(3600, 1)},
 		"WChaRteMax":    {"storage.nameplate.dc_charge_power_maximum", "unit.watt", "pack", roweval.Convert{}},
 		"WDisChaRteMax": {"storage.nameplate.dc_discharge_power_maximum", "unit.watt", "pack", roweval.Convert{}},
@@ -109,6 +121,13 @@ var sunSpecPackPoints = map[uint16]map[string]pointBinding{
 		"AChaMax":       {"storage.limit.charge_current", "unit.ampere", "pack", roweval.Convert{}},
 		"ADisChaMax":    {"storage.limit.discharge_current", "unit.ampere", "pack", roweval.Convert{}},
 	},
+}
+
+var sunSpecModuleCellVoltage = map[string]pointBinding{
+	"ModCellVMax": {"storage.cell.voltage_maximum", "unit.volt", "cell", roweval.Convert{}},
+	"ModCellVMin": {"storage.cell.voltage_minimum", "unit.volt", "cell", roweval.Convert{}},
+	"CellVMax":    {"storage.cell.voltage_maximum", "unit.volt", "cell", roweval.Convert{}},
+	"CellVMin":    {"storage.cell.voltage_minimum", "unit.volt", "cell", roweval.Convert{}},
 }
 
 func storageBinding(id, spec string, b pointBinding, policy semreg.PolicyID) roweval.BindingRow {
@@ -144,6 +163,9 @@ func EvaluateSunSpec(model sunspec.DecodedModel, a roweval.Acquired[SunSpecSelec
 			number = sunSpecDecimal(value)
 		}
 		b := sunSpecPackPoints[p.Selector.ModelID][p.Point.PointName]
+		if _, resolved := a.Roles.Subjects["cell"]; resolved && p.CellIndex != 0 {
+			b = sunSpecModuleCellVoltage[p.Point.PointName]
+		}
 		result, err := evaluateWords(a, p.Point.PointName, p.Point.Unit, value.RawWords(), number, b)
 		return p, result, err
 	}

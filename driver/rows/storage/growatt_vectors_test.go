@@ -77,11 +77,47 @@ func TestGrowattUsesAcquiredDiagnosticSlicesAndRawStatus(t *testing.T) {
 		t.Fatalf("absent diagnostic yielded an extrema row: %+v", absent)
 	}
 
+	t.Run("spread", func(t *testing.T) {
+		assertGrowattSpreadKeepsBothDiagnosticExtrema(t, cells)
+	})
+
 	want := []RegisterSelector{}
 	for _, r := range [][2]uint16{{1, 7}, {13, 29}, {256, 12}, {269, 2}, {112, 1}, {113, 16}, {129, 16}} {
 		want = append(want, RegisterSelector{wire.HoldingRegisters, r[0], r[1]})
 	}
 	if !reflect.DeepEqual(bus.reads, want) {
 		t.Fatalf("requests: want %v, got %v", want, bus.reads)
+	}
+}
+
+func assertGrowattSpreadKeepsBothDiagnosticExtrema(t *testing.T, cells GrowattCells) {
+	t.Helper()
+	selector := RegisterSelector{wire.HoldingRegisters, 0x0071, 32}
+	a := storageInput(selector, "pack", "resource:synthetic-pack")
+	setDerivedTemplate(&a.Template)
+	got, err := EvaluateGrowattSpread(cells, a)
+	if err != nil || got.Native == nil || got.Native.Raw != uint64(3111)<<16|3472 || got.Native.Unit != "mV" ||
+		got.Native.Value == nil || got.Native.Value.Quantity == nil ||
+		got.Native.Value.Quantity.Number.Coefficient != "361" || got.Native.Value.Quantity.Number.Exponent10 != 0 || got.Candidate != nil {
+		t.Fatalf("diagnostic spread: %+v %v", got, err)
+	}
+	tied := cells
+	tied.Maximum = tied.Minimum
+	tied.SpreadMillivolts = 0
+	got, err = EvaluateGrowattSpread(tied, a)
+	if err != nil || got.Native == nil || got.Native.Value == nil || got.Native.Value.Quantity == nil ||
+		got.Native.Value.Quantity.Number.Coefficient != "0" {
+		t.Fatalf("equal cells: %+v %v", got, err)
+	}
+	for _, missing := range []GrowattCells{{Minimum: cells.Minimum}, {Maximum: cells.Maximum}} {
+		got, err := EvaluateGrowattSpread(missing, a)
+		if err != nil || got.Native != nil || got.Reason != roweval.ReasonNoMatch {
+			t.Fatalf("incomplete diagnostic: %+v %v", got, err)
+		}
+	}
+	a.Selector.Count--
+	got, err = EvaluateGrowattSpread(cells, a)
+	if err != nil || got.Reason != roweval.ReasonNoMatch {
+		t.Fatalf("wrong diagnostic selector: %+v %v", got, err)
 	}
 }

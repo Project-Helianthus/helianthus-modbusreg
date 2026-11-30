@@ -226,3 +226,72 @@ func TestSunSpecCapacityAndPortNativeUnits(t *testing.T) {
 		}
 	}
 }
+
+func TestSunSpecAmpHourRatingAndIndexedTemperatureExtrema(t *testing.T) {
+	base, bank, str, mod := modelBlock(802, 62), modelBlock(803, 26), modelBlock(804, 62), modelBlock(805, 42)
+	base[2], base[52] = 1234, 0xffff // 123.4 Ah
+	bank[4], bank[7] = 42, 19
+	str[2], str[3], str[20], str[22], str[56], str[58] = 7, 1, 44, 18, 41, 16
+	mod[2], mod[3], mod[16], mod[18] = 7, 3, 39, 14
+	models := storageModels(t, base, bank, str, mod)
+	at := SunSpecSelector{wire.FunctionReadHoldingRegisters, 802, models[0].Ordinal(), 2, 1}
+	_, rating, err := EvaluateSunSpec(models[0], storageInput(at, "pack", "resource:synthetic-pack"))
+	if err != nil || rating.Native == nil || rating.Native.Unit != "Ah" || rating.Native.Raw != 1234 {
+		t.Fatalf("native amp-hour rating: %+v %v", rating, err)
+	}
+	assertStorageQuantity(t, rating.Candidate, "storage.capacity.charge", "storage.dimension.pack", "resource:synthetic-pack", "unit.ampere_hour", "1234", -1)
+
+	for _, tc := range []struct {
+		model                        int
+		offset, value, index, parent uint16
+		name, role                   string
+	}{
+		{1, 4, 42, 0, 0, "ModTmpMax", "pack"},
+		{1, 7, 19, 0, 0, "ModTmpMin", "pack"},
+		{2, 20, 44, 7, 7, "ModTmpMax", "string"},
+		{2, 22, 18, 7, 7, "ModTmpMin", "string"},
+		{2, 56, 41, 1, 7, "ModCellTmpMax", "module"},
+		{2, 58, 16, 1, 7, "ModCellTmpMin", "module"},
+		{3, 16, 39, 3, 7, "CellTmpMax", "module"},
+		{3, 18, 14, 3, 7, "CellTmpMin", "module"},
+	} {
+		model := models[tc.model]
+		selector := SunSpecSelector{wire.FunctionReadHoldingRegisters, model.Key().ModelID, model.Ordinal(), tc.offset, 1}
+		p, result, err := EvaluateSunSpec(model, storageInput(selector, tc.role, "resource:synthetic-member"))
+		if err != nil || p.Point.PointName != tc.name || p.Role != tc.role || p.Index != tc.index ||
+			p.StringIndex != tc.parent || result.Native == nil || result.Native.Raw != uint64(tc.value) ||
+			result.Native.Unit != "C" || result.Candidate != nil {
+			t.Fatalf("model %d %s: %+v %+v %v", model.Key().ModelID, tc.name, p, result, err)
+		}
+	}
+}
+
+func TestSunSpecModuleCellVoltageExtremaUseIndexedCell(t *testing.T) {
+	str, mod := modelBlock(804, 62), modelBlock(805, 42)
+	str[2], str[3], str[51], str[52] = 7, 1, 3420, 9
+	str[43] = 0xfffd // CellV_SF
+	mod[2], mod[3], mod[13], mod[14] = 7, 3, 3170, 4
+	mod[42] = 0xfffd // CellV_SF
+	models := storageModels(t, str, mod)
+	for _, tc := range []struct {
+		model                int
+		offset, cell, module uint16
+		element, resource    semreg.DefinitionID
+		coefficient          string
+	}{
+		{0, 51, 9, 1, "storage.cell.voltage_maximum", "resource:repeated-module-cell", "342"},
+		{1, 13, 4, 3, "storage.cell.voltage_minimum", "resource:standalone-module-cell", "317"},
+	} {
+		model := models[tc.model]
+		at := SunSpecSelector{wire.FunctionReadHoldingRegisters, model.Key().ModelID, model.Ordinal(), tc.offset, 1}
+		point, got, err := EvaluateSunSpec(model, storageInput(at, "cell", string(tc.resource)))
+		if err != nil || point.CellIndex != tc.cell || point.StringIndex != 7 || point.Index != tc.module || point.Role != "module" {
+			t.Fatalf("indexed cell evidence: %+v %v", point, err)
+		}
+		assertStorageQuantity(t, got.Candidate, tc.element, "storage.dimension.cell", tc.resource, "unit.volt", tc.coefficient, -2)
+		_, got, err = EvaluateSunSpec(model, storageInput(at, "pack", "resource:synthetic-pack"))
+		if err != nil || got.Native == nil || got.Candidate != nil {
+			t.Fatalf("module cell fell through to pack: %+v %v", got, err)
+		}
+	}
+}
