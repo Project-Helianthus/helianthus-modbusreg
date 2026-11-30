@@ -1,5 +1,7 @@
 {
   "Read": [
+    {"Name":"plant-dc-native","Row":"plant_dc_input_power","Group":40521,"Offset":0,"Words":[32768,21],"Unit":"kW","Coefficient":"2147483669","Exponent10":-3},
+    {"Name":"inverter-dc-power","Row":"input_power","Group":32064,"Offset":0,"Words":[0,5321],"Fact":"pv.dc.aggregate_power","Dimension":"pv.dimension.inverter","Unit":"unit.watt","Coefficient":"5321","Exponent10":0},
     {
       "Name": "lifetime-yield",
       "Row": "energy_accumulated",

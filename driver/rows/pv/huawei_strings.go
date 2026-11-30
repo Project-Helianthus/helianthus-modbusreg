@@ -5,14 +5,14 @@ import (
 	"fmt"
 	"math/big"
 
-	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	huaweiprofile "github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
 
 // HuaweiStringRows maps one string from an admitted inverter profile. The
 // two-word power operand spans both measurements from the same read.
-func HuaweiStringRows(profile huawei.CatalogMonitoringProfile, index int, policy semreg.PolicyID) (roweval.Table[HuaweiSelector], error) {
+func HuaweiStringRows(profile huaweiprofile.CatalogMonitoringProfile, index int, policy semreg.PolicyID) (roweval.Table[HuaweiSelector], error) {
 	voltage, current, err := huaweiStringLayout(profile, index)
 	if err != nil {
 		return roweval.Table[HuaweiSelector]{}, err
@@ -61,10 +61,10 @@ func (r huaweiStringRegister) word(payload []byte) int64 {
 	return int64(word)
 }
 
-func huaweiStringLayout(profile huawei.CatalogMonitoringProfile, index int) (voltage, current huaweiStringRegister, err error) {
+func huaweiStringLayout(profile huaweiprofile.CatalogMonitoringProfile, index int) (voltage, current huaweiStringRegister, err error) {
 	const unit = 1
 	plan := profile.Plan(unit)
-	groups := make([]huawei.SUN2000GroupReading, 0, len(plan))
+	groups := make([]huaweiprofile.SUN2000GroupReading, 0, len(plan))
 	// The profile exposes the read plan and decoded facts. Use synthetic
 	// observations to recover the layout through that same decoder. Cycle
 	// identifies the group and each word encodes its offset and signedness.
@@ -73,8 +73,8 @@ func huaweiStringLayout(profile huawei.CatalogMonitoringProfile, index int) (vol
 		for offset := range words {
 			words[offset] = 0x8000 | uint16(offset)
 		}
-		groups = append(groups, huawei.SUN2000GroupReading{
-			Offset: step.Offset, Quantity: step.Quantity, Outcome: huawei.SUN2000GroupAnswered,
+		groups = append(groups, huaweiprofile.SUN2000GroupReading{
+			Offset: step.Offset, Quantity: step.Quantity, Outcome: huaweiprofile.SUN2000GroupAnswered,
 			Words: words, Cycle: uint64(step.Offset),
 		})
 	}
@@ -83,12 +83,12 @@ func huaweiStringLayout(profile huawei.CatalogMonitoringProfile, index int) (vol
 		return voltage, current, err
 	}
 	v, vok := reading.Fact(profile.IDPrefix()+"pv_string_voltage", index)
-	if !vok || v.Availability != huawei.FactValue {
+	if !vok || v.Availability != huaweiprofile.FactValue {
 		return voltage, current, fmt.Errorf("string index %d is outside the admitted profile", index)
 	}
 	voltage = huaweiStringRegisterOf(v)
 	a, aok := reading.Fact(profile.IDPrefix()+"pv_string_current", index)
-	if !aok || a.Availability != huawei.FactValue {
+	if !aok || a.Availability != huaweiprofile.FactValue {
 		return voltage, current, nil
 	}
 	current = huaweiStringRegisterOf(a)
@@ -98,7 +98,7 @@ func huaweiStringLayout(profile huawei.CatalogMonitoringProfile, index int) (vol
 	return voltage, current, nil
 }
 
-func huaweiStringRegisterOf(fact huawei.SUN2000Fact) huaweiStringRegister {
+func huaweiStringRegisterOf(fact huaweiprofile.SUN2000Fact) huaweiStringRegister {
 	codec := "uint"
 	if fact.Value.Coefficient < 0 {
 		codec = "int"

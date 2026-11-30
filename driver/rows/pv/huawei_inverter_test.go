@@ -4,9 +4,11 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/graph"
 	infra "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/packs/infrastructure"
 	pvpack "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/packs/pv"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
@@ -60,14 +62,29 @@ func TestHuaweiInverterDistinctNativePoints(t *testing.T) {
 				Template: testCandidate(policy, payload), Coordinates: slots, Roles: roles, Descriptors: desc,
 			}
 			got, err := roweval.Evaluate(table, a)
-			if err != nil || got.Native == nil || got.Native.RowID != v.Row || got.Candidate == nil {
+			if err != nil || got.Native == nil || got.Native.RowID != v.Row || got.Native.Value == nil {
 				t.Fatalf("reading = %+v,%v", got, err)
 			}
-			key := got.Candidate.Key
-			q := got.Candidate.Value.Quantity
-			if key.FactID != v.Fact || len(key.Dimensions) != 1 || key.Dimensions[0].ID != v.Dimension ||
-				q == nil || q.Unit != v.Unit || q.Number.Coefficient != v.Coefficient || q.Number.Exponent10 != v.Exponent10 {
-				t.Fatalf("candidate key = %+v, quantity = %+v", key, q)
+			value := got.Native.Value
+			if v.Fact == "" {
+				if got.Candidate != nil || got.Reason != roweval.ReasonNoBinding || got.Native.Raw != 0x80000015 {
+					t.Fatalf("plant DC was not retained as native-only: %+v", got)
+				}
+			} else {
+				if got.Candidate == nil {
+					t.Fatalf("missing candidate for %s: %+v", v.Row, got)
+				}
+				key := got.Candidate.Key
+				role := string(v.Dimension)[strings.LastIndexByte(string(v.Dimension), '.')+1:]
+				if key.FactID != v.Fact || len(key.Dimensions) != 1 || key.Dimensions[0].ID != v.Dimension ||
+					key.Dimensions[0].Value.Text == nil || *key.Dimensions[0].Value.Text != slots[role+"-resource"] {
+					t.Fatalf("candidate key = %+v", key)
+				}
+				value = got.Candidate.Value
+			}
+			q := value.Quantity
+			if q == nil || q.Unit != v.Unit || q.Number.Coefficient != v.Coefficient || q.Number.Exponent10 != v.Exponent10 {
+				t.Fatalf("quantity = %+v", q)
 			}
 		})
 	}
@@ -118,5 +135,32 @@ func TestHuaweiInverterStatus(t *testing.T) {
 				t.Fatalf("status = %+v", got)
 			}
 		})
+	}
+}
+
+func TestHuaweiPlantDCCatalogScope(t *testing.T) {
+	catalog, err := graph.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inverterDC, systemAC bool
+	for _, e := range catalog.Elements() {
+		if e.Fact == nil || e.Fact.Subject.Dimension == nil {
+			continue
+		}
+		subject := e.Fact.Subject
+		switch e.Ref.ID {
+		case "pv.dc.aggregate_power":
+			inverterDC = subject.Kind == "resource.inverter" && subject.Dimension.ID == "pv.dimension.inverter"
+		case "pv.system.active_power":
+			systemAC = subject.Kind == "resource.pv_system" && subject.Dimension.ID == "pv.dimension.system"
+		}
+		if subject.Kind == "resource.pv_system" && (strings.HasPrefix(string(e.Ref.ID), "pv.dc.") ||
+			strings.HasPrefix(string(e.Ref.ID), "pv.system.dc_")) && strings.HasSuffix(string(e.Ref.ID), "power") {
+			t.Fatalf("system DC power is now defined by %s; revisit the native-only row", e.Ref.ID)
+		}
+	}
+	if !inverterDC || !systemAC {
+		t.Fatalf("catalog scope: inverter DC %t, system AC %t", inverterDC, systemAC)
 	}
 }
