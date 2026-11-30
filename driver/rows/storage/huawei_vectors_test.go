@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -81,5 +82,71 @@ func TestHuaweiRegisterSelectorDistinguishesUnitAndPack(t *testing.T) {
 	_, got, err := EvaluateHuaweiBattery(huawei.ProviderChildObservation{UnitID: 3}, storageInput(original, "pack", "resource:synthetic-pack"))
 	if err != nil || got.Candidate != nil || got.Native != nil {
 		t.Fatalf("absent group %+v %v", got, err)
+	}
+}
+
+func TestHuaweiZeroRatedCapacityRemainsUnknown(t *testing.T) {
+	at := RegisterSelector{wire.HoldingRegisters, 37758, 2}
+	row, unit, pack, ok := huaweiBatteryRow(at)
+	if !ok || unit != 0 || pack != 0 {
+		t.Fatalf("system capacity row: %+v %d %d", row, unit, pack)
+	}
+	a := storageInput(at, "pack", "resource:synthetic-system-pack")
+	evidence := huawei.ProviderGroupEvidence{Offset: at.Offset, Quantity: at.Count, Cycle: 1, Generation: 7, Outcome: huawei.SUN2000GroupAnswered}
+	fact := huawei.SUN2000Fact{Key: "monitor.storage.37758", Unit: "Wh", Availability: huawei.FactValue, Value: huawei.Decimal{Coefficient: 100}, Cycle: 1}
+	reading := huawei.SUN2000GroupReading{Offset: at.Offset, Quantity: at.Count, Cycle: 1, Outcome: huawei.SUN2000GroupAnswered, Words: []uint16{0, 100}}
+	evaluate := func() (HuaweiBatteryPoint, roweval.Evaluation) {
+		t.Helper()
+		p, result, err := evaluateHuaweiBatteryPoint(3, 7, []huawei.SUN2000Fact{fact}, []huawei.SUN2000GroupReading{reading}, []huawei.ProviderGroupEvidence{evidence}, row, unit, pack, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p, result
+	}
+	_, result := evaluate()
+	assertStorageQuantity(t, result.Candidate, "storage.energy.nominal_capacity", "storage.dimension.pack", "resource:synthetic-system-pack", "unit.joule", "36", 4)
+	fact.Value = huawei.Decimal{}
+	reading.Words[1] = 0
+	p, result := evaluate()
+	if p.Fact.Key != fact.Key || p.Fact.Availability != huawei.FactUnknown || p.Group != evidence ||
+		result.Candidate != nil || result.Reason != roweval.ReasonSentinel ||
+		result.Native == nil || result.Native.Raw != 0 || result.Native.Unit != "Wh" || result.Native.Value != nil {
+		t.Fatalf("zero capacity: point=%+v result=%+v", p, result)
+	}
+}
+
+func TestHuaweiPackVoltageRetainsOriginalReceiptOnException(t *testing.T) {
+	at := RegisterSelector{wire.HoldingRegisters, 38235, 1}
+	row, unit, pack, ok := huaweiBatteryRow(at)
+	if !ok || unit != 1 || pack != 1 {
+		t.Fatalf("pack voltage row: %+v %d %d", row, unit, pack)
+	}
+	a := storageInput(at, "pack", "resource:synthetic-unit-one-pack-one")
+	fact := huawei.SUN2000Fact{Key: "monitor.storage.38235", Unit: "V", Availability: huawei.FactValue, Value: huawei.Decimal{Coefficient: 3125, Exponent: -1}, Cycle: 4}
+	reading := huawei.SUN2000GroupReading{Offset: at.Offset, Quantity: at.Count, Outcome: huawei.SUN2000GroupAnswered, Words: []uint16{3125}, Cycle: 4}
+	original := huawei.ProviderGroupEvidence{Offset: at.Offset, Quantity: at.Count, Outcome: huawei.SUN2000GroupAnswered, Cycle: 4, ReadAt: time.Unix(0, 150), Generation: 7}
+	evaluate := func(groups []huawei.ProviderGroupEvidence) (HuaweiBatteryPoint, roweval.Evaluation) {
+		t.Helper()
+		point, result, err := evaluateHuaweiBatteryPoint(3, 7, []huawei.SUN2000Fact{fact}, []huawei.SUN2000GroupReading{reading}, groups, row, unit, pack, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return point, result
+	}
+	_, before := evaluate([]huawei.ProviderGroupEvidence{original})
+	assertStorageQuantity(t, before.Candidate, "storage.pack.voltage", "storage.dimension.pack", "resource:synthetic-unit-one-pack-one", "unit.volt", "3125", -1)
+
+	// The producer's exception receipt carries the cycle and age of the retained words.
+	fact.Retained, reading.Retained = true, true
+	exception := original
+	exception.Outcome, exception.ExceptionCode, exception.Retained = huawei.SUN2000GroupException, 2, true
+	p, retained := evaluate([]huawei.ProviderGroupEvidence{exception})
+	if p.Group != exception || p.ChildUnit != 3 || p.IdentifiedGeneration != 7 || p.StorageUnit != 1 || p.Pack != 1 ||
+		p.Fact != fact || retained.Candidate != nil || !reflect.DeepEqual(retained.Native, before.Native) {
+		t.Fatalf("retained pack evidence: %+v %+v", p, retained)
+	}
+	p, absent := evaluate(nil)
+	if (p != HuaweiBatteryPoint{}) || absent.Reason != roweval.ReasonNoMatch || absent.Candidate != nil || absent.Native != nil {
+		t.Fatalf("absent pack evidence: %+v %+v", p, absent)
 	}
 }

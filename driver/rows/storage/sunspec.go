@@ -74,7 +74,7 @@ func SunSpecPoints(model sunspec.DecodedModel) []SunSpecPoint {
 		case id == 805:
 			point.Role, point.Index, point.StringIndex = "module", moduleIndex, stringIndex
 		}
-		if point.Role == "module" && sunSpecModuleCellVoltage[fact.PointName].element != "" && i+1 < len(facts) {
+		if point.Role == "module" && sunSpecModuleCellPoints[fact.PointName].element != "" && i+1 < len(facts) {
 			index := facts[i+1]
 			if index.PointName == fact.PointName+"Cell" && index.RepeatIndex == fact.RepeatIndex &&
 				index.Value.State() == sunspec.ValueValid {
@@ -123,11 +123,19 @@ var sunSpecPackPoints = map[uint16]map[string]pointBinding{
 	},
 }
 
-var sunSpecModuleCellVoltage = map[string]pointBinding{
-	"ModCellVMax": {"storage.cell.voltage_maximum", "unit.volt", "cell", roweval.Convert{}},
-	"ModCellVMin": {"storage.cell.voltage_minimum", "unit.volt", "cell", roweval.Convert{}},
-	"CellVMax":    {"storage.cell.voltage_maximum", "unit.volt", "cell", roweval.Convert{}},
-	"CellVMin":    {"storage.cell.voltage_minimum", "unit.volt", "cell", roweval.Convert{}},
+var sunSpecCellTemperature = pointBinding{"storage.temperature.cell", "unit.kelvin", "cell", roweval.Convert{
+	Numeric: &roweval.Affine{Num: 1, Den: 1, Add: normalizedDecimal("27315", -2)},
+}}
+
+var sunSpecModuleCellPoints = map[string]pointBinding{
+	"ModCellTmpMax": sunSpecCellTemperature,
+	"ModCellTmpMin": sunSpecCellTemperature,
+	"CellTmpMax":    sunSpecCellTemperature,
+	"CellTmpMin":    sunSpecCellTemperature,
+	"ModCellVMax":   {"storage.cell.voltage_maximum", "unit.volt", "cell", roweval.Convert{}},
+	"ModCellVMin":   {"storage.cell.voltage_minimum", "unit.volt", "cell", roweval.Convert{}},
+	"CellVMax":      {"storage.cell.voltage_maximum", "unit.volt", "cell", roweval.Convert{}},
+	"CellVMin":      {"storage.cell.voltage_minimum", "unit.volt", "cell", roweval.Convert{}},
 }
 
 func storageBinding(id, spec string, b pointBinding, policy semreg.PolicyID) roweval.BindingRow {
@@ -164,7 +172,7 @@ func EvaluateSunSpec(model sunspec.DecodedModel, a roweval.Acquired[SunSpecSelec
 		}
 		b := sunSpecPackPoints[p.Selector.ModelID][p.Point.PointName]
 		if _, resolved := a.Roles.Subjects["cell"]; resolved && p.CellIndex != 0 {
-			b = sunSpecModuleCellVoltage[p.Point.PointName]
+			b = sunSpecModuleCellPoints[p.Point.PointName]
 		}
 		result, err := evaluateWords(a, p.Point.PointName, p.Point.Unit, value.RawWords(), number, b)
 		return p, result, err

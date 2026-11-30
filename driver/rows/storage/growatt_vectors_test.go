@@ -8,6 +8,7 @@ import (
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	producer "github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/growatt"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
 
@@ -101,6 +102,15 @@ func assertGrowattSpreadKeepsBothDiagnosticExtrema(t *testing.T, cells GrowattCe
 		got.Native.Value.Quantity.Number.Coefficient != "361" || got.Native.Value.Quantity.Number.Exponent10 != 0 || got.Candidate != nil {
 		t.Fatalf("diagnostic spread: %+v %v", got, err)
 	}
+	// Exercise the ticket's pack field with an explicit catalog operand.
+	const spread = "storage.cell.voltage_spread"
+	ref := semreg.DefinitionRef{Pack: a.Roles.Catalog[0].Pack, ID: spread, Version: "1.1.0"}
+	a.Roles.Catalog[0].Fields = append(a.Roles.Catalog[0].Fields, ref)
+	projected, err := EvaluateGrowattSpread(cells, a)
+	if err != nil || !reflect.DeepEqual(projected.Native, got.Native) {
+		t.Fatalf("spread binding changed native evidence: %+v %v", projected, err)
+	}
+	assertStorageQuantity(t, projected.Candidate, spread, "storage.dimension.pack", "resource:synthetic-pack", "unit.volt", "361", -3)
 	tied := cells
 	tied.Maximum = tied.Minimum
 	tied.SpreadMillivolts = 0
@@ -109,6 +119,7 @@ func assertGrowattSpreadKeepsBothDiagnosticExtrema(t *testing.T, cells GrowattCe
 		got.Native.Value.Quantity.Number.Coefficient != "0" {
 		t.Fatalf("equal cells: %+v %v", got, err)
 	}
+	assertStorageQuantity(t, got.Candidate, spread, "storage.dimension.pack", "resource:synthetic-pack", "unit.volt", "0", 0)
 	for _, missing := range []GrowattCells{{Minimum: cells.Minimum}, {Maximum: cells.Maximum}} {
 		got, err := EvaluateGrowattSpread(missing, a)
 		if err != nil || got.Native != nil || got.Reason != roweval.ReasonNoMatch {

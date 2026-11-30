@@ -125,6 +125,15 @@ func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huaw
 			if g.Offset != p.Group.Offset || g.Quantity != p.Group.Quantity || g.Cycle != p.Group.Cycle || g.Retained != p.Group.Retained || len(g.Words) != int(g.Quantity) {
 				continue
 			}
+			if row.offset == 37758 && fact.Value.Coefficient == 0 {
+				p.Fact.Availability, p.Fact.Grade = huawei.FactUnknown, huawei.GradeUnknown
+				const detail = "zero rated capacity placeholder"
+				return p, roweval.Evaluation{
+					Reason: roweval.ReasonSentinel, Detail: detail,
+					Native: &roweval.Native{RowID: fact.Key, Unit: fact.Unit, Raw: 0, Disposition: detail,
+						Reason: roweval.ReasonSentinel, Detail: detail, Evidence: slices.Clone(a.Template.Evidence)},
+				}, nil
+			}
 			binding := row.binding
 			if row.offset == 37000 || row.offset == 37741 || row.offset == 37762 {
 				binding = huaweiOperatingBinding(fact)

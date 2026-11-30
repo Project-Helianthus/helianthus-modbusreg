@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"slices"
 	"strconv"
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
@@ -91,5 +92,13 @@ func EvaluateGrowattSpread(cells GrowattCells, a roweval.Acquired[RegisterSelect
 	}
 	number := normalizedDecimal(strconv.Itoa(int(cells.SpreadMillivolts)), 0)
 	words := []uint16{cells.Minimum.Millivolts, cells.Maximum.Millivolts}
-	return evaluateWords(a, "cell_voltage_spread_millivolts", "mV", words, number, pointBinding{})
+	const id = "cell_voltage_spread_millivolts"
+	spread := pointBinding{"storage.cell.voltage_spread", "unit.volt", "pack", affine(1, 1000)}
+	ref := storageBinding(id, id, spread, a.Template.FreshnessPolicy.PolicyID).Read.Fact
+	for _, index := range a.Roles.Catalog {
+		if index.Pack == ref.Pack && slices.Contains(index.Fields, ref) {
+			return evaluateWords(a, id, "mV", words, number, spread)
+		}
+	}
+	return evaluateWords(a, id, "mV", words, number, pointBinding{})
 }

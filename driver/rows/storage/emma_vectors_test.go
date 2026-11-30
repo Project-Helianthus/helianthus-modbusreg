@@ -40,3 +40,33 @@ func TestEMMABatteryPowerKeepsIndependentBatteryLineage(t *testing.T) {
 		t.Fatalf("ambiguous battery counters: %+v %+v %v", p, got, err)
 	}
 }
+
+func TestEMMABatteryEnergyUsesDirectionalTotals(t *testing.T) {
+	cycle := huawei.ProviderCycle{EMMASite: []huawei.EMMASiteGroup{{
+		ProviderGroupEvidence: huawei.ProviderGroupEvidence{Offset: 30306, Quantity: 12, Cycle: 7, Outcome: huawei.SUN2000GroupAnswered},
+		Words:                 []uint16{0, 90, 0, 0, 0, 125, 0, 70, 0, 0, 0, 275},
+		Facts: []huawei.EMMASiteFact{
+			{Offset: 30306, Key: "site_30306", Type: "U32", Unit: "kWh", Exponent: -2, Unsigned: 90, Availability: huawei.FactValue},
+			{Offset: 30308, Key: "site_30308", Type: "U64", Unit: "kWh", Exponent: -2, Unsigned: 125, Availability: huawei.FactValue},
+			{Offset: 30312, Key: "site_30312", Type: "U32", Unit: "kWh", Exponent: -2, Unsigned: 70, Availability: huawei.FactValue},
+			{Offset: 30314, Key: "site_30314", Type: "U64", Unit: "kWh", Exponent: -2, Unsigned: 275, Availability: huawei.FactValue},
+		},
+	}}}
+	for _, tc := range []struct {
+		offset      uint16
+		raw         uint64
+		element     semreg.DefinitionID
+		coefficient string
+	}{
+		{30308, 125, "storage.energy.charged", "45"},
+		{30314, 275, "storage.energy.discharged", "99"},
+	} {
+		at := RegisterSelector{wire.HoldingRegisters, tc.offset, 4}
+		p, got, err := EvaluateEMMABattery(cycle, storageInput(at, "pack", "resource:synthetic-site-battery"))
+		if err != nil || p.Native.Unsigned != tc.raw || p.Native.Exponent != -2 || p.Group.Cycle != 7 ||
+			got.Native == nil || got.Native.Raw != tc.raw || got.Native.Unit != "kWh" {
+			t.Fatalf("energy total %d: %+v %+v %v", tc.offset, p, got, err)
+		}
+		assertStorageQuantity(t, got.Candidate, tc.element, "storage.dimension.pack", "resource:synthetic-site-battery", "unit.joule", tc.coefficient, 5)
+	}
+}

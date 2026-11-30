@@ -295,3 +295,64 @@ func TestSunSpecModuleCellVoltageExtremaUseIndexedCell(t *testing.T) {
 		}
 	}
 }
+
+func TestSunSpecModuleTemperatureExtremaUseIndexedCell(t *testing.T) {
+	str, mod := modelBlock(804, 62), modelBlock(805, 42)
+	str[2], str[3], str[56], str[57], str[58], str[59] = 7, 1, 41, 3, 16, 5
+	mod[2], mod[3], mod[16], mod[17], mod[18], mod[19] = 7, 3, 39, 6, 14, 8
+	models := storageModels(t, str, mod)
+	for _, tc := range []struct {
+		model                int
+		offset, cell, module uint16
+		resource             semreg.DefinitionID
+		coefficient          string
+	}{
+		{0, 56, 3, 1, "resource:repeated-module-cell-max-temp", "31415"},
+		{0, 58, 5, 1, "resource:repeated-module-cell-min-temp", "28915"},
+		{1, 16, 6, 3, "resource:standalone-module-cell-max-temp", "31215"},
+		{1, 18, 8, 3, "resource:standalone-module-cell-min-temp", "28715"},
+	} {
+		model := models[tc.model]
+		at := SunSpecSelector{wire.FunctionReadHoldingRegisters, model.Key().ModelID, model.Ordinal(), tc.offset, 1}
+		point, got, err := EvaluateSunSpec(model, storageInput(at, "cell", string(tc.resource)))
+		if err != nil || point.CellIndex != tc.cell || point.StringIndex != 7 || point.Index != tc.module || point.Role != "module" ||
+			got.Native == nil || got.Native.Unit != "C" {
+			t.Fatalf("indexed cell temperature: %+v %+v %v", point, got, err)
+		}
+		assertStorageQuantity(t, got.Candidate, "storage.temperature.cell", "storage.dimension.cell", tc.resource, "unit.kelvin", tc.coefficient, -2)
+	}
+}
+
+func TestSunSpecPortsRetainEachNativeMeasurement(t *testing.T) {
+	block := modelBlock(714, 68)
+	block[4] = 2
+	for i, base := range []int{30, 55} {
+		n := uint16(i + 1)
+		copy(block[base:base+15], []uint16{10 + n, 20 + n, 30 + n, 0, 0, 0, 40 + n, 0, 0, 0, 50 + n, 60 + n, n, 0, 1 << n})
+	}
+	model := storageModels(t, block)[0]
+	for i, base := range []uint16{30, 55} {
+		n := uint16(i + 1)
+		for _, tc := range []struct {
+			offset, count uint16
+			name, unit    string
+			raw           uint16
+		}{
+			{0, 1, "DCA", "A", 10 + n},
+			{1, 1, "DCV", "V", 20 + n},
+			{2, 1, "DCW", "W", 30 + n},
+			{3, 4, "DCWhInj", "Wh", 40 + n},
+			{7, 4, "DCWhAbs", "Wh", 50 + n},
+			{11, 1, "Tmp", "C", 60 + n},
+			{12, 1, "DCSta", "", n},
+			{13, 2, "DCAlrm", "", 1 << n},
+		} {
+			at := SunSpecSelector{wire.FunctionReadHoldingRegisters, 714, model.Ordinal(), base + tc.offset, tc.count}
+			p, got, err := EvaluateSunSpec(model, storageInput(at, "pack", "resource:synthetic-pack"))
+			if err != nil || p.Role != "port" || p.Index != n || p.Point.PointName != tc.name ||
+				got.Candidate != nil || got.Native == nil || got.Native.Raw != uint64(tc.raw) || got.Native.Unit != tc.unit {
+				t.Fatalf("port %d %s: %+v %+v %v", n, tc.name, p, got, err)
+			}
+		}
+	}
+}
