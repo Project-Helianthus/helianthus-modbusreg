@@ -944,6 +944,10 @@ Direct replacement of external values and schema identifiers; no aliases or migr
 
 ## Unreleased
 
+- BB03 (#460, #591) adds replay coverage for Huawei PV and meter identities,
+  S-Dongle grid exchange with unchanged counters, and native energy and plant
+  DC readings. Inverter-to-string links and system-scoped PV DC power await
+  typed catalog definitions.
 - Three-phase inverter monitoring still requires its existing facts. Apparent
   power, reactive power, and the three line-to-line voltages are appended, in
   that order, when the decoded point is present once, has its catalog unit, and

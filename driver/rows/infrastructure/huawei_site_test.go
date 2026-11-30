@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/meter"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	infra "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/packs/infrastructure"
@@ -215,65 +216,87 @@ func TestSDonglePlantRowsLeaveGridExchangeNative(t *testing.T) {
 	}
 }
 
-func TestHuaweiMeterGroupVectors(t *testing.T) {
-	var vectors struct {
-		Read []struct {
-			Name, Row, Coefficient string
-			Group, Offset          uint16
-			Words                  []uint16
-			Fact, Unit             semreg.DefinitionID
-
-			Exponent10 int32
-		}
-	}
-	data, err := os.ReadFile("huawei_meter_vectors.json")
+func TestSDongleUnchangedCountersUseNativePCC(t *testing.T) {
+	const policy = "infrastructure.telemetry.v1"
+	tpl := testCandidate(policy, []byte("synthetic"))
+	mp, err := meter.New(meter.Config{
+		Installation: "installation.synthetic", Driver: "modbus", Instance: "instance.synthetic", Bridge: "bridge.synthetic",
+		Freshness: tpl.FreshnessPolicy, Site: meter.Site{Slot: "site", GridConnections: []string{"grid"}},
+		Huawei:     []meter.HuaweiMeter{{Path: meter.PathSDongle, Slot: "meter", Unit: 1, Role: meter.RoleGridConnection, GridConnection: "grid"}},
+		GridPoints: []meter.HuaweiGridPoint{{Path: meter.PathSDongle, Slot: "plant", GridConnection: "grid"}},
+	}, newGraphAllocator(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(data, &vectors); err != nil {
-		t.Fatal(err)
+	for i, tc := range []struct {
+		pcc                      int64
+		importWatts, exportWatts string
+	}{{119, "119", "0"}, {-237, "0", "237"}} {
+		cycle := huawei.ProviderCycle{
+			Path: huawei.ProviderPathSDongle, Cycle: uint64(i + 1),
+			Meter: []huawei.ProviderMeterGroup{{UnitID: 1, Facts: []huawei.ProviderMeterFact{
+				{Key: "import_active_energy", Offset: 37121, Unit: "kWh", Availability: huawei.FactValue, Value: huawei.Decimal{Coefficient: 43, Exponent: -2}},
+				{Key: "export_active_energy", Offset: 37119, Unit: "kWh", Availability: huawei.FactValue, Value: huawei.Decimal{Coefficient: 71, Exponent: -2}},
+			}}},
+			Plant: []huawei.ProviderPlantGroup{{Facts: []huawei.ProviderPlantFact{
+				{Key: "plant_grid_exchange_power", Offset: 37502, Unit: "kW", Availability: huawei.FactValue, Value: huawei.Decimal{Coefficient: tc.pcc, Exponent: -3}},
+			}}},
+		}
+		pub, err := mp.Publish(meter.Input{Template: tpl, Huawei: []meter.HuaweiCycle{{Path: meter.PathSDongle, Cycle: cycle}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[semreg.DefinitionID]semreg.Quantity{
+			"infrastructure.power.pcc":           {Number: semreg.Decimal{Coefficient: fmt.Sprint(tc.pcc)}, Unit: "unit.watt"},
+			"infrastructure.power.import_active": {Number: semreg.Decimal{Coefficient: tc.importWatts}, Unit: "unit.watt"},
+			"infrastructure.power.export_active": {Number: semreg.Decimal{Coefficient: tc.exportWatts}, Unit: "unit.watt"},
+			"infrastructure.energy.import":       {Number: semreg.Decimal{Coefficient: "1548", Exponent10: 3}, Unit: "unit.joule"},
+			"infrastructure.energy.export":       {Number: semreg.Decimal{Coefficient: "2556", Exponent10: 3}, Unit: "unit.joule"},
+		}
+		for _, fact := range pub.Facts {
+			c := fact.Candidate
+			expected, ok := want[c.Key.FactID]
+			if !ok || c.Value.Quantity == nil || *c.Value.Quantity != expected || c.Derivation != nil {
+				t.Fatalf("cycle %d unexpected or derived fact %+v, want %+v", cycle.Cycle, c, expected)
+			}
+			delete(want, c.Key.FactID)
+		}
+		if len(want) != 0 || len(pub.Unknown) != 0 {
+			t.Fatalf("cycle %d missing %v, unknown %v", cycle.Cycle, want, pub.Unknown)
+		}
 	}
+}
+
+func TestHuaweiSiteDCPowerStaysNative(t *testing.T) {
 	const policy = "infrastructure.telemetry.v1"
-	roles := roweval.Roles{Subjects: map[string]roweval.RoleBinding{}, Catalog: []semreg.DefinitionIndex{infra.New().Definitions()}}
-	coordinates := map[string]string{}
-	for _, role := range []string{"grid_connection", "meter", "phase", "line_pair"} {
-		roles.Subjects[role] = roweval.RoleBinding{ServiceInstance: semreg.ServiceInstanceID("service.synthetic." + role)}
-		coordinates[role+"-resource"] = "resource:synthetic-" + role
+	const raw = uint32(0x80000015)
+	payload := make([]byte, 16)
+	binary.BigEndian.PutUint32(payload, raw)
+	roles := roweval.Roles{
+		Subjects: map[string]roweval.RoleBinding{"load": {ServiceInstance: "service.synthetic.load"}},
+		Catalog:  []semreg.DefinitionIndex{infra.New().Definitions()},
 	}
-	for _, v := range vectors.Read {
-		t.Run(v.Name, func(t *testing.T) {
-			payload := make([]byte, 2*(int(v.Offset)+len(v.Words)))
-			var raw uint64
-			for i, word := range v.Words {
-				binary.BigEndian.PutUint16(payload[2*(int(v.Offset)+i):], word)
-				raw = raw<<16 | uint64(word)
-			}
-			table := HuaweiMeterRows(v.Group, policy)
-			desc := SiteDescriptors()
-			if err := roweval.ValidateTable(table, desc, roles); err != nil {
-				t.Fatal(err)
-			}
-			got, err := roweval.Evaluate(table, roweval.Acquired[SiteSelector]{
-				Selector: SiteSelector{3, v.Group, v.Offset, uint16(len(v.Words))}, Payload: payload,
-				Template: testCandidate(policy, payload), Coordinates: coordinates, Roles: roles, Descriptors: desc,
+	for _, tc := range []struct {
+		row   string
+		group uint16
+		table roweval.Table[SiteSelector]
+	}{
+		{"plant_dc_input_power", 37498, SDonglePlantPowerRows(policy)},
+		{"site_pv_power", 30354, EMMASitePowerRows(huawei.EMMASitePowerReading{}, policy)},
+	} {
+		t.Run(tc.row, func(t *testing.T) {
+			got, err := roweval.Evaluate(tc.table, roweval.Acquired[SiteSelector]{
+				Selector: SiteSelector{3, tc.group, 0, 2}, Payload: payload,
+				Roles: roles, Descriptors: SiteDescriptors(), Template: testCandidate(policy, payload),
+				Coordinates: map[string]string{"load-resource": "resource:synthetic-load"},
 			})
-			if err != nil || got.Native == nil || got.Native.RowID != v.Row || got.Native.Raw != raw || got.Native.Value == nil {
-				t.Fatalf("native = %+v, %v", got, err)
+			if err != nil || got.Native == nil || got.Native.RowID != tc.row || got.Native.Raw != uint64(raw) ||
+				got.Native.Value == nil || got.Candidate != nil || got.Reason != roweval.ReasonNoBinding {
+				t.Fatalf("site DC reading = %+v, %v", got, err)
 			}
-			value := got.Native.Value
-			if v.Fact == "" {
-				if got.Candidate != nil || got.Reason != roweval.ReasonNoBinding {
-					t.Fatalf("counter = %+v", got)
-				}
-			} else {
-				if got.Candidate == nil || got.Candidate.Key.FactID != v.Fact {
-					t.Fatalf("reading = %+v", got)
-				}
-				value = got.Candidate.Value
-			}
-			q := value.Quantity
-			if q == nil || q.Unit != v.Unit || q.Number.Coefficient != v.Coefficient || q.Number.Exponent10 != v.Exponent10 {
-				t.Fatalf("quantity = %+v", q)
+			want := semreg.Quantity{Number: semreg.Decimal{Coefficient: "2147483669", Exponent10: -3}, Unit: "kW"}
+			if q := got.Native.Value.Quantity; q == nil || *q != want {
+				t.Fatalf("native quantity = %+v, want %+v", q, want)
 			}
 		})
 	}
