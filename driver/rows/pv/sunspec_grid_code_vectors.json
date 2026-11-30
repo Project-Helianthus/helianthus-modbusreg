@@ -1,0 +1,32 @@
+{
+  "Read": [
+    {"Name":"enter-service-frequency-threshold","Model":703,"Occurrence":2,"Offset":5,"Count":2,"Words":{"0":703,"1":17,"2":1,"5":0,"6":5101,"18":65534},"NativeCoefficient":"5101","NativeExponent10":-2,"NativeUnit":"Hz","ScaleOffset":18,"WriteCoefficient":5125,"WriteExponent":-2,"WriteWords":[0,5125]}
+  ],
+  "models": [
+    {"model": 125, "length": 8, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 126, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 127, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 128, "length": 14, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 129, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 130, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 131, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 132, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 133, "length": 6, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 134, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 135, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 136, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 137, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 138, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 139, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 140, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 141, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 142, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 143, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 144, "length": 10, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 145, "length": 8, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 703, "length": 17, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 707, "length": 7, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 708, "length": 7, "writableOffset": 2, "readOnlyOffset": 0},
+    {"model": 709, "length": 7, "writableOffset": 2, "readOnlyOffset": 0}
+  ]
+}
