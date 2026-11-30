@@ -124,6 +124,73 @@ func TestHuaweiDirectionalLimitsRetainOriginalGroup(t *testing.T) {
 	}
 }
 
+func TestHuaweiOperatingStateKeepsMatchingGroupEvidence(t *testing.T) {
+	at := RegisterSelector{wire.HoldingRegisters, 37741, 1}
+	row, unit, pack, ok := huaweiBatteryRow(at)
+	if !ok || unit != 2 || pack != 0 {
+		t.Fatalf("operating state row: %+v %d %d", row, unit, pack)
+	}
+	a := storageInput(at, "pack", "resource:synthetic-unit-two-pack")
+	unknown := huawei.SUN2000Fact{Key: "monitor.storage.37741", Unit: "none", Availability: huawei.FactUnknown, Grade: huawei.GradeUnknown, Cycle: 4}
+	reading := huawei.SUN2000GroupReading{Offset: 37740, Quantity: 3, Outcome: huawei.SUN2000GroupAnswered, Cycle: 4, Words: []uint16{17, 0xfffe, 29}}
+	receipt := huawei.ProviderGroupEvidence{Offset: reading.Offset, Quantity: reading.Quantity, Outcome: reading.Outcome, Cycle: 4, ReadAt: time.Unix(0, 150), Generation: 7}
+	evaluate := func(t *testing.T, fact huawei.SUN2000Fact, g huawei.SUN2000GroupReading, e huawei.ProviderGroupEvidence) (HuaweiBatteryPoint, roweval.Evaluation) {
+		t.Helper()
+		p, result, err := evaluateHuaweiBatteryPoint(3, 7, []huawei.SUN2000Fact{fact}, []huawei.SUN2000GroupReading{g}, []huawei.ProviderGroupEvidence{e}, row, unit, pack, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p, result
+	}
+	assertUnknown := func(t *testing.T, g huawei.SUN2000GroupReading, e huawei.ProviderGroupEvidence, wantGroup huawei.ProviderGroupEvidence, wantRaw bool) {
+		t.Helper()
+		p, result := evaluate(t, unknown, g, e)
+		wantPoint := HuaweiBatteryPoint{ChildUnit: 3, IdentifiedGeneration: 7, StorageUnit: 2, Fact: unknown, Group: wantGroup}
+		if p != wantPoint || result.Reason != roweval.ReasonSentinel || result.Candidate != nil {
+			t.Errorf("unknown operating state: point=%+v, evaluation=%+v", p, result)
+		}
+		var wantNative *roweval.Native
+		if wantRaw {
+			wantNative = &roweval.Native{RowID: unknown.Key, Unit: unknown.Unit, Raw: uint64(0xfffe), Reason: roweval.ReasonSentinel, Evidence: a.Template.Evidence}
+		}
+		if !reflect.DeepEqual(result.Native, wantNative) {
+			t.Errorf("native evidence: got %+v, want %+v", result.Native, wantNative)
+		}
+	}
+	t.Run("answered unknown word", func(t *testing.T) {
+		assertUnknown(t, reading, receipt, receipt, true)
+	})
+	t.Run("different cycle", func(t *testing.T) {
+		g, e := reading, receipt
+		g.Cycle, e.Cycle = 5, 5
+		assertUnknown(t, g, e, huawei.ProviderGroupEvidence{}, false)
+	})
+	t.Run("different retained flag", func(t *testing.T) {
+		g, e := reading, receipt
+		g.Retained, e.Retained = true, true
+		assertUnknown(t, g, e, huawei.ProviderGroupEvidence{}, false)
+	})
+	t.Run("unavailable span", func(t *testing.T) {
+		g := reading
+		g.Words = g.Words[:1]
+		assertUnknown(t, g, receipt, receipt, false)
+	})
+	t.Run("non-answer", func(t *testing.T) {
+		g, e := reading, receipt
+		g.Outcome, g.Words, e.Outcome = huawei.SUN2000GroupException, nil, huawei.SUN2000GroupException
+		assertUnknown(t, g, e, e, false)
+	})
+	t.Run("known state native word", func(t *testing.T) {
+		fact, g := unknown, reading
+		fact.Availability, fact.State, fact.Value = huawei.FactValue, "running", huawei.Decimal{Coefficient: 2}
+		g.Words = []uint16{17, 2, 29}
+		p, result := evaluate(t, fact, g, receipt)
+		if p.Fact != fact || p.Group != receipt || result.Native == nil || result.Native.Raw != uint64(2) || result.Native.Value == nil {
+			t.Fatalf("known operating state: point=%+v, evaluation=%+v", p, result)
+		}
+	})
+}
+
 func TestHuaweiRegisterSelectorDistinguishesUnitAndPack(t *testing.T) {
 	original := RegisterSelector{wire.HoldingRegisters, 38235, 1}
 	r, u, p, ok := huaweiBatteryRow(original)

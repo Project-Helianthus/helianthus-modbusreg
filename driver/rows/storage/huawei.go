@@ -7,6 +7,7 @@ import (
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
 
@@ -121,19 +122,27 @@ func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huaw
 			continue
 		}
 		p := HuaweiBatteryPoint{ChildUnit: childUnit, IdentifiedGeneration: generation, StorageUnit: unit, Pack: pack, Fact: fact}
-		if fact.Availability != huawei.FactValue {
-			return p, roweval.Evaluation{Reason: roweval.ReasonSentinel}, nil
-		}
 		groupIndex := slices.IndexFunc(groups, func(g huawei.ProviderGroupEvidence) bool {
 			return covers(g.Offset, g.Quantity, a.Selector) && g.Cycle == fact.Cycle && g.Retained == fact.Retained
 		})
 		if groupIndex < 0 {
+			if fact.Availability != huawei.FactValue {
+				return p, roweval.Evaluation{Reason: roweval.ReasonSentinel}, nil
+			}
 			return HuaweiBatteryPoint{}, roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
 		}
 		p.Group = groups[groupIndex]
 		for _, g := range readings {
-			if g.Offset != p.Group.Offset || g.Quantity != p.Group.Quantity || g.Cycle != p.Group.Cycle || g.Retained != p.Group.Retained || len(g.Words) != int(g.Quantity) {
+			if g.Outcome != huawei.SUN2000GroupAnswered || len(g.Words) != int(g.Quantity) ||
+				g.Offset != p.Group.Offset || g.Quantity != p.Group.Quantity || g.Cycle != p.Group.Cycle || g.Retained != p.Group.Retained {
 				continue
+			}
+			start := int(row.offset - g.Offset)
+			words := g.Words[start : start+int(row.count)]
+			if fact.Availability != huawei.FactValue {
+				native := huaweiRawWords(fact.Key, fact.Unit, words, a.Template.Evidence)
+				native.Reason = roweval.ReasonSentinel
+				return p, roweval.Evaluation{Native: native, Reason: roweval.ReasonSentinel}, nil
 			}
 			if row.offset == 37758 && fact.Value.Coefficient == 0 {
 				p.Fact.Availability, p.Fact.Grade = huawei.FactUnknown, huawei.GradeUnknown
@@ -151,10 +160,12 @@ func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huaw
 			if fact.Retained {
 				binding = pointBinding{}
 			}
-			start := int(row.offset - g.Offset)
 			n := normalizedDecimal(strconv.FormatInt(fact.Value.Coefficient, 10), int32(fact.Value.Exponent))
-			result, err := evaluateWords(a, fact.Key, fact.Unit, g.Words[start:start+int(row.count)], n, binding)
+			result, err := evaluateWords(a, fact.Key, fact.Unit, words, n, binding)
 			return p, result, err
+		}
+		if fact.Availability != huawei.FactValue {
+			return p, roweval.Evaluation{Reason: roweval.ReasonSentinel}, nil
 		}
 		return HuaweiBatteryPoint{}, roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
 	}
@@ -173,15 +184,19 @@ func evaluateHuaweiRawBatteryPoint(childUnit uint8, generation uint64, readings 
 			continue
 		}
 		start := int(row.offset - reading.Offset)
-		var raw uint64
-		for _, word := range reading.Words[start : start+int(row.count)] {
-			raw = raw<<16 | uint64(word)
-		}
 		point := HuaweiBatteryPoint{ChildUnit: childUnit, IdentifiedGeneration: generation, StorageUnit: unit, Pack: pack, Group: groups[groupIndex]}
-		native := &roweval.Native{RowID: "storage." + strconv.Itoa(int(row.offset)), Unit: row.unit, Raw: raw, Evidence: slices.Clone(a.Template.Evidence)}
+		native := huaweiRawWords("storage."+strconv.Itoa(int(row.offset)), row.unit, reading.Words[start:start+int(row.count)], a.Template.Evidence)
 		return point, roweval.Evaluation{Native: native, Reason: roweval.ReasonNoBinding}, nil
 	}
 	return HuaweiBatteryPoint{}, roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
+}
+
+func huaweiRawWords(id, unit string, words []uint16, evidence []semreg.EvidenceRef) *roweval.Native {
+	var raw uint64
+	for _, word := range words {
+		raw = raw<<16 | uint64(word)
+	}
+	return &roweval.Native{RowID: id, Unit: unit, Raw: raw, Evidence: slices.Clone(evidence)}
 }
 
 func huaweiOperatingBinding(fact huawei.SUN2000Fact) pointBinding {
