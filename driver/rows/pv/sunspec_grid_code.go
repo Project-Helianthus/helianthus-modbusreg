@@ -3,6 +3,7 @@ package pv
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"strconv"
@@ -35,7 +36,16 @@ func SunSpecGridCodeRows(registry sunspec.DecoderRegistry, snapshot sunspec.Chai
 		return table, nil, err
 	}
 	table, err = gridCodeReadRows(id, ordinal, facts)
-	return table, writes, err
+	if err != nil {
+		return table, nil, err
+	}
+	callable := writes[:0]
+	for _, point := range writes {
+		if !gridCodeWordOrderOpen(id, point.PointType()) {
+			callable = append(callable, point)
+		}
+	}
+	return table, callable, nil
 }
 
 func gridCodeFacts(registry sunspec.DecoderRegistry, snapshot sunspec.ChainSnapshot, occurrence sunspec.Occurrence, ordinal uint32) ([]sunspec.Fact, error) {
@@ -95,17 +105,24 @@ func gridCodeReadRows(id uint16, ordinal uint32, facts []sunspec.Fact) (roweval.
 		if fact.Repeated || (nested && start >= 9) {
 			point.FieldID += "." + strconv.FormatUint(uint64(start), 10)
 		}
-		if point.Type == sunspec.TypeString {
-			row := gridCodeTextRow(&table, id, ordinal, point, fact)
-			table.Native = append(table.Native, row)
-		} else {
-			table.Native = append(table.Native, SunSpecNativeRow(id, ordinal, point))
-		}
 		key := gridCodePointKey{fact.PointName, fact.GroupID, fact.RepeatIndex}
-		if point.Type == sunspec.TypeScaleFactor {
-			scales[key] = point.FieldID
+		switch {
+		case point.Type == sunspec.TypeString:
+			table.Native = append(table.Native, gridCodeTextRow(&table, id, ordinal, point, fact))
+			key = gridCodePointKey{}
+		case gridCodeWordOrderOpen(id, point.Type):
+			point.Type = sunspec.TypeUint16
+			row := SunSpecNativeRow(id, ordinal, point)
+			addGridCodeRawHook(&table, &row, int(start), int(width))
+			table.Native = append(table.Native, row)
+			key = gridCodePointKey{}
+		default:
+			table.Native = append(table.Native, SunSpecNativeRow(id, ordinal, point))
+			if point.Type == sunspec.TypeScaleFactor {
+				scales[key] = point.FieldID
+			}
+			key.name = gridCodeScale(id, fact.PointName)
 		}
-		key.name = gridCodeScale(id, fact.PointName)
 		exponents = append(exponents, key)
 	}
 	for i, key := range exponents {
@@ -153,6 +170,31 @@ func gridCodeTextRow(table *roweval.Table[SunSpecSelector], id uint16, ordinal u
 		return roweval.DerivedValue{}, "invalid_text_encoding"
 	}
 	return row
+}
+
+// Model 708 and 709 multi-register curve samples have an established span
+// and scale, with unresolved word order.
+func gridCodeWordOrderOpen(model uint16, point sunspec.PointType) bool {
+	return (model == 708 || model == 709) && point == sunspec.TypeUint32
+}
+
+// The scalar layout anchors the first register. The native value retains
+// the complete block as wire-order hex.
+func addGridCodeRawHook[S any](table *roweval.Table[S], row *roweval.NativeRow[S], offset, count int) {
+	row.Wire.Width, row.Wire.Sentinels = 16, nil
+	row.Decode.Hook = row.ID
+	if table.Hooks == nil {
+		table.Hooks = make(map[string]roweval.RowHook)
+	}
+	start, end := offset*2, (offset+count)*2
+	table.Hooks[row.ID] = func(in roweval.DetachedInputs, _ roweval.RowID, _ roweval.Direction, _ roweval.TypedValue) (roweval.DerivedValue, roweval.Reason) {
+		payload := in.Inputs()[0].Payload
+		if len(payload) < end {
+			return roweval.DerivedValue{}, roweval.ReasonShortPayload
+		}
+		value := hex.EncodeToString(payload[start:end])
+		return roweval.DerivedValue{Value: semreg.Value{Kind: semreg.ValueText, Text: &value}}, ""
+	}
 }
 
 // Scale references from the SunSpec grid-code point tables.
@@ -249,19 +291,17 @@ func gridCodeScale(model uint16, name string) string {
 		case "ESVHi", "ESVLo":
 			return "V_SF"
 		}
-	case 707, 708:
+	case 707:
 		switch name {
-		case "MayTrip.Tms", "MomCess.Tms", "MustTrip.Tms", "Tms":
+		case "Tms":
 			return "Tms_SF"
-		case "MayTrip.V", "MomCess.V", "MustTrip.V", "V":
+		case "V":
 			return "V_SF"
 		}
-	case 709:
+	case 708:
 		switch name {
-		case "MayTrip.Hz", "MomCess.Hz", "MustTrip.Hz":
-			return "Hz_SF"
-		case "MayTrip.Tms", "MomCess.Tms", "MustTrip.Tms":
-			return "Tms_SF"
+		case "MayTrip.V", "MomCess.V", "MustTrip.V":
+			return "V_SF"
 		}
 	}
 	return ""
