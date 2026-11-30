@@ -36,9 +36,9 @@ type BMSRawWord struct {
 
 // BMSStatusWords is the warning, protection, error, status, capability,
 // topology and extension view of one typed BMS observation.
-// Conditions holds only bits the contract names as warning, protection or
-// error. The public contract names none of those bits, so Conditions is empty
-// and those words stay in RawWords.
+// Conditions holds the observed, applicable warning and protection bits
+// admitted by the independent status outcomes. RawWords keeps their words
+// alongside the opaque status and error fields.
 type BMSStatusWords struct {
 	Conditions     []BMSNamedBit
 	Flags          []BMSNamedBit
@@ -49,16 +49,23 @@ type BMSStatusWords struct {
 	RawWords       []BMSRawWord
 }
 
-// bmsConditionRow is a documented warning, protection or error bit.
-// The public BMS contract names no such bit; the slice stays empty.
+// bmsConditionRow describes one admitted warning or protection bit.
 type bmsConditionRow struct {
 	Offset uint16
 	Bit    uint8
 	Name   string
+	Mask   uint16
+	Match  uint16
 }
 
-// growattBMSConditionRows is the warning, protection and error bit table.
-var growattBMSConditionRows = []bmsConditionRow{}
+// growattBMSConditionRows follows the independent status outcomes in the
+// Growatt RS-485 protocol page. The base voltage warning applies to lithium
+// iron phosphate and ternary lithium. The extension protection operand has
+// no chemistry qualifier.
+var growattBMSConditionRows = []bmsConditionRow{
+	{0x0022, 0, "cell_overvoltage_warning", 0x8000, 0},
+	{0x0108, 9, "mosfet_overtemperature_protection", 0, 0},
+}
 
 // bmsExtensionRow is one extension word. Num and Den are the scale as a
 // rational multiplier. Opaque rows have no scale.
@@ -131,7 +138,10 @@ func growattBMSStatusWords(wordsByOffset map[uint16][]uint16) BMSStatusWords {
 		}
 	}
 	for _, row := range growattBMSConditionRows {
-		word := growattBMSWordAt(status, extension, tail, row.Offset)
+		word, observed := growattBMSWordAt(status, extension, tail, row.Offset)
+		if !observed || word&row.Mask != row.Match {
+			continue
+		}
 		out.Conditions = append(out.Conditions, BMSNamedBit{Offset: row.Offset, Bit: row.Bit, Name: row.Name, Set: word&(1<<row.Bit) != 0})
 	}
 	if len(extension) > 0x0109-0x0100 {
@@ -141,7 +151,7 @@ func growattBMSStatusWords(wordsByOffset map[uint16][]uint16) BMSStatusWords {
 		}
 	}
 	for _, row := range growattBMSExtensionRows {
-		word := growattBMSWordAt(status, extension, tail, row.Offset)
+		word, _ := growattBMSWordAt(status, extension, tail, row.Offset)
 		if row.Opaque {
 			out.RawWords = append(out.RawWords, BMSRawWord{Offset: row.Offset, Name: row.Name, Word: word})
 			continue
@@ -153,15 +163,15 @@ func growattBMSStatusWords(wordsByOffset map[uint16][]uint16) BMSStatusWords {
 	return out
 }
 
-func growattBMSWordAt(status, extension, tail []uint16, offset uint16) uint16 {
+func growattBMSWordAt(status, extension, tail []uint16, offset uint16) (uint16, bool) {
 	switch {
 	case offset >= 0x000d && int(offset-0x000d) < len(status):
-		return status[offset-0x000d]
+		return status[offset-0x000d], true
 	case offset >= 0x0100 && int(offset-0x0100) < len(extension):
-		return extension[offset-0x0100]
+		return extension[offset-0x0100], true
 	case offset >= 0x010d && int(offset-0x010d) < len(tail):
-		return tail[offset-0x010d]
+		return tail[offset-0x010d], true
 	default:
-		return 0
+		return 0, false
 	}
 }

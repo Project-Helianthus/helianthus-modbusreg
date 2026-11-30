@@ -102,3 +102,44 @@ func EvaluateGrowattSpread(cells GrowattCells, a roweval.Acquired[RegisterSelect
 	}
 	return evaluateWords(a, id, "mV", words, number, pointBinding{})
 }
+
+var growattConditionBindings = map[RegisterSelector]struct {
+	name    string
+	element semreg.DefinitionID
+	active  string
+}{
+	{wire.HoldingRegisters, 0x0022, 1}: {"cell_overvoltage_warning", "storage.status.warning", "storage.status.warning.present"},
+	{wire.HoldingRegisters, 0x0108, 1}: {"mosfet_overtemperature_protection", "storage.status.protection", "storage.status.protection.active"},
+}
+
+// EvaluateGrowattCondition projects one applicable DD06 condition on the pack.
+// A clear symbol describes the selected condition. Opaque words alone do
+// not establish warning, protection or alarm state.
+func EvaluateGrowattCondition(status producer.NativeStatus, a roweval.Acquired[RegisterSelector]) (roweval.Evaluation, error) {
+	binding, ok := growattConditionBindings[a.Selector]
+	if !ok {
+		return roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
+	}
+	words := GrowattStatusWords(status)
+	condition := slices.IndexFunc(words.Conditions, func(bit growatt.BMSNamedBit) bool {
+		return bit.Offset == a.Selector.Offset && bit.Name == binding.name
+	})
+	if condition < 0 {
+		return roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
+	}
+	index := slices.IndexFunc(words.RawWords, func(word growatt.BMSRawWord) bool {
+		return word.Offset == a.Selector.Offset
+	})
+	if index < 0 {
+		return roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
+	}
+	value := semreg.Decimal{Coefficient: "0"}
+	if words.Conditions[condition].Set {
+		value.Coefficient = "1"
+	}
+	projection := pointBinding{binding.element, binding.element, "pack", roweval.Convert{Symbols: map[string]string{
+		"0": string(binding.element) + ".clear",
+		"1": binding.active,
+	}}}
+	return evaluateWords(a, binding.name, "unit.one", []uint16{words.RawWords[index].Word}, value, projection)
+}

@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -51,7 +52,11 @@ func TestGrowattUsesAcquiredDiagnosticSlicesAndRawStatus(t *testing.T) {
 		t.Fatalf("acquisition: %v %+v", err, s)
 	}
 	status := GrowattStatusWords(s)
-	if len(status.Conditions) != 0 {
+	wantConditions := []growatt.BMSNamedBit{
+		{Offset: 0x0022, Bit: 0, Name: "cell_overvoltage_warning", Set: false},
+		{Offset: 0x0108, Bit: 9, Name: "mosfet_overtemperature_protection", Set: false},
+	}
+	if !reflect.DeepEqual(status.Conditions, wantConditions) {
 		t.Fatalf("undefined status bits became named conditions: %+v", status.Conditions)
 	}
 	if !reflect.DeepEqual(status, s.Status.StatusWords) {
@@ -156,4 +161,167 @@ func assertGrowattSpreadKeepsBothDiagnosticExtrema(t *testing.T, cells GrowattCe
 	if err != nil || got.Reason != roweval.ReasonNoMatch {
 		t.Fatalf("wrong diagnostic selector: %+v %v", got, err)
 	}
+}
+
+func TestGrowattWarningAndProtectionCandidates(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		base, extension     uint16
+		warning, protection string
+	}{
+		{"base", 0x0001, 0x0000, "present", "clear"},
+		{"extension", 0x0000, 0x0200, "clear", "active"},
+		{"simultaneous", 0x0001, 0x8200, "present", "active"},
+		{"ternary lithium", 0x4001, 0, "present", "clear"},
+		{"unqualified chemistry", 0x8001, 0x0200, "", "active"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := growattStatusVectorReader(tc.base, tc.extension)
+			var publisher producer.Publisher
+			status, err := publisher.NativeStatus(context.Background(), reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			view := GrowattStatusWords(status)
+			wantConditions := []growatt.BMSNamedBit{}
+			if tc.warning != "" {
+				wantConditions = append(wantConditions, growatt.BMSNamedBit{Offset: 0x0022, Bit: 0, Name: "cell_overvoltage_warning", Set: tc.warning == "present"})
+			}
+			wantConditions = append(wantConditions, growatt.BMSNamedBit{Offset: 0x0108, Bit: 9, Name: "mosfet_overtemperature_protection", Set: tc.protection == "active"})
+			if !reflect.DeepEqual(view.Conditions, wantConditions) || !reflect.DeepEqual(view, status.Status.StatusWords) {
+				t.Fatalf("native conditions expected=%+v observed=%+v", wantConditions, view.Conditions)
+			}
+			for _, row := range []struct {
+				offset, word uint16
+				fact         semreg.DefinitionID
+				token        string
+			}{
+				{0x0022, tc.base, "storage.status.warning", tc.warning},
+				{0x0108, tc.extension, "storage.status.protection", tc.protection},
+				{0x0014, 0x8101, "storage.status.alarm", ""},
+				{0x0024, 0x801f, "storage.status.alarm", ""},
+			} {
+				assertGrowattCondition(t, status, row.offset, row.word, row.fact, row.token)
+			}
+		})
+	}
+}
+
+func TestGrowattStatusCandidatesRequireQualifiedObservation(t *testing.T) {
+	reader := growattStatusVectorReader(1, 0x0200)
+	for _, tc := range []struct {
+		name   string
+		reader producer.GrowattReader
+		offset uint16
+	}{
+		{"absent acquisition", producer.GrowattReader{}, 0x0022},
+		{"missing extension", growattStatusVectorReader(0, 0), 0x0108},
+		{"invalid revision", reader, 0x0022},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := tc.reader
+			switch tc.name {
+			case "missing extension":
+				delete(r.Session.(*diagnosticBus).words, 0x0100)
+			case "invalid revision":
+				r.Revision.CumulativeRevision = ""
+			}
+			status, err := r.Acquire(context.Background())
+			if err == nil || len(GrowattStatusWords(status).Conditions) != 0 {
+				t.Fatalf("invalid acquisition status=%+v error=%v", status, err)
+			}
+			got, err := EvaluateGrowattCondition(status, storageInput(RegisterSelector{wire.HoldingRegisters, tc.offset, 1}, "pack", "resource:synthetic-pack"))
+			if err != nil || got.Candidate != nil || got.Native != nil || got.Reason != roweval.ReasonNoMatch {
+				t.Fatalf("unqualified status yielded evaluation=%+v error=%v", got, err)
+			}
+		})
+	}
+}
+
+func TestGrowattStatusCandidatesRequireExactSelector(t *testing.T) {
+	reader := growattStatusVectorReader(1, 0x0200)
+	status, err := reader.Acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, selector := range []RegisterSelector{
+		{wire.InputRegisters, 0x0022, 1},
+		{wire.HoldingRegisters, 0x0023, 1},
+		{wire.HoldingRegisters, 0x0108, 2},
+	} {
+		a := storageInput(selector, "pack", "resource:synthetic-pack")
+		got, err := EvaluateGrowattCondition(status, a)
+		if err != nil || got.Candidate != nil || got.Native != nil || got.Reason != roweval.ReasonNoMatch {
+			t.Fatalf("selector %+v yielded evaluation=%+v error=%v", selector, got, err)
+		}
+	}
+}
+
+func growattStatusVectorReader(base, extension uint16) producer.GrowattReader {
+	status := make([]uint16, 29)
+	status[0x0014-0x000d], status[0x0022-0x000d], status[0x0024-0x000d] = 0x8101, base, 0x801f
+	words := make([]uint16, 12)
+	words[0x0108-0x0100] = extension
+	return producer.GrowattReader{
+		Session: &diagnosticBus{words: map[uint16][]uint16{
+			0x0001: make([]uint16, 7), 0x000d: status, 0x0100: words, 0x010d: {0, 0},
+		}},
+		Unit: 1, Revision: growatt.BMSRevisionTuple{Family: "1xSxxP ESS", FileRevision: "Rev2.01", HeaderVersion: "V2.0", CumulativeRevision: "2.02"},
+		Receipt: func() producer.Receipt { return producer.Receipt{} },
+	}
+}
+
+func assertGrowattCondition(t *testing.T, status producer.NativeStatus, offset, word uint16, fact semreg.DefinitionID, token string) {
+	t.Helper()
+	var observed *growatt.BMSRawWord
+	for _, raw := range GrowattStatusWords(status).RawWords {
+		if raw.Offset == offset {
+			observed = &raw
+			break
+		}
+	}
+	if observed == nil || observed.Word != word {
+		t.Fatalf("native offset=%#04x expected=%#04x observed=%+v", offset, word, observed)
+	}
+	const resource = "resource:synthetic-pack"
+	a := storageInput(RegisterSelector{wire.HoldingRegisters, offset, 1}, "pack", resource)
+	got, err := EvaluateGrowattCondition(status, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token == "" {
+		if got.Candidate != nil || got.Reason != roweval.ReasonNoMatch {
+			t.Fatalf("%s expected=unknown observed=%+v", fact, got)
+		}
+		t.Logf("offset=%#04x raw expected=%#04x observed=%#04x; %s expected=unknown observed=unknown", offset, word, observed.Word, fact)
+		return
+	}
+	if got.Native == nil || got.Native.Raw != uint64(word) || got.Candidate == nil || got.Candidate.Value == nil {
+		t.Fatalf("%s native=%+v candidate=%+v reason=%s", fact, got.Native, got.Candidate, got.Reason)
+	}
+	candidate := *got.Candidate
+	dim := semreg.Dimension{ID: "storage.dimension.pack", Value: semreg.Value{Kind: semreg.ValueText}}
+	subject := resource
+	dim.Value.Text = &subject
+	wantKey := semreg.FactKey{PackID: "helianthus.pack.storage", PackVersion: "1.1.0", FactID: fact, Dimensions: []semreg.Dimension{dim}}
+	wantSymbol := semreg.Symbol{Namespace: fact, Token: string(fact) + "." + token, Known: true}
+	if !reflect.DeepEqual(candidate.Key, wantKey) || candidate.Value.Kind != semreg.ValueSymbol ||
+		candidate.Value.Symbol == nil || *candidate.Value.Symbol != wantSymbol {
+		t.Fatalf("key expected=%+v observed=%+v; symbol expected=%+v observed=%+v", wantKey, candidate.Key, wantSymbol, candidate.Value.Symbol)
+	}
+	t.Logf("offset=%#04x raw expected=%#04x observed=%#04x; fact expected=%s observed=%s; subject expected=%s observed=%s; symbol expected=%s observed=%s",
+		offset, word, got.Native.Raw, wantKey.FactID, candidate.Key.FactID, resource, *candidate.Key.Dimensions[0].Value.Text, wantSymbol.Token, candidate.Value.Symbol.Token)
+	candidate.Key, candidate.Value = a.Template.Key, a.Template.Value
+	wantMetadata, err := json.Marshal(a.Template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotMetadata, err := json.Marshal(candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(candidate, a.Template) {
+		t.Fatalf("caller metadata expected=%s observed=%s", wantMetadata, gotMetadata)
+	}
+	t.Logf("caller metadata expected=%s observed=%s", wantMetadata, gotMetadata)
 }
