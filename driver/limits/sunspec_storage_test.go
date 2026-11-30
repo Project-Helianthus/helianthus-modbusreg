@@ -40,6 +40,7 @@ type storageBank struct {
 	mu      sync.Mutex
 	units   map[uint8][]uint16
 	frames  []storageFrame
+	wire    []byte
 	mode    string
 	writes  int
 	onWrite func(int)
@@ -60,7 +61,12 @@ func (b *storageBank) WriteMultiple(_ context.Context, unit uint8, address uint1
 	if admission != nil && !admission(modbus.RegisterWriteAdmissionRequest{UnitID: unit, Function: modbus.FunctionWriteMultipleRegisters, Address: address, Quantity: qty, Registers: registers}) {
 		return modbus.WriteMultipleRegistersAcknowledgement{}, errors.New("synthetic admission refused")
 	}
+	adu, err := modbus.EncodeRTUWriteMultipleRegistersADU(unit, address, registers)
+	if err != nil {
+		return modbus.WriteMultipleRegistersAcknowledgement{}, err
+	}
 	b.mu.Lock()
+	b.wire = append(b.wire, adu...)
 	b.writes++
 	n := b.writes
 	mode := b.mode
@@ -105,6 +111,12 @@ func (b *storageBank) written() []storageFrame {
 	out := make([]storageFrame, len(b.frames))
 	copy(out, b.frames)
 	return out
+}
+
+func (b *storageBank) writeHex() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return hex.EncodeToString(b.wire)
 }
 
 func (b *storageBank) word(unit uint8, addr uint16) uint16 {
@@ -313,6 +325,12 @@ func TestSunSpecStorageChargeAndDischargeWriteRateThenMode(t *testing.T) {
 		t.Fatalf("charge %+v", charge)
 	}
 	requireRateThenMode(t, frames, storageInReg, storageModeReg, 1000)
+	// The RTU requests contain one register each, with the rate before the mode
+	// and no revert-time request. Each literal includes its CRC.
+	const chargeWrites = "01109c4f00010203e8f4d8" + "01109c47000102800554ed"
+	if got := bank.writeHex(); got != chargeWrites {
+		t.Fatalf("charge RTU writes %s, want %s", got, chargeWrites)
+	}
 	if frames[1].words[0] != storageUnrelated|storageChargeBit {
 		t.Fatalf("charge mode word %d", frames[1].words[0])
 	}
@@ -325,6 +343,10 @@ func TestSunSpecStorageChargeAndDischargeWriteRateThenMode(t *testing.T) {
 		t.Fatalf("discharge %+v", discharge)
 	}
 	requireRateThenMode(t, next, storageOutReg, storageModeReg, 1000)
+	const dischargeWrites = "01109c4e00010203e8f509" + "01109c470001028007d52c"
+	if got := bank.writeHex(); got != chargeWrites+dischargeWrites {
+		t.Fatalf("charge and discharge RTU writes %s, want %s", got, chargeWrites+dischargeWrites)
+	}
 	if bank.word(1, storageModeReg) != storageUnrelated|storageChargeBit|storageDisBit || bank.word(1, storageInReg) != 1000 || bank.word(1, storageRevert) != 6 {
 		t.Fatalf("image in %d revert %d mode %d", bank.word(1, storageInReg), bank.word(1, storageRevert), bank.word(1, storageModeReg))
 	}
@@ -406,6 +428,9 @@ func TestSunSpecStorageLaterRejectionGuardAndLoss(t *testing.T) {
 		}
 		if result.CompoundExecution == nil || !result.CompoundExecution.Partial || result.CompoundExecution.Steps[1].Attempted || result.CompoundExecution.Steps[1].Reason != "guard_mismatch" {
 			t.Fatalf("compound %+v", result.CompoundExecution)
+		}
+		if got := bank.writeHex(); got != "01109c4f00010203e8f4d8" {
+			t.Fatalf("partial operation RTU writes %s, want only the charge rate request", got)
 		}
 		if bank.word(1, storageModeReg) != storageUnrelated || bank.word(1, storageRevert) != 6 {
 			t.Fatal("mode or revert changed")
@@ -608,6 +633,23 @@ func storageObserved(t *testing.T, family *SunSpecStorage, fact semreg.Definitio
 		t.Fatalf("facts %d", n)
 	}
 	return found
+}
+
+func TestSunSpecStorageOutOfBoundsCommandsEmitNoWriteBytes(t *testing.T) {
+	bank := &storageBank{units: map[uint8][]uint16{1: storageCells("controls")}}
+	family := openStorage(t, bank, []Battery{storageBattery()})
+	for _, op := range []semreg.DefinitionID{opChargeLimit, opDischargeLimit} {
+		own := ownerForOperation(t, family, op)
+		quantity := semreg.Quantity{Number: semreg.Decimal{Coefficient: "-4", Exponent10: 3}, Unit: wattUnit}
+		arg := semreg.TypedField{ID: own.argument, Value: semreg.Value{Kind: semreg.ValueQuantity, Quantity: &quantity}}
+		result := invokeStorage(t, family, op, &arg)
+		if result.Reason != "semantic.operation.reason.admission:bounds_exceeded" || result.Delivery != operation.DeliveryNotSent {
+			t.Fatalf("%s result %+v", op, result)
+		}
+		if got := bank.writeHex(); got != "" {
+			t.Fatalf("%s emitted RTU write bytes %s", op, got)
+		}
+	}
 }
 
 func TestSunSpecStorageRefusalsSendNothing(t *testing.T) {
