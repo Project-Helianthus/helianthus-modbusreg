@@ -64,8 +64,7 @@ func SiteDescriptors() roweval.Descriptors[SiteSelector] {
 	return pv.RegisterReadDescriptors[SiteSelector]()
 }
 
-// SDonglePlantPowerRows maps consumption and signed PCC power from one plant
-// observation. The DC total is retained as a native row.
+// SDonglePlantPowerRows maps consumption and retains native DC and grid power.
 func SDonglePlantPowerRows(policy semreg.PolicyID) roweval.Table[SiteSelector] {
 	const group = 37498
 	table := roweval.Table[SiteSelector]{
@@ -76,11 +75,8 @@ func SDonglePlantPowerRows(policy semreg.PolicyID) roweval.Table[SiteSelector] {
 		},
 	}
 	load := infrastructureBinding("plant_consumption_power", "plant_consumption_power", "infrastructure.load.active_power", "load", "unit.watt", policy)
-	pcc := infrastructureBinding("grid_exchange_power", "grid_exchange_power", "infrastructure.power.pcc", "grid_connection", "unit.watt", policy)
-	for _, b := range []roweval.BindingRow{load, pcc} {
-		b.Read.ToRegistry.Numeric = &roweval.Affine{Num: 1000, Den: 1}
-		table.Bindings = append(table.Bindings, b)
-	}
+	load.Read.ToRegistry.Numeric = &roweval.Affine{Num: 1000, Den: 1}
+	table.Bindings = append(table.Bindings, load)
 	return table
 }
 
@@ -94,12 +90,12 @@ func SDongleGridDirectionRows(payload []byte, policy semreg.PolicyID) (roweval.T
 	const group = 37498
 	const id = "grid_exchange_power"
 	table := roweval.Table[SiteSelector]{Native: []roweval.NativeRow[SiteSelector]{sitePowerRow(id, group, 4, "int")}}
-	if sample == 0 {
-		return table, nil
-	}
 	fact, watts := semreg.DefinitionID("infrastructure.power.import_active"), int64(1000)
-	if sample < 0 {
+	switch {
+	case sample < 0:
 		fact, watts = "infrastructure.power.export_active", -1000
+	case sample == 0:
+		fact = "infrastructure.power.pcc"
 	}
 	binding := infrastructureBinding(id, id, fact, "grid_connection", "unit.watt", policy)
 	binding.Read.ToRegistry.Numeric = &roweval.Affine{Num: watts, Den: 1}
@@ -135,11 +131,22 @@ func EMMASitePowerRows(exchange huawei.EMMASitePowerReading, policy semreg.Polic
 	if !exchange.Derived || exchange.Availability != huawei.FactValue || exchange.Offset != 30358 {
 		return table
 	}
-	pcc := infrastructureBinding(grid, grid, "infrastructure.power.pcc", "grid_connection", "unit.watt", policy)
-	pcc.Read.ToRegistry.Hook = "derived_pcc"
-	table.Bindings = append(table.Bindings, pcc)
+	var fact semreg.DefinitionID
+	coefficient := exchange.Value.Coefficient
+	switch exchange.Direction {
+	case huawei.EMMASitePowerImport:
+		fact = "infrastructure.power.import_active"
+	case huawei.EMMASitePowerExport:
+		fact = "infrastructure.power.export_active"
+		coefficient = -coefficient
+	default:
+		return table
+	}
+	binding := infrastructureBinding(grid, grid, fact, "grid_connection", "unit.watt", policy)
+	binding.Read.ToRegistry.Hook = "derived_pcc"
+	table.Bindings = append(table.Bindings, binding)
 	table.Hooks = map[string]roweval.RowHook{"derived_pcc": func(_ roweval.DetachedInputs, _ roweval.RowID, _ roweval.Direction, _ roweval.TypedValue) (roweval.DerivedValue, roweval.Reason) {
-		value := semreg.Decimal{Coefficient: strconv.FormatInt(exchange.Value.Coefficient, 10), Exponent10: int32(exchange.Value.Exponent) + 3}
+		value := semreg.Decimal{Coefficient: strconv.FormatInt(coefficient, 10), Exponent10: int32(exchange.Value.Exponent) + 3}
 		if value.Coefficient == "0" {
 			value.Exponent10 = 0
 		} else {

@@ -113,7 +113,7 @@ func TestSDonglePolarityFromNativeSample(t *testing.T) {
 	}{
 		{119, "infrastructure.power.import_active", "119", 0},
 		{-237, "infrastructure.power.export_active", "237", 0},
-		{0, "", "", 0},
+		{0, "infrastructure.power.pcc", "0", 0},
 	} {
 		payload := make([]byte, 16)
 		binary.BigEndian.PutUint32(payload[8:], uint32(test.sample))
@@ -128,12 +128,6 @@ func TestSDonglePolarityFromNativeSample(t *testing.T) {
 		got, err := roweval.Evaluate(table, a)
 		if err != nil || got.Native == nil || got.Native.Raw != uint64(uint32(test.sample)) {
 			t.Fatalf("reading = %+v,%v", got, err)
-		}
-		if test.fact == "" {
-			if got.Candidate != nil || got.Reason != roweval.ReasonNoBinding {
-				t.Fatalf("zero reading = %+v", got)
-			}
-			continue
 		}
 		if got.Candidate == nil || got.Candidate.Key.FactID != test.fact {
 			t.Fatalf("direction = %+v", got)
@@ -166,14 +160,19 @@ func TestEMMAGridExchangeUsesDerivedDirection(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		exchange huawei.EMMASitePowerReading
+		fact     semreg.DefinitionID
 	}{
 		{"unchanged-counters", huawei.EMMASitePowerReading{
 			Offset: 30358, Availability: huawei.FactUnknown, Reason: "neither_counter_advanced",
-		}},
+		}, ""},
 		{"export-counter-advanced", huawei.EMMASitePowerReading{
 			Offset: 30358, Availability: huawei.FactValue, Derived: true, Direction: huawei.EMMASitePowerExport,
 			Value: huawei.Decimal{Coefficient: -337, Exponent: -3}, CounterOffsets: [2]uint16{30338, 30332},
-		}},
+		}, "infrastructure.power.export_active"},
+		{"import-counter-advanced", huawei.EMMASitePowerReading{
+			Offset: 30358, Availability: huawei.FactValue, Derived: true, Direction: huawei.EMMASitePowerImport,
+			Value: huawei.Decimal{Coefficient: 337, Exponent: -3}, CounterOffsets: [2]uint16{30338, 30332},
+		}, "infrastructure.power.import_active"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			table := EMMASitePowerRows(tc.exchange, policy)
@@ -190,11 +189,11 @@ func TestEMMAGridExchangeUsesDerivedDirection(t *testing.T) {
 				}
 				return
 			}
-			if got.Candidate == nil || got.Candidate.Key.FactID != "infrastructure.power.pcc" || got.Candidate.Derivation == nil {
+			if got.Candidate == nil || got.Candidate.Key.FactID != tc.fact || got.Candidate.Derivation == nil {
 				t.Fatalf("derived cycle = %+v", got)
 			}
 			q := got.Candidate.Value.Quantity
-			if q == nil || q.Number.Coefficient != "-337" || q.Number.Exponent10 != 0 || q.Unit != "unit.watt" {
+			if q == nil || q.Number.Coefficient != "337" || q.Number.Exponent10 != 0 || q.Unit != "unit.watt" {
 				t.Fatalf("derived power = %+v", q)
 			}
 		})
@@ -206,4 +205,76 @@ func setDerivedTemplate(tpl *semreg.FactCandidate) {
 	tpl.Quality.Assertion = semreg.AssertionInferred
 	tpl.Origin = semreg.OriginRef{OriginID: "origin.synthetic.derived", Kind: semreg.OriginDerived, Evidence: tpl.Evidence}
 	tpl.Derivation = &semreg.Derivation{Algorithm: "derivation.synthetic", Version: "2.0.0", Evidence: tpl.Evidence, Inputs: []semreg.DerivationInput{{CandidateID: "candidate.synthetic.input", CandidateRevision: "4", SourcePaths: []semreg.SourcePathRef{path}}}}
+}
+
+func TestSDonglePlantRowsLeaveGridExchangeNative(t *testing.T) {
+	for _, binding := range SDonglePlantPowerRows("infrastructure.telemetry.v1").Bindings {
+		if binding.NativeID == "grid_exchange_power" {
+			t.Fatal("plant batch also publishes the split grid sample")
+		}
+	}
+}
+
+func TestHuaweiMeterGroupVectors(t *testing.T) {
+	var vectors struct {
+		Read []struct {
+			Name, Row, Coefficient string
+			Group, Offset          uint16
+			Words                  []uint16
+			Fact, Unit             semreg.DefinitionID
+
+			Exponent10 int32
+		}
+	}
+	data, err := os.ReadFile("huawei_meter_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	const policy = "infrastructure.telemetry.v1"
+	roles := roweval.Roles{Subjects: map[string]roweval.RoleBinding{}, Catalog: []semreg.DefinitionIndex{infra.New().Definitions()}}
+	coordinates := map[string]string{}
+	for _, role := range []string{"grid_connection", "meter", "phase", "line_pair"} {
+		roles.Subjects[role] = roweval.RoleBinding{ServiceInstance: semreg.ServiceInstanceID("service.synthetic." + role)}
+		coordinates[role+"-resource"] = "resource:synthetic-" + role
+	}
+	for _, v := range vectors.Read {
+		t.Run(v.Name, func(t *testing.T) {
+			payload := make([]byte, 2*(int(v.Offset)+len(v.Words)))
+			var raw uint64
+			for i, word := range v.Words {
+				binary.BigEndian.PutUint16(payload[2*(int(v.Offset)+i):], word)
+				raw = raw<<16 | uint64(word)
+			}
+			table := HuaweiMeterRows(v.Group, policy)
+			desc := SiteDescriptors()
+			if err := roweval.ValidateTable(table, desc, roles); err != nil {
+				t.Fatal(err)
+			}
+			got, err := roweval.Evaluate(table, roweval.Acquired[SiteSelector]{
+				Selector: SiteSelector{3, v.Group, v.Offset, uint16(len(v.Words))}, Payload: payload,
+				Template: testCandidate(policy, payload), Coordinates: coordinates, Roles: roles, Descriptors: desc,
+			})
+			if err != nil || got.Native == nil || got.Native.RowID != v.Row || got.Native.Raw != raw || got.Native.Value == nil {
+				t.Fatalf("native = %+v, %v", got, err)
+			}
+			value := got.Native.Value
+			if v.Fact == "" {
+				if got.Candidate != nil || got.Reason != roweval.ReasonNoBinding {
+					t.Fatalf("counter = %+v", got)
+				}
+			} else {
+				if got.Candidate == nil || got.Candidate.Key.FactID != v.Fact {
+					t.Fatalf("reading = %+v", got)
+				}
+				value = got.Candidate.Value
+			}
+			q := value.Quantity
+			if q == nil || q.Unit != v.Unit || q.Number.Coefficient != v.Coefficient || q.Number.Exponent10 != v.Exponent10 {
+				t.Fatalf("quantity = %+v", q)
+			}
+		})
+	}
 }

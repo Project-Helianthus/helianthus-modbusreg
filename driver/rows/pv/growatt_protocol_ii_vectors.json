@@ -7,5 +7,10 @@
     {"Name":"pv-8-current","Input":8,"Offset":32,"Words":[49],"Fact":"pv.dc.current","Coefficient":"49","Exponent10":-1,"Unit":"unit.ampere"},
     {"Name":"pv-8-power","Input":8,"Offset":33,"Words":[2,1235],"Fact":"pv.dc.power","Coefficient":"132307","Exponent10":-1,"Unit":"unit.watt"},
     {"Name":"inverter-temperature","Offset":93,"Words":[321],"Fact":"pv.temperature.inverter","Coefficient":"30525","Exponent10":-2,"Unit":"unit.kelvin"}
+  ],
+  "state": [
+    {"code": 0, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 1, "fact": "pv.status.operating", "token": "generating"},
+    {"code": 3, "fact": "pv.status.fault", "token": "present"}
   ]
 }

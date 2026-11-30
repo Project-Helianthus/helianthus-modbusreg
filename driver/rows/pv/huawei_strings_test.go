@@ -4,10 +4,12 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/graph"
 	pvpack "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/packs/pv"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
@@ -87,4 +89,28 @@ func setDerivedTemplate(tpl *semreg.FactCandidate) {
 	tpl.Quality.Assertion = semreg.AssertionInferred
 	tpl.Origin = semreg.OriginRef{OriginID: "origin.synthetic.derived", Kind: semreg.OriginDerived, Evidence: tpl.Evidence}
 	tpl.Derivation = &semreg.Derivation{Algorithm: "derivation.synthetic", Version: "2.0.0", Evidence: tpl.Evidence, Inputs: []semreg.DerivationInput{{CandidateID: "candidate.synthetic.input", CandidateRevision: "4", SourcePaths: []semreg.SourcePathRef{path}}}}
+}
+
+func TestHuaweiStringCatalogEndpoints(t *testing.T) {
+	catalog, err := graph.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var arrayToString, inverterToString bool
+	for _, e := range catalog.Elements() {
+		if e.Relation == nil || !slices.Contains(e.Relation.ToKinds, semreg.DefinitionID("resource.pv_string")) {
+			continue
+		}
+		if e.Ref.ID == "pv.relation.array_string" {
+			arrayToString = slices.Contains(e.Relation.FromKinds, semreg.DefinitionID("resource.pv_array"))
+		}
+		inverterToString = inverterToString || slices.Contains(e.Relation.FromKinds, semreg.DefinitionID("resource.inverter"))
+	}
+	if inverterToString {
+		t.Fatal("the catalog now has an inverter-to-string relation; verify its publication and stable graph identities")
+	}
+	if !arrayToString {
+		t.Fatal("expected the array-to-string relation with its array parent")
+	}
+	t.Log("missing typed relation with endpoints resource.inverter → resource.pv_string")
 }

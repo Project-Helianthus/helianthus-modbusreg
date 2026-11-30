@@ -1,6 +1,9 @@
 package pv
 
 import (
+	"encoding/binary"
+	"strconv"
+
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
@@ -53,8 +56,9 @@ var huaweiPowerPoints = []huaweiPoint{
 }
 
 // HuaweiInverterRows builds the rows for one documented energy or power
-// group. Fields lists the points the selected profile and wiring admit.
-func HuaweiInverterRows(group uint16, fields map[string]bool, policy semreg.PolicyID) roweval.Table[HuaweiSelector] {
+// group. Fields lists the points the selected profile and wiring admit. The
+// payload selects the status binding for that same observation.
+func HuaweiInverterRows(group uint16, fields map[string]bool, policy semreg.PolicyID, payload []byte) roweval.Table[HuaweiSelector] {
 	var points []huaweiPoint
 	switch group {
 	case 32064:
@@ -62,7 +66,11 @@ func HuaweiInverterRows(group uint16, fields map[string]bool, policy semreg.Poli
 	case 32106:
 		points = huaweiEnergyPoints
 	}
-	return huaweiRows(group, points, fields, policy)
+	table := huaweiRows(group, points, fields, policy)
+	if group == 32064 && fields["status"] && len(payload) >= 52 {
+		bindHuaweiInverterStatus(&table, binary.BigEndian.Uint16(payload[50:52]), policy)
+	}
+	return table
 }
 
 var loggerPlantPower = []huaweiPoint{
@@ -123,4 +131,36 @@ func huaweiRows(group uint16, points []huaweiPoint, fields map[string]bool, poli
 		}, policy))
 	}
 	return table
+}
+
+// The status dictionaries and the inverter publisher classify the operating
+// modes, faults and derating separately. Each observation selects one fact.
+func bindHuaweiInverterStatus(table *roweval.Table[HuaweiSelector], code uint16, policy semreg.PolicyID) {
+	fact := semreg.DefinitionID("pv.status.operating")
+	var token string
+	switch code {
+	case 0x0000, 0x0001, 0x0002, 0x0003, 0xa000, 0xa001:
+		token = "standby"
+	case 0x0200, 0x0203, 0x0401, 0x0402, 0x0403, 0x0404, 0x0405:
+		token = "generating"
+	case 0x0100, 0x0301, 0x0303, 0x0305, 0x0306, 0x0307, 0x0308, 0x030a,
+		0x0500, 0x0501, 0x0600, 0x0700, 0x0800, 0x0900, 0x0a00, 0xb000, 0xc000:
+		token = "idle"
+	case 0x0300, 0x0302, 0x0309, 0x030b, 0x0a01:
+		fact, token = "pv.status.fault", "present"
+	case 0x0201, 0x0202, 0x0304:
+		fact, token = "pv.status.derating", "active"
+	}
+	var convert roweval.Convert
+	if token == "" {
+		convert.Hook = "huawei_inverter_state"
+		table.Hooks = map[string]roweval.RowHook{convert.Hook: func(roweval.DetachedInputs, roweval.RowID, roweval.Direction, roweval.TypedValue) (roweval.DerivedValue, roweval.Reason) {
+			return roweval.DerivedValue{}, "state_code_not_documented"
+		}}
+	} else {
+		convert.Symbols = map[string]string{strconv.Itoa(int(code)): string(fact) + "." + token}
+	}
+	table.Bindings = append(table.Bindings, inverterBinding("status", "status", inverterPoint{
+		fact: fact, role: "inverter", unit: fact, conversion: convert,
+	}, policy))
 }

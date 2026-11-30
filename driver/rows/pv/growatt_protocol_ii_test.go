@@ -97,3 +97,47 @@ func TestProtocolIIPVInputsAndTemperature(t *testing.T) {
 		})
 	}
 }
+
+func TestProtocolIIInverterStateVectors(t *testing.T) {
+	var vectors struct {
+		State []struct {
+			Code        uint16
+			Fact, Token string
+		}
+	}
+	raw, err := os.ReadFile("growatt_protocol_ii_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	app, err := growatt.NewProtocolIIFC04Applicability(growatt.ProtocolIIAdmissionInput{ConfiguredFamily: "MAX", ConfiguredUnit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := roweval.Roles{Subjects: map[string]roweval.RoleBinding{"inverter": {ServiceInstance: "service.synthetic.inverter"}}, Catalog: []semreg.DefinitionIndex{pvpack.New().Definitions()}}
+	const policy = "pv.telemetry.fast.v1"
+	for _, v := range vectors.State {
+		t.Run(v.Token, func(t *testing.T) {
+			words := make([]uint16, 250)
+			words[0] = v.Code
+			telemetry, err := growatt.DecodeGrowattProtocolIIFC04Telemetry(growatt.ProtocolIIIdentityObservation{}, app, growatt.ProtocolIIFC04Slice{Words: words})
+			if err != nil {
+				t.Fatal(err)
+			}
+			table, payload, err := ProtocolIIRows(telemetry, policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := roweval.Evaluate(table, roweval.Acquired[ProtocolIISelector]{
+				Selector: ProtocolIISelector{4, 0, 1, 0}, Payload: payload, Roles: roles, Descriptors: RegisterReadDescriptors[ProtocolIISelector](),
+				Template: testCandidate(policy, payload), Coordinates: map[string]string{"inverter-resource": "resource:synthetic-inverter"},
+			})
+			if err != nil || got.Native == nil || got.Native.Raw != uint64(v.Code) || got.Candidate == nil || string(got.Candidate.Key.FactID) != v.Fact ||
+				got.Candidate.Value.Symbol == nil || got.Candidate.Value.Symbol.Token != v.Fact+"."+v.Token {
+				t.Fatalf("state = %+v, %v", got, err)
+			}
+		})
+	}
+}
