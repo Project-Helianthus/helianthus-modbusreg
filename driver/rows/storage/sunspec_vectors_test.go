@@ -353,13 +353,55 @@ func TestSunSpecPortsRetainEachNativeMeasurement(t *testing.T) {
 				got.Candidate != nil || got.Native == nil || got.Native.Raw != uint64(tc.raw) || got.Native.Unit != tc.unit {
 				t.Fatalf("port %d %s: %+v %+v %v", n, tc.name, p, got, err)
 			}
-			if tc.unit != "Wh" {
+			if tc.name == "DCSta" || tc.name == "DCAlrm" {
 				_, resolved, err := EvaluateSunSpec(model, storageInput(at, "storage-port", "resource:synthetic-port"))
 				if err != nil || resolved.Candidate != nil || resolved.Native == nil ||
 					resolved.Native.Raw != uint64(tc.raw) || resolved.Native.Unit != tc.unit {
 					t.Fatalf("port %d %s native fallback: %+v %v", n, tc.name, resolved, err)
 				}
 			}
+		}
+	}
+}
+
+func TestSunSpecResolvedStoragePortsPublishElectricalMeasurementsAndTemperature(t *testing.T) {
+	block := modelBlock(714, 68)
+	block[4] = 2
+	block[15], block[16], block[17], block[19] = 0xffff, 0xfffe, 0, 0xffff
+	for i, base := range []int{30, 55} {
+		n := uint16(i + 1)
+		block[base], block[base+1], block[base+2], block[base+11] = 0xfff0+n, 5200+n, 360+n, 200+n
+	}
+	model := storageModels(t, block)[0]
+
+	for i, base := range []uint16{30, 55} {
+		subject := fmt.Sprintf("resource:synthetic-port-%d", i+1)
+		for _, tc := range []struct {
+			offset       uint16
+			id, unit     semreg.DefinitionID
+			coefficients [2]string
+			exponent     int32
+		}{
+			{0, "storage.pack.current", "unit.ampere", [2]string{"-15", "-14"}, -1},
+			{1, "storage.pack.voltage", "unit.volt", [2]string{"5201", "5202"}, -2},
+			{2, "storage.pack.power", "unit.watt", [2]string{"361", "362"}, 0},
+			{11, "storage.temperature.pack", "unit.kelvin", [2]string{"29325", "29335"}, -2},
+		} {
+			at := SunSpecSelector{wire.FunctionReadHoldingRegisters, 714, model.Ordinal(), base + tc.offset, 1}
+			p, got, err := EvaluateSunSpec(model, storageInput(at, "storage-port", subject))
+			if err != nil || p.Role != "port" || p.Index != uint16(i+1) || got.Native == nil {
+				t.Fatalf("port %d %s: %+v %+v %v", i+1, tc.id, p, got, err)
+			}
+			assertStorageQuantity(t, got.Candidate, tc.id, "storage.dimension.pack", semreg.DefinitionID(subject), tc.unit, tc.coefficients[i], tc.exponent)
+		}
+	}
+
+	// Model-wide current and power cannot be attributed to a selected port.
+	for _, offset := range []uint16{5, 6} {
+		at := SunSpecSelector{wire.FunctionReadHoldingRegisters, 714, model.Ordinal(), offset, 1}
+		_, got, err := EvaluateSunSpec(model, storageInput(at, "storage-port", "resource:synthetic-port-1"))
+		if err != nil || got.Native == nil || got.Candidate != nil {
+			t.Fatalf("aggregate measurement matched a port: %+v %v", got, err)
 		}
 	}
 }

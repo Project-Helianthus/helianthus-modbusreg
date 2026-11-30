@@ -125,7 +125,13 @@ var sunSpecPackPoints = map[uint16]map[string]pointBinding{
 
 const sunSpecStoragePortRole = "storage-port"
 
-var sunSpecStoragePortEnergy = map[string]pointBinding{
+var sunSpecStoragePortPoints = map[string]pointBinding{
+	"DCA": {"storage.pack.current", "unit.ampere", sunSpecStoragePortRole, roweval.Convert{}},
+	"DCV": {"storage.pack.voltage", "unit.volt", sunSpecStoragePortRole, roweval.Convert{}},
+	"DCW": {"storage.pack.power", "unit.watt", sunSpecStoragePortRole, roweval.Convert{}},
+	"Tmp": {"storage.temperature.pack", "unit.kelvin", sunSpecStoragePortRole, roweval.Convert{
+		Numeric: &roweval.Affine{Num: 1, Den: 1, Add: normalizedDecimal("27315", -2)},
+	}},
 	"DCWhInj": {"storage.energy.discharged", "unit.joule", sunSpecStoragePortRole, affine(3600, 1)},
 	"DCWhAbs": {"storage.energy.charged", "unit.joule", sunSpecStoragePortRole, affine(3600, 1)},
 }
@@ -186,7 +192,7 @@ func EvaluateSunSpec(model sunspec.DecodedModel, a roweval.Acquired[SunSpecSelec
 		}
 		b := sunSpecPackPoints[p.Selector.ModelID][p.Point.PointName]
 		if _, resolved := a.Roles.Subjects[sunSpecStoragePortRole]; resolved && p.Role == "port" {
-			b = sunSpecStoragePortEnergy[p.Point.PointName]
+			b = sunSpecStoragePortPoints[p.Point.PointName]
 		}
 		if _, resolved := a.Roles.Subjects["cell"]; resolved && p.CellIndex != 0 {
 			b = sunSpecModuleCellPoints[p.Point.PointName]
