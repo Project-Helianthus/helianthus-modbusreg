@@ -1,0 +1,92 @@
+{
+  "Read": [
+    {
+      "Name": "lifetime-yield",
+      "Row": "energy_accumulated",
+      "Group": 32106,
+      "Offset": 0,
+      "Words": [
+        0,
+        257
+      ],
+      "Fact": "pv.energy.generated",
+      "Dimension": "pv.dimension.system",
+      "Unit": "unit.joule",
+      "Coefficient": "9252",
+      "Exponent10": 3
+    },
+    {
+      "Name": "dc-input-energy",
+      "Row": "energy_dc_input",
+      "Group": 32106,
+      "Offset": 2,
+      "Words": [
+        0,
+        402
+      ],
+      "Fact": "pv.dc.aggregate_energy",
+      "Dimension": "pv.dimension.inverter",
+      "Unit": "unit.joule",
+      "Coefficient": "14472",
+      "Exponent10": 3
+    },
+    {
+      "Name": "line-pair-voltage",
+      "Row": "line_voltage_ab",
+      "Group": 32064,
+      "Offset": 2,
+      "Words": [
+        4032
+      ],
+      "Fact": "infrastructure.ac.voltage_line_line",
+      "Dimension": "infrastructure.dimension.line_pair",
+      "Unit": "unit.volt",
+      "Coefficient": "4032",
+      "Exponent10": -1
+    },
+    {
+      "Name": "phase-voltage",
+      "Row": "phase_voltage_a",
+      "Group": 32064,
+      "Offset": 5,
+      "Words": [
+        2316
+      ],
+      "Fact": "pv.ac.voltage",
+      "Dimension": "pv.dimension.phase",
+      "Unit": "unit.volt",
+      "Coefficient": "2316",
+      "Exponent10": -1
+    },
+    {
+      "Name": "negative-active-power",
+      "Row": "active_power",
+      "Group": 32064,
+      "Offset": 16,
+      "Words": [
+        65535,
+        65411
+      ],
+      "Fact": "pv.ac.aggregate_active_power",
+      "Dimension": "pv.dimension.inverter",
+      "Unit": "unit.watt",
+      "Coefficient": "-125",
+      "Exponent10": 0
+    },
+    {
+      "Name": "plant-active-power",
+      "Row": "plant_active_power",
+      "Group": 40521,
+      "Offset": 4,
+      "Words": [
+        0,
+        3141
+      ],
+      "Fact": "pv.system.active_power",
+      "Dimension": "pv.dimension.system",
+      "Unit": "unit.watt",
+      "Coefficient": "3141",
+      "Exponent10": 0
+    }
+  ]
+}

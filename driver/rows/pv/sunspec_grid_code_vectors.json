@@ -1,0 +1,5 @@
+{
+  "Read": [
+    {"Name":"enter-service-frequency-threshold","Model":703,"Occurrence":2,"Offset":5,"Count":2,"Words":{"0":703,"1":17,"2":1,"5":0,"6":5101,"18":65534},"NativeCoefficient":"5101","NativeExponent10":-2,"NativeUnit":"Hz","ScaleOffset":18,"WriteCoefficient":5125,"WriteExponent":-2,"WriteWords":[0,5125]}
+  ]
+}

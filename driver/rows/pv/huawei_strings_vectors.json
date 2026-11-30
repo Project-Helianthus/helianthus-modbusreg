@@ -1,0 +1,6 @@
+{
+  "Read": [
+    {"Name":"first-string","Index":1,"Offset":0,"Words":[3582,316],"Coefficient":"1131912","Exponent10":-3},
+    {"Name":"second-string","Index":2,"Offset":2,"Words":[4015,240],"Coefficient":"9636","Exponent10":-1}
+  ]
+}
