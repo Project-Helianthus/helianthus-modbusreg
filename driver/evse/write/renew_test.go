@@ -107,8 +107,12 @@ func TestARenewalThatIsNotConfirmedEndsTheRenewalWithoutRetry(t *testing.T) {
 	r.exchange(device(12, 900, false), 1300, 1302)
 	r.clk.advance(RenewPeriod)
 	r.wantRequests(5)
-	waitFor(t, "the renewal to end", func() bool { return r.clk.waiting() == 0 })
-	if v, ok := r.reader.View().Fact(reader.ElementAllocatedCurrent); !ok || v.Amps != 12 {
+	waitFor(t, "the committed 12 A readback", func() bool {
+		c, ok := r.session.candidate(reader.ElementAllocatedCurrent)
+		return ok && ampsOf(t, c) == 12
+	})
+	waitFor(t, "the renewal to end", func() bool { return !r.armed() && r.clk.waiting() == 0 })
+	if v, ok := r.reader.View().Fact(reader.ElementAllocatedCurrent); !ok || v.Amps != 12 || !v.Receipt.Wall.Equal(unix(1300)) {
 		t.Fatalf("the returned state is not published: %+v", v)
 	}
 	r.clk.advance(time.Hour)

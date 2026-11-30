@@ -2,11 +2,15 @@ package huawei
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -294,6 +298,32 @@ func TestHuaweiInverterBatteryCapabilityDetectionDecisionTable(t *testing.T) {
 }
 
 func TestHuaweiInverterBatteryProfilesAreNotRegistered(t *testing.T) {
+	const rowsFile = "driver/rows/storage/huawei.go"
+	const catalogFile = "huawei/huawei_sun2000_catalog_profiles.go"
+	for _, tc := range []struct {
+		name, file, source, rejection string
+	}{
+		{"qualified types", rowsFile, `var _ huawei.SUN2000Fact; var _ []huawei.SUN2000GroupReading`, ""},
+		{"SUN2000 outside owner", rowsFile, `const id = "huawei.sun2000.m3.monitoring-readonly@1.0.0"`, "registers or names huawei.sun2000"},
+		{"LUNA2000 in catalog source", catalogFile, `const id = "Huawei.LUNA2000.unauthorized"`, "registers or names huawei.luna2000"},
+		{"observed family", catalogFile, `const prefix = "huawei.sun2000.m1."`, ""},
+		{"catalog card generator", catalogFile, `var id = "huawei.sun2000." + strings.ToLower(card) + ".monitoring-readonly@1.0.0"`, ""},
+		{"generator outside owner", rowsFile, `var id = "huawei.sun2000." + strings.ToLower(card)`, "registers or names huawei.sun2000"},
+		{"uncatalogued family", catalogFile, `const prefix = "huawei.sun2000.unauthorized."`, "outside the catalogue profiles"},
+		{"unrelated card expression", catalogFile, `var id, family = "huawei.sun2000.", strings.ToLower(card)`, "outside the catalogue profiles"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkHuaweiProductProfileLiterals(tc.file, []byte("package fixture\n"+tc.source))
+			if tc.rejection == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.rejection) {
+				t.Fatalf("profile check returned %v, want %q", err, tc.rejection)
+			}
+		})
+	}
+
 	entries, err := os.ReadDir("../profiles/vendors/huawei")
 	if err != nil {
 		t.Fatal(err)
@@ -331,40 +361,13 @@ func TestHuaweiInverterBatteryProfilesAreNotRegistered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The hand files name only the two observed families. The catalogue profile
-	// file names those families and one profile per other card. No LUNA2000
-	// profile is named anywhere in the product files of any module package.
-	allowed := map[string]bool{
-		"huawei/huawei_sun2000_monitoring.go":       true,
-		"huawei/huawei_sun2000_capability.go":       true,
-		"huawei/huawei_sun2000_catalog_profiles.go": true,
-	}
 	for _, file := range huaweiModuleProductFiles(t) {
 		data, err := os.ReadFile(huaweiModulePath(file))
 		if err != nil {
 			t.Fatal(err)
 		}
-		lower := strings.ToLower(string(data))
-		if strings.Contains(lower, "huawei.luna2000") {
-			t.Fatalf("%s registers or names huawei.luna2000", file)
-		}
-		if !strings.Contains(lower, "huawei.sun2000") {
-			continue
-		}
-		if !allowed[file] {
-			t.Fatalf("%s registers or names huawei.sun2000", file)
-		}
-		for _, line := range strings.Split(string(data), "\n") {
-			index := strings.Index(line, "huawei.sun2000")
-			if index < 0 {
-				continue
-			}
-			rest := line[index:]
-			handFamily := strings.HasPrefix(rest, "huawei.sun2000.m3.") || strings.HasPrefix(rest, "huawei.sun2000.m1.")
-			perCard := file == "huawei/huawei_sun2000_catalog_profiles.go" && strings.Contains(line, "strings.ToLower(card)")
-			if !handFamily && !perCard {
-				t.Fatalf("%s names a SUN2000 profile outside the catalogue profiles: %q", file, strings.TrimSpace(line))
-			}
+		if err := checkHuaweiProductProfileLiterals(file, data); err != nil {
+			t.Fatal(err)
 		}
 	}
 	for _, token := range []string{"sun2000", "luna2000"} {
@@ -377,6 +380,75 @@ func TestHuaweiInverterBatteryProfilesAreNotRegistered(t *testing.T) {
 			t.Fatalf("%s grants authority", profile.ID())
 		}
 	}
+}
+
+// checkHuaweiProductProfileLiterals checks profile strings in product source.
+// The catalogue alone can construct a prefix from its card. The existing
+// owner files can name the two observed families, and no file can name LUNA2000.
+func checkHuaweiProductProfileLiterals(file string, data []byte) error {
+	source, err := parser.ParseFile(token.NewFileSet(), file, data, parser.SkipObjectResolution)
+	if err != nil {
+		return err
+	}
+	catalog := file == "huawei/huawei_sun2000_catalog_profiles.go"
+	owner := catalog || file == "huawei/huawei_sun2000_monitoring.go" || file == "huawei/huawei_sun2000_capability.go"
+	ast.Inspect(source, func(n ast.Node) bool {
+		if err != nil {
+			return false
+		}
+		if expr, ok := n.(*ast.BinaryExpr); catalog && ok && isHuaweiCatalogCardPrefix(expr) {
+			return false
+		}
+		lit, ok := n.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return true
+		}
+		var value string
+		value, err = strconv.Unquote(lit.Value)
+		if err != nil {
+			return false
+		}
+		err = checkHuaweiProfileName(file, strings.ToLower(value), owner)
+		return err == nil
+	})
+	return err
+}
+
+func checkHuaweiProfileName(file, value string, owner bool) error {
+	if strings.Contains(value, "huawei.luna2000") {
+		return fmt.Errorf("%s registers or names huawei.luna2000", file)
+	}
+	for {
+		_, rest, found := strings.Cut(value, "huawei.sun2000")
+		if !found {
+			return nil
+		}
+		if !owner {
+			return fmt.Errorf("%s registers or names huawei.sun2000", file)
+		}
+		if !strings.HasPrefix(rest, ".m3.") && !strings.HasPrefix(rest, ".m1.") {
+			return fmt.Errorf("%s names a SUN2000 profile outside the catalogue profiles: %q", file, value)
+		}
+		value = rest
+	}
+}
+
+func isHuaweiCatalogCardPrefix(expr *ast.BinaryExpr) bool {
+	prefix, ok := expr.X.(*ast.BasicLit)
+	if expr.Op != token.ADD || !ok || prefix.Value != `"huawei.sun2000."` {
+		return false
+	}
+	call, ok := expr.Y.(*ast.CallExpr)
+	if !ok || call.Ellipsis.IsValid() || len(call.Args) != 1 {
+		return false
+	}
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "ToLower" {
+		return false
+	}
+	pkg, pkgOK := selector.X.(*ast.Ident)
+	card, cardOK := call.Args[0].(*ast.Ident)
+	return pkgOK && pkg.Name == "strings" && cardOK && card.Name == "card"
 }
 
 // huaweiModuleProductFiles lists the repository-relative production Go files
