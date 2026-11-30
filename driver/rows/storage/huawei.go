@@ -50,7 +50,8 @@ var huaweiPackRows = []huaweiRow{
 }
 
 // HuaweiBatteryPoint retains the original reading and group receipt, with
-// the native unit and pack positions the caller resolves to its subjects.
+// the storage unit and pack positions the caller resolves to its subjects.
+// Fact is empty when the selected row only has raw words.
 type HuaweiBatteryPoint struct {
 	ChildUnit            uint8
 	IdentifiedGeneration uint64
@@ -118,7 +119,7 @@ func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huaw
 			return covers(g.Offset, g.Quantity, a.Selector) && g.Cycle == fact.Cycle && g.Retained == fact.Retained
 		})
 		if groupIndex < 0 {
-			break
+			return HuaweiBatteryPoint{}, roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
 		}
 		p.Group = groups[groupIndex]
 		for _, g := range readings {
@@ -146,6 +147,30 @@ func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huaw
 			result, err := evaluateWords(a, fact.Key, fact.Unit, g.Words[start:start+int(row.count)], n, binding)
 			return p, result, err
 		}
+		return HuaweiBatteryPoint{}, roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
+	}
+	return evaluateHuaweiRawBatteryPoint(childUnit, generation, readings, groups, row, unit, pack, a)
+}
+
+func evaluateHuaweiRawBatteryPoint(childUnit uint8, generation uint64, readings []huawei.SUN2000GroupReading, groups []huawei.ProviderGroupEvidence, row huaweiRow, unit, pack int, a roweval.Acquired[RegisterSelector]) (HuaweiBatteryPoint, roweval.Evaluation, error) {
+	for _, reading := range readings {
+		if reading.Outcome != huawei.SUN2000GroupAnswered || len(reading.Words) != int(reading.Quantity) || !covers(reading.Offset, reading.Quantity, a.Selector) {
+			continue
+		}
+		groupIndex := slices.IndexFunc(groups, func(g huawei.ProviderGroupEvidence) bool {
+			return g.Offset == reading.Offset && g.Quantity == reading.Quantity && g.Cycle == reading.Cycle && g.Retained == reading.Retained
+		})
+		if groupIndex < 0 {
+			continue
+		}
+		start := int(row.offset - reading.Offset)
+		var raw uint64
+		for _, word := range reading.Words[start : start+int(row.count)] {
+			raw = raw<<16 | uint64(word)
+		}
+		point := HuaweiBatteryPoint{ChildUnit: childUnit, IdentifiedGeneration: generation, StorageUnit: unit, Pack: pack, Group: groups[groupIndex]}
+		native := &roweval.Native{RowID: "storage." + strconv.Itoa(int(row.offset)), Unit: row.unit, Raw: raw, Evidence: slices.Clone(a.Template.Evidence)}
+		return point, roweval.Evaluation{Native: native, Reason: roweval.ReasonNoBinding}, nil
 	}
 	return HuaweiBatteryPoint{}, roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
 }

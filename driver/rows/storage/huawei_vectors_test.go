@@ -2,6 +2,7 @@ package storage
 
 import (
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -10,6 +11,71 @@ import (
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
+
+func TestHuaweiRawOnlyPackRowsKeepSelectedWordsAndReceipt(t *testing.T) {
+	for _, tc := range []struct {
+		offset, count, groupOffset uint16
+		unit                       string
+		words                      []uint16
+		raw                        uint64
+	}{
+		{38228, 1, 38228, "none", []uint16{9, 688}, 9},
+		{38233, 2, 38233, "kW", []uint16{0xffff, 0x7fff, 3125}, 0xffff7fff},
+		{38453, 1, 38452, "℃", []uint16{42, 0xfff8}, 0xfff8},
+	} {
+		t.Run(strconv.Itoa(int(tc.offset)), func(t *testing.T) {
+			at := RegisterSelector{wire.HoldingRegisters, tc.offset, tc.count}
+			row, unit, pack, ok := huaweiBatteryRow(at)
+			if !ok || unit != 1 || pack != 1 {
+				t.Fatalf("pack row: %+v %d %d", row, unit, pack)
+			}
+			a := storageInput(at, "pack", "resource:synthetic-pack")
+			reading := huawei.SUN2000GroupReading{Offset: tc.groupOffset, Quantity: uint16(len(tc.words)), Outcome: huawei.SUN2000GroupAnswered, Cycle: 4, Words: tc.words}
+			receipt := huawei.ProviderGroupEvidence{Offset: reading.Offset, Quantity: reading.Quantity, Outcome: reading.Outcome, Cycle: 4, ReadAt: time.Unix(0, 150), Generation: 7}
+			evaluate := func(groups []huawei.ProviderGroupEvidence) (HuaweiBatteryPoint, roweval.Evaluation) {
+				t.Helper()
+				point, result, err := evaluateHuaweiBatteryPoint(3, 7, nil, []huawei.SUN2000GroupReading{reading}, groups, row, unit, pack, a)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return point, result
+			}
+			assertNative := func() {
+				t.Helper()
+				point, result := evaluate([]huawei.ProviderGroupEvidence{receipt})
+				if point.ChildUnit != 3 || point.IdentifiedGeneration != 7 || point.StorageUnit != 1 || point.Pack != 1 ||
+					point.Group != receipt || point.Fact != (huawei.SUN2000Fact{}) {
+					t.Errorf("native point provenance: %+v", point)
+				}
+				native := result.Native
+				if result.Candidate != nil || result.Reason != roweval.ReasonNoBinding || native == nil ||
+					native.RowID != "storage."+strconv.Itoa(int(tc.offset)) || native.Unit != tc.unit || native.Raw != tc.raw ||
+					native.Value != nil || !reflect.DeepEqual(native.Evidence, a.Template.Evidence) {
+					t.Errorf("native evaluation: %+v, native %+v", result, native)
+				}
+			}
+			assertNative()
+			reading.Retained, receipt.Retained = true, true
+			receipt.Outcome, receipt.ExceptionCode = huawei.SUN2000GroupException, 2
+			assertNative()
+
+			wrongCycle := receipt
+			wrongCycle.Cycle++
+			for _, groups := range [][]huawei.ProviderGroupEvidence{nil, {wrongCycle}} {
+				point, result := evaluate(groups)
+				if point != (HuaweiBatteryPoint{}) || result.Native != nil || result.Candidate != nil || result.Reason != roweval.ReasonNoMatch {
+					t.Fatalf("unmatched receipt: %+v %+v", point, result)
+				}
+			}
+			reading.Outcome, reading.Words, reading.Retained = huawei.SUN2000GroupException, nil, false
+			receipt.Retained = false
+			point, result := evaluate([]huawei.ProviderGroupEvidence{receipt})
+			if point != (HuaweiBatteryPoint{}) || result.Native != nil || result.Candidate != nil || result.Reason != roweval.ReasonNoMatch {
+				t.Fatalf("unavailable group: %+v %+v", point, result)
+			}
+		})
+	}
+}
 
 func TestHuaweiDirectionalLimitsRetainOriginalGroup(t *testing.T) {
 	readAt := time.Unix(0, 100)
