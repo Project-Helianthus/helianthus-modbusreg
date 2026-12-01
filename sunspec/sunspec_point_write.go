@@ -96,7 +96,7 @@ func (r DecoderRegistry) pointWriteDefinitions(o Occurrence) ([]sunSpecPointDefi
 	if id == 707 {
 		return sunSpecStructuralWriteDefinitions(o)
 	}
-	if (id < 120 || id > 145) && id != 703 && id != 708 && id != 709 {
+	if (id < 120 || id > 145) && id != 703 && id != 708 && id != 709 && !sunSpecBESSControlModel(id) {
 		return nil, nil, nil
 	}
 	key, ok := o.DecoderKey()
@@ -166,7 +166,7 @@ func sunSpecOccurrenceWrites(o Occurrence, points []sunSpecPointDefinition, path
 		if !sunSpecPointHasWriteAccess(o.ModelID(), p) {
 			continue
 		}
-		if p.repeated && p.groupID != "repeating" {
+		if p.repeated && p.groupID != "repeating" && o.ModelID() != 803 {
 			index := p.repeatIndex
 			if o.ModelID() >= 707 {
 				index = derCurve
@@ -185,6 +185,12 @@ func sunSpecOccurrenceWrites(o Occurrence, points []sunSpecPointDefinition, path
 		}
 		if o.ModelID() == 703 {
 			p = enterServiceWritePoint(p)
+		}
+		if sunSpecBESSControlModel(o.ModelID()) {
+			if o.words[p.offset] == 0xffff {
+				continue
+			}
+			p.symbols = sunSpecBESSCommandSymbols[p.name]
 		}
 		result = append(result, PointWrite{point: p, path: paths[p.offset], address: o.HeaderOffset + p.offset, scale: scale})
 	}
@@ -243,7 +249,7 @@ func (p PointWrite) encodeWords(native any) ([]uint16, bool) {
 	} else {
 		number, valid = sunSpecWriteInteger(def, native)
 	}
-	if !valid || !sunSpecWriteIntegerFits(def.pointType, number) {
+	if !valid || !sunSpecWriteIntegerFits(def.pointType, number) || (def.name == "AlmRst" && number != 1) {
 		return nil, false
 	}
 	// SunSpec Device Information Model, Data Encoding: most significant register
@@ -330,6 +336,8 @@ var sunSpecFixedWrites = map[uint16]string{
 	145: "NomRmpUpRte NomRmpDnRte EmgRmpUpRte EmgRmpDnRte ConnRmpUpRte ConnRmpDnRte AGra",
 	703: "ES ESVHi ESVLo ESHzHi ESHzLo ESDlyTms ESRndTms ESRmpTms",
 	707: "Ena AdptCrvReq", 708: "Ena AdptCrvReq", 709: "Ena AdptCrvReq",
+	802: "SocRsvMax SoCRsvMin CtrlHb AlmRst SetOp SetInvState",
+	804: "SetCon",
 }
 
 var sunSpecRepeatWrites = map[uint16]map[string]struct{}{
@@ -353,6 +361,21 @@ var sunSpecRepeatWrites = map[uint16]map[string]struct{}{
 	707: sunSpecRepeatedWriteNames("ActPt V Tms", 0),
 	708: sunSpecRepeatedWriteNames("MustTrip.ActPt MustTrip.V MustTrip.Tms MayTrip.ActPt MayTrip.V MayTrip.Tms MomCess.ActPt MomCess.V MomCess.Tms", 0),
 	709: sunSpecRepeatedWriteNames("MustTrip.ActPt MustTrip.Hz MustTrip.Tms MayTrip.ActPt MayTrip.Hz MayTrip.Tms MomCess.ActPt MomCess.Hz MomCess.Tms", 0),
+	803: sunSpecRepeatedWriteNames("StrSetEna StrSetCon", 0),
+}
+
+func sunSpecBESSControlModel(id uint16) bool {
+	return id >= 802 && id <= 804
+}
+
+// Command symbols apply only to encoding. Read observations keep their
+// existing value states and can include zero or an unknown enum word.
+var sunSpecBESSCommandSymbols = map[string]map[uint64]string{
+	"SetOp":       {1: "CONNECT", 2: "DISCONNECT"},
+	"SetInvState": {1: "INVERTER_STOPPED", 2: "INVERTER_STANDBY", 3: "INVERTER_STARTED"},
+	"StrSetEna":   {1: "ENABLE_STRING", 2: "DISABLE_STRING"},
+	"StrSetCon":   {1: "CONNECT_STRING", 2: "DISCONNECT_STRING"},
+	"SetCon":      {1: "CONNECT_STRING", 2: "DISCONNECT_STRING"},
 }
 
 func sunSpecRepeatedWriteNames(names string, count int, prefixes ...string) map[string]struct{} {
