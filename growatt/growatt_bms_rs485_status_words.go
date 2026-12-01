@@ -139,10 +139,19 @@ func growattBMSStatusWords(wordsByOffset map[uint16][]uint16) BMSStatusWords {
 	}
 	for _, row := range growattBMSConditionRows {
 		word, observed := growattBMSWordAt(status, extension, tail, row.Offset)
-		if !observed || word&row.Mask != row.Match {
+		if !observed {
 			continue
 		}
-		out.Conditions = append(out.Conditions, BMSNamedBit{Offset: row.Offset, Bit: row.Bit, Name: row.Name, Set: word&(1<<row.Bit) != 0})
+		raw := word &^ row.Mask
+		if word&row.Mask == row.Match {
+			out.Conditions = append(out.Conditions, BMSNamedBit{Offset: row.Offset, Bit: row.Bit, Name: row.Name, Set: word&(1<<row.Bit) != 0})
+			raw &^= 1 << row.Bit
+		}
+		for bit := uint8(0); bit < 16; bit++ {
+			if raw&(1<<bit) != 0 {
+				out.RawBits = append(out.RawBits, BMSRawBit{Offset: row.Offset, Bit: bit, Word: word})
+			}
+		}
 	}
 	if len(extension) > 0x0109-0x0100 {
 		word := extension[0x0109-0x0100]

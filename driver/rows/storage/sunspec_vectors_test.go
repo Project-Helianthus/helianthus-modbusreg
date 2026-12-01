@@ -3,6 +3,7 @@ package storage
 import (
 	"crypto/sha256"
 	"fmt"
+	"reflect"
 	"testing"
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
@@ -449,5 +450,22 @@ func TestSunSpecResolvedStoragePortsPublishSeparateEnergyCounters(t *testing.T) 
 		if err != nil || got.Native == nil || got.Candidate != nil {
 			t.Fatalf("aggregate counter matched a port: %+v %v", got, err)
 		}
+	}
+}
+
+func TestSunSpecUnavailableStoragePortCounterRetainsExactWords(t *testing.T) {
+	block := modelBlock(714, 43)
+	block[4] = 1
+	copy(block[33:37], []uint16{0xffff, 0xffff, 0xffff, 0xffff})
+	model := storageModels(t, block)[0]
+	at := SunSpecSelector{wire.FunctionReadHoldingRegisters, 714, model.Ordinal(), 33, 4}
+	a := storageInput(at, "storage-port", "resource:synthetic-port")
+	point, got, err := EvaluateSunSpec(model, a)
+	if err != nil || point.Index != 1 || point.Point.PointName != "DCWhInj" ||
+		got.Candidate != nil || got.Reason != roweval.Reason(string(point.Point.Value.State())) ||
+		got.Native == nil || got.Native.RowID != "DCWhInj" || got.Native.Unit != "Wh" ||
+		got.Native.Raw != ^uint64(0) || got.Native.Value != nil || got.Native.Reason != got.Reason ||
+		!reflect.DeepEqual(got.Native.Evidence, a.Template.Evidence) {
+		t.Fatalf("unavailable port counter: point=%+v evaluation=%+v error=%v", point, got, err)
 	}
 }

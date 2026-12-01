@@ -214,3 +214,26 @@ func TestGrowattBMSStatusWordsRejectMissingOrInvalidSlices(t *testing.T) {
 		})
 	}
 }
+
+func TestGrowattStatusConditionsRetainUndecodedSetBits(t *testing.T) {
+	input := validGrowattBMSTypedReadOnlyInput()
+	growattBMSSetWord(&input, 0x0022, 0x0005)
+	growattBMSSetWord(&input, 0x0108, 0x8200)
+	status, err := DecodeGrowattBMSTypedReadOnlyStatus(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []BMSRawBit{
+		{Offset: 0x0022, Bit: 2, Word: 0x0005},
+		{Offset: 0x0108, Bit: 15, Word: 0x8200},
+	}
+	var got []BMSRawBit
+	for _, bit := range status.StatusWords.RawBits {
+		if bit.Offset == 0x0022 || bit.Offset == 0x0108 {
+			got = append(got, bit)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("raw condition bits = %+v, want %+v", got, want)
+	}
+}

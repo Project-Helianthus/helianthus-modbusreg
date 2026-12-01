@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/binary"
 	"errors"
+	"slices"
 	"strconv"
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
@@ -181,7 +182,18 @@ func EvaluateSunSpec(model sunspec.DecodedModel, a roweval.Acquired[SunSpecSelec
 		}
 		value := p.Point.Value
 		if value.State() != sunspec.ValueValid {
-			return p, roweval.Evaluation{Reason: roweval.Reason(string(value.State()))}, nil
+			reason := roweval.Reason(string(value.State()))
+			result := roweval.Evaluation{Reason: reason}
+			words := value.RawWords()
+			if len(words) > 0 && len(words) <= 4 {
+				var raw uint64
+				for _, word := range words {
+					raw = raw<<16 | uint64(word)
+				}
+				result.Native = &roweval.Native{RowID: p.Point.PointName, Unit: p.Point.Unit, Raw: raw,
+					Reason: reason, Evidence: slices.Clone(a.Template.Evidence)}
+			}
+			return p, result, nil
 		}
 		var number semreg.Decimal
 		switch {
