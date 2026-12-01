@@ -200,7 +200,7 @@ func openHand(t *testing.T, access Registers) (*runtime.Runtime, *SunSpecByHand)
 	for i, chain := range chains {
 		inverters[i] = Inverter{Unit: chain.unit, Label: chain.label, Base: chain.base}
 	}
-	rec := &handRecording{SunSpecByHand: &SunSpecByHand{cfg: Config{Access: access, Inverters: inverters}}}
+	rec := &handRecording{SunSpecByHand: NewSunSpecByHand(Config{Access: access, Inverters: inverters})}
 	ctx := context.Background()
 	clock := &limitClock{now: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)}
 	cfg := life.InstanceConfig{Driver: limitsKind, Instance: "limits.hand", Enabled: true, Config: driver.Config{Instance: "limits.hand", Enabled: true}}

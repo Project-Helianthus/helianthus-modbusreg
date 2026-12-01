@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -19,18 +20,22 @@ const (
 	handScope  driver.ScopeID   = "control"
 )
 
-// SunSpecByHand registers one native method for each read-write point of SunSpec
-// models 123 and 124. Calling a method writes that point's span once, through
-// the same admitted register write used by the limit executors, and re-reads it.
-// Registration and discovery send nothing.
+// SunSpecByHand registers native methods for encodable write points in SunSpec
+// models 123, 124 and 802–804. A call writes the admitted span once and reads it
+// back after acknowledgement. Discovery and registration issue no writes.
 type SunSpecByHand struct {
 	cfg     Config
 	mu      sync.Mutex
 	fenced  atomic.Bool
 	running bool
 	session driver.Session
-	reg     sunspec.DecoderRegistry
-	ready   bool
+	reg     map[sunspec.SchemaRevision]sunspec.DecoderRegistry
+}
+
+// NewSunSpecByHand configures the native writer for the supplied chains.
+func NewSunSpecByHand(cfg Config) *SunSpecByHand {
+	cfg.Inverters = append([]Inverter(nil), cfg.Inverters...)
+	return &SunSpecByHand{cfg: cfg}
 }
 
 type handID struct {
@@ -38,7 +43,18 @@ type handID struct {
 	model   uint16
 	ordinal uint32
 	name    string
-	field   string
+	key     handPointKey
+}
+
+type handPointKey struct {
+	field  string
+	group  string
+	repeat uint16
+}
+
+type handPoint struct {
+	id    handID
+	write sunspec.PointWrite
 }
 
 type handBody struct {
@@ -48,12 +64,14 @@ type handBody struct {
 }
 
 type handResult struct {
-	Readback string   `json:"readback"`
-	Unit     uint8    `json:"unit"`
-	Address  uint16   `json:"address"`
-	Quantity uint16   `json:"quantity"`
-	Written  []uint16 `json:"written"`
-	Reread   []uint16 `json:"reread,omitempty"`
+	Readback      string   `json:"readback"`
+	Unit          uint8    `json:"unit"`
+	Address       uint16   `json:"address"`
+	Quantity      uint16   `json:"quantity"`
+	Written       []uint16 `json:"written"`
+	Reread        []uint16 `json:"reread,omitempty"`
+	WriteStatus   string   `json:"write_status,omitempty"`
+	ExceptionCode *byte    `json:"exception_code,omitempty"`
 }
 
 // FenceWithdrawal ends later sends without blocking.
@@ -90,22 +108,18 @@ func (h *SunSpecByHand) Start(ctx context.Context, session driver.Session) error
 	return nil
 }
 
-func (h *SunSpecByHand) collect(ctx context.Context) ([]handID, error) {
-	reg, err := h.registry()
-	if err != nil {
-		return nil, err
-	}
-	var out []handID
+func (h *SunSpecByHand) collect(ctx context.Context) ([]handPoint, error) {
+	var out []handPoint
 	for _, inv := range h.cfg.Inverters {
 		snap, err := h.readChain(ctx, inv)
 		if err != nil {
 			return nil, err
 		}
 		for _, occ := range snap.Occurrences() {
-			if occ.ModelID() != 123 && occ.ModelID() != 124 {
+			if occ.ModelID() != 123 && occ.ModelID() != 124 && !handBESSModel(occ.ModelID()) {
 				continue
 			}
-			found, err := handPoints(reg, snap, inv, occ)
+			found, err := h.handPoints(snap, inv, occ)
 			if err != nil {
 				return nil, err
 			}
@@ -115,8 +129,11 @@ func (h *SunSpecByHand) collect(ctx context.Context) ([]handID, error) {
 	return out, nil
 }
 
-func handPoints(reg sunspec.DecoderRegistry, snap sunspec.ChainSnapshot, inv Inverter, occ sunspec.Occurrence) ([]handID, error) {
-	writes, err := sunspec.PointWrites(reg, snap, occ.Ordinal)
+func (h *SunSpecByHand) handPoints(snap sunspec.ChainSnapshot, inv Inverter, occ sunspec.Occurrence) ([]handPoint, error) {
+	if _, ok := occ.DecoderKey(); !ok && handBESSModel(occ.ModelID()) {
+		return nil, nil
+	}
+	reg, err := h.registry(occ.SchemaRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -124,27 +141,48 @@ func handPoints(reg sunspec.DecoderRegistry, snap sunspec.ChainSnapshot, inv Inv
 	if err != nil {
 		return nil, err
 	}
-	out := make([]handID, 0, len(writes))
+	if !decoded.GeometryValid() && handBESSModel(occ.ModelID()) {
+		return nil, nil
+	}
+	writes, err := sunspec.PointWrites(reg, snap, occ.Ordinal)
+	if err != nil {
+		return nil, err
+	}
+	return nameHandPoints(inv, occ, decoded, writes)
+}
+
+func nameHandPoints(inv Inverter, occ sunspec.Occurrence, decoded sunspec.DecodedModel, writes []sunspec.PointWrite) ([]handPoint, error) {
+	names := make(map[handPointKey]string)
+	for _, fact := range decoded.Facts() {
+		names[handPointKey{fact.FieldID, fact.GroupID, fact.RepeatIndex}] = fact.PointName
+	}
+	out := make([]handPoint, 0, len(writes))
 	for _, write := range writes {
-		field, _, _ := write.Point()
-		fact, ok := decoded.Fact(field)
-		if !ok || fact.PointName == "" {
+		field, group, repeat := write.Point()
+		key := handPointKey{field, group, repeat}
+		name := names[key]
+		if name == "" {
 			return nil, errors.New("sunspec hand write point has no name")
 		}
-		out = append(out, handID{inv: inv, model: occ.ModelID(), ordinal: occ.Ordinal, name: fact.PointName, field: field})
+		id := handID{inv: inv, model: occ.ModelID(), ordinal: occ.Ordinal, name: name, key: key}
+		out = append(out, handPoint{id: id, write: write})
 	}
 	return out, nil
 }
 
 func (id handID) local() driver.MemberID {
-	return driver.MemberID(id.inv.Label + ".m" + strconv.Itoa(int(id.model)) + ".o" + strconv.FormatUint(uint64(id.ordinal), 10) + "." + id.name)
+	prefix := id.inv.Label + ".m" + strconv.Itoa(int(id.model)) + ".o" + strconv.FormatUint(uint64(id.ordinal), 10) + "."
+	if id.key.repeat != 0 {
+		prefix += id.key.group + strconv.Itoa(int(id.key.repeat)) + "."
+	}
+	return driver.MemberID(prefix + id.name)
 }
 
-func (h *SunSpecByHand) register(session driver.Session, points []handID) error {
+func (h *SunSpecByHand) register(session driver.Session, points []handPoint) error {
 	root := session.Native().Root()
-	for _, id := range points {
-		captured := id
-		spec := driver.MethodSpec{Local: id.local(), Schema: handSchema, Scope: handScope}
+	for _, point := range points {
+		captured := point
+		spec := driver.MethodSpec{Local: point.id.local(), Schema: handSchema, Scope: handScope}
 		if err := session.Native().Method(root, spec, func(ctx context.Context, arg []byte) ([]byte, error) {
 			return h.invoke(ctx, captured, arg)
 		}); err != nil {
@@ -154,7 +192,7 @@ func (h *SunSpecByHand) register(session driver.Session, points []handID) error 
 	return nil
 }
 
-func (h *SunSpecByHand) invoke(ctx context.Context, id handID, argument []byte) ([]byte, error) {
+func (h *SunSpecByHand) invoke(ctx context.Context, registered handPoint, argument []byte) ([]byte, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.fenced.Load() || !h.running || h.cfg.Access == nil {
@@ -163,19 +201,25 @@ func (h *SunSpecByHand) invoke(ctx context.Context, id handID, argument []byte) 
 	if handClosed(ctx) {
 		return nil, errors.New("sunspec hand write was withdrawn")
 	}
+	native, err := handNative(registered.write, argument)
+	if err != nil {
+		return nil, err
+	}
+	// A word's encoding is independent of the current chain scale.
+	if _, isWord := native.(uint16); isWord {
+		if _, err := registered.write.Encode(native); err != nil {
+			return nil, err
+		}
+	}
+	id := registered.id
+	if decimal, ok := native.(sunspec.Decimal); ok && handBESSModel(id.model) && decimal.Coefficient < 0 {
+		return nil, errors.New("sunspec BESS reserve value is unsigned")
+	}
 	snap, err := h.readChain(ctx, id.inv)
 	if err != nil {
 		return nil, err
 	}
-	reg, err := h.registry()
-	if err != nil {
-		return nil, err
-	}
-	point, err := matchHand(reg, snap, id)
-	if err != nil {
-		return nil, err
-	}
-	native, err := handNative(point, argument)
+	point, err := h.matchHand(snap, id)
 	if err != nil {
 		return nil, err
 	}
@@ -189,10 +233,7 @@ func (h *SunSpecByHand) invoke(ctx context.Context, id handID, argument []byte) 
 	return h.finish(ctx, id, point, request)
 }
 
-func matchHand(reg sunspec.DecoderRegistry, snap sunspec.ChainSnapshot, id handID) (sunspec.PointWrite, error) {
-	if id.model != 123 && id.model != 124 {
-		return sunspec.PointWrite{}, errors.New("sunspec hand write point is outside models 123 and 124")
-	}
+func (h *SunSpecByHand) matchHand(snap sunspec.ChainSnapshot, id handID) (sunspec.PointWrite, error) {
 	for _, occ := range snap.Occurrences() {
 		if occ.Ordinal != id.ordinal {
 			continue
@@ -200,19 +241,13 @@ func matchHand(reg sunspec.DecoderRegistry, snap sunspec.ChainSnapshot, id handI
 		if occ.ModelID() != id.model {
 			return sunspec.PointWrite{}, errors.New("sunspec hand write occurrence changed")
 		}
-		writes, err := sunspec.PointWrites(reg, snap, occ.Ordinal)
+		points, err := h.handPoints(snap, id.inv, occ)
 		if err != nil {
 			return sunspec.PointWrite{}, err
 		}
-		decoded, err := reg.DecodeOccurrence(occ)
-		if err != nil {
-			return sunspec.PointWrite{}, err
-		}
-		for _, write := range writes {
-			field, _, _ := write.Point()
-			fact, ok := decoded.Fact(field)
-			if field == id.field && ok && fact.PointName == id.name {
-				return write, nil
+		for _, point := range points {
+			if point.id.key == id.key && point.id.name == id.name {
+				return point.write, nil
 			}
 		}
 		return sunspec.PointWrite{}, errors.New("sunspec hand write point is not writable")
@@ -227,7 +262,8 @@ func handNative(point sunspec.PointWrite, argument []byte) (any, error) {
 	if err := dec.Decode(&body); err != nil {
 		return nil, errors.New("sunspec hand write argument is not a point value")
 	}
-	if dec.More() {
+	var trailing json.RawMessage
+	if dec.Decode(&trailing) != io.EOF {
 		return nil, errors.New("sunspec hand write argument is not a point value")
 	}
 	if handTakesDecimal(point) {
@@ -260,7 +296,11 @@ func (h *SunSpecByHand) finish(ctx context.Context, id handID, point sunspec.Poi
 		Readback: string(sunspec.ReadbackUnknown), Unit: id.inv.Unit,
 		Address: request.Address, Quantity: request.WordCount, Written: append([]uint16(nil), request.Words...),
 	}
-	if err != nil || ack.Address != request.Address || ack.Quantity != request.WordCount {
+	acknowledged := err == nil && ack.Address == request.Address && ack.Quantity == request.WordCount
+	if handBESSModel(id.model) {
+		result.recordBESSWriteStatus(acknowledged, err)
+	}
+	if !acknowledged {
 		return json.Marshal(result)
 	}
 	got, err := h.cfg.Access.ReadHolding(ctx, id.inv.Unit, request.Address, request.WordCount)
@@ -268,8 +308,38 @@ func (h *SunSpecByHand) finish(ctx context.Context, id handID, point sunspec.Poi
 		return json.Marshal(result)
 	}
 	result.Reread = append([]uint16(nil), got...)
-	result.Readback = string(handReadback(point.PointType(), request.Words, got))
+	if !handBESSCompletionWord(id, got) {
+		result.Readback = string(handReadback(point.PointType(), request.Words, got))
+	}
 	return json.Marshal(result)
+}
+
+func handBESSModel(model uint16) bool {
+	return model >= 802 && model <= 804
+}
+
+func (r *handResult) recordBESSWriteStatus(acknowledged bool, err error) {
+	var protocolErr *modbus.ProtocolError
+	switch {
+	case acknowledged:
+		r.WriteStatus = "acknowledged"
+	case errors.As(err, &protocolErr) && protocolErr.Kind == modbus.ErrorExceptionResponse:
+		r.WriteStatus, r.ExceptionCode = "rejected", &protocolErr.ExceptionCode
+	default:
+		r.WriteStatus = "indeterminate"
+	}
+}
+
+func handBESSCompletionWord(id handID, words []uint16) bool {
+	if !handBESSModel(id.model) || len(words) != 1 || words[0] != 0 {
+		return false
+	}
+	switch id.name {
+	case "AlmRst", "StrSetEna", "StrSetCon", "SetCon":
+		return true
+	default:
+		return false
+	}
 }
 
 func handReadback(kind sunspec.PointType, wrote, got []uint16) sunspec.ReadbackState {
@@ -304,7 +374,7 @@ func handUnestablished(kind sunspec.PointType, word uint16) bool {
 }
 
 func (h *SunSpecByHand) readChain(ctx context.Context, inv Inverter) (sunspec.ChainSnapshot, error) {
-	plan, err := sunspec.NewListedChainPlan(nil, []uint16{inv.Base}, sunspec.ChainLimits{MaxTotalWords: 4096, MaxOccurrences: 16})
+	plan, err := sunspec.NewListedChainPlan([]uint16{123, 124, 802, 803, 804}, []uint16{inv.Base}, sunspec.ChainLimits{MaxTotalWords: 4096, MaxOccurrences: 16})
 	if err != nil {
 		return sunspec.ChainSnapshot{}, err
 	}
@@ -334,14 +404,17 @@ func (h *SunSpecByHand) readChain(ctx context.Context, inv Inverter) (sunspec.Ch
 	return sunspec.ChainSnapshot{}, errors.New("sunspec chain walk did not finish")
 }
 
-func (h *SunSpecByHand) registry() (sunspec.DecoderRegistry, error) {
-	if h.ready {
-		return h.reg, nil
+func (h *SunSpecByHand) registry(revision sunspec.SchemaRevision) (sunspec.DecoderRegistry, error) {
+	if reg, ok := h.reg[revision]; ok {
+		return reg, nil
 	}
-	reg, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV1)
+	reg, err := sunspec.NewStandardSunSpecDecoderRegistry(revision)
 	if err != nil {
 		return sunspec.DecoderRegistry{}, err
 	}
-	h.reg, h.ready = reg, true
+	if h.reg == nil {
+		h.reg = make(map[sunspec.SchemaRevision]sunspec.DecoderRegistry)
+	}
+	h.reg[revision] = reg
 	return reg, nil
 }
