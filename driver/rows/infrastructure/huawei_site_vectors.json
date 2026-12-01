@@ -1,0 +1,10 @@
+{
+  "Read": [
+    {"Name":"consumption-today","Function":3,"Group":30324,"Offset":0,"Count":2,"Raw":123},
+    {"Name":"consumption-total","Function":3,"Group":30324,"Offset":2,"Count":4,"Raw":234,"Fact":"infrastructure.load.energy_consumed","Joules":"8424","Exponent10":3},
+    {"Name":"export-today","Function":3,"Group":30324,"Offset":6,"Count":2,"Raw":345},
+    {"Name":"export-total","Function":3,"Group":30324,"Offset":8,"Count":4,"Raw":456,"Fact":"infrastructure.energy.export","Joules":"16416","Exponent10":3},
+    {"Name":"import-today","Function":3,"Group":30324,"Offset":12,"Count":2,"Raw":567},
+    {"Name":"import-total","Function":3,"Group":30324,"Offset":14,"Count":4,"Raw":678,"Fact":"infrastructure.energy.import","Joules":"24408","Exponent10":3}
+  ]
+}

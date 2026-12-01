@@ -1,0 +1,15 @@
+{
+  "read": [
+    {"name":"logger voltage","row":"phase_a_voltage","group":32260,"offset":0,"words":[0,23012],"fact":"infrastructure.ac.voltage","unit":"unit.volt","coefficient":"23012","exponent10":-2},
+    {"name":"dongle frequency","row":"frequency","group":37101,"offset":17,"words":[4998],"fact":"infrastructure.ac.frequency","unit":"unit.hertz","coefficient":"4998","exponent10":-2},
+    {"name":"dongle line voltage","row":"line_voltage_ab","group":37126,"offset":0,"words":[0,4012],"fact":"infrastructure.ac.voltage_line_line","unit":"unit.volt","coefficient":"4012","exponent10":-1},
+    {"name":"dongle export","row":"export_active_energy","group":37101,"offset":18,"words":[0,100],"fact":"infrastructure.energy.export","unit":"unit.joule","coefficient":"36","exponent10":5},
+    {"name":"dongle import","row":"import_active_energy","group":37101,"offset":20,"words":[0,200],"fact":"infrastructure.energy.import","unit":"unit.joule","coefficient":"72","exponent10":5},
+    {"name":"logger total","row":"total_active_energy","group":32335,"offset":6,"words":[0,1,2,123],"unit":"kWh","coefficient":"4295098491","exponent10":-2},
+    {"name":"logger negative","row":"negative_active_energy","group":32335,"offset":14,"words":[65535,65535,65535,65413],"unit":"kWh","coefficient":"-123","exponent10":-2},
+    {"name":"logger positive","row":"positive_active_energy","group":32335,"offset":22,"words":[0,0,0,123],"unit":"kWh","coefficient":"123","exponent10":-2},
+    {"name":"sensor total","row":"total_active_energy","group":31671,"offset":0,"words":[0,0,0,123],"unit":"kWh","coefficient":"123","exponent10":-2},
+    {"name":"sensor negative","row":"negative_active_energy","group":31679,"offset":0,"words":[65535,65535,65535,65413],"unit":"kWh","coefficient":"-123","exponent10":-2},
+    {"name":"sensor positive","row":"positive_active_energy","group":31687,"offset":0,"words":[0,0,0,123],"unit":"kWh","coefficient":"123","exponent10":-2}
+  ]
+}

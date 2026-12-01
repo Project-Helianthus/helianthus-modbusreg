@@ -1,0 +1,55 @@
+{
+  "Read": [
+    {
+      "Name": "integer-three-phase",
+      "Function": 3,
+      "Model": 103,
+      "Length": 50,
+      "Occurrence": 2,
+      "Offset": 14,
+      "Count": 1,
+      "Words": {
+        "0": "0067",
+        "1": "0032",
+        "14": "04d2",
+        "15": "ffff"
+      },
+      "Value": "1234",
+      "Exponent": "inverter.scale.active_power",
+      "Exponent10": -1
+    },
+    {
+      "Name": "float-three-phase",
+      "Function": 3,
+      "Model": 113,
+      "Length": 60,
+      "Occurrence": 2,
+      "Offset": 22,
+      "Count": 2,
+      "Words": {
+        "0": "0071",
+        "1": "003c",
+        "22": "0000",
+        "23": "0000"
+      },
+      "Value": "0"
+    },
+    {
+      "Name": "float-three-phase-nonzero",
+      "Function": 3,
+      "Model": 113,
+      "Length": 60,
+      "Occurrence": 3,
+      "Offset": 22,
+      "Count": 2,
+      "Words": {
+        "0": "0071",
+        "1": "003c",
+        "22": "451c",
+        "23": "4800"
+      },
+      "Value": "25005",
+      "Exponent10": -1
+    }
+  ]
+}

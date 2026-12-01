@@ -1,0 +1,16 @@
+{
+  "Read": [
+    {"Name":"pv-1-voltage","Input":1,"Offset":3,"Words":[4012],"Fact":"pv.dc.voltage","Coefficient":"4012","Exponent10":-1,"Unit":"unit.volt"},
+    {"Name":"pv-1-current","Input":1,"Offset":4,"Words":[32],"Fact":"pv.dc.current","Coefficient":"32","Exponent10":-1,"Unit":"unit.ampere"},
+    {"Name":"pv-1-power","Input":1,"Offset":5,"Words":[1,1234],"Fact":"pv.dc.power","Coefficient":"6677","Exponent10":0,"Unit":"unit.watt"},
+    {"Name":"pv-8-voltage","Input":8,"Offset":31,"Words":[5076],"Fact":"pv.dc.voltage","Coefficient":"5076","Exponent10":-1,"Unit":"unit.volt"},
+    {"Name":"pv-8-current","Input":8,"Offset":32,"Words":[49],"Fact":"pv.dc.current","Coefficient":"49","Exponent10":-1,"Unit":"unit.ampere"},
+    {"Name":"pv-8-power","Input":8,"Offset":33,"Words":[2,1235],"Fact":"pv.dc.power","Coefficient":"132307","Exponent10":-1,"Unit":"unit.watt"},
+    {"Name":"inverter-temperature","Offset":93,"Words":[321],"Fact":"pv.temperature.inverter","Coefficient":"30525","Exponent10":-2,"Unit":"unit.kelvin"}
+  ],
+  "state": [
+    {"code": 0, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 1, "fact": "pv.status.operating", "token": "generating"},
+    {"code": 3, "fact": "pv.status.fault", "token": "present"}
+  ]
+}

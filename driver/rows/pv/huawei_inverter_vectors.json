@@ -1,0 +1,135 @@
+{
+  "Read": [
+    {"Name":"plant-dc-native","Row":"plant_dc_input_power","Group":40521,"Offset":0,"Words":[32768,21],"Unit":"kW","Coefficient":"2147483669","Exponent10":-3},
+    {"Name":"inverter-dc-power","Row":"input_power","Group":32064,"Offset":0,"Words":[0,5321],"Fact":"pv.dc.aggregate_power","Dimension":"pv.dimension.inverter","Unit":"unit.watt","Coefficient":"5321","Exponent10":0},
+    {
+      "Name": "lifetime-yield",
+      "Row": "energy_accumulated",
+      "Group": 32106,
+      "Offset": 0,
+      "Words": [
+        0,
+        257
+      ],
+      "Fact": "pv.energy.generated",
+      "Dimension": "pv.dimension.system",
+      "Unit": "unit.joule",
+      "Coefficient": "9252",
+      "Exponent10": 3
+    },
+    {
+      "Name": "dc-input-energy",
+      "Row": "energy_dc_input",
+      "Group": 32106,
+      "Offset": 2,
+      "Words": [
+        0,
+        402
+      ],
+      "Fact": "pv.dc.aggregate_energy",
+      "Dimension": "pv.dimension.inverter",
+      "Unit": "unit.joule",
+      "Coefficient": "14472",
+      "Exponent10": 3
+    },
+    {
+      "Name": "line-pair-voltage",
+      "Row": "line_voltage_ab",
+      "Group": 32064,
+      "Offset": 2,
+      "Words": [
+        4032
+      ],
+      "Fact": "infrastructure.ac.voltage_line_line",
+      "Dimension": "infrastructure.dimension.line_pair",
+      "Unit": "unit.volt",
+      "Coefficient": "4032",
+      "Exponent10": -1
+    },
+    {
+      "Name": "phase-voltage",
+      "Row": "phase_voltage_a",
+      "Group": 32064,
+      "Offset": 5,
+      "Words": [
+        2316
+      ],
+      "Fact": "pv.ac.voltage",
+      "Dimension": "pv.dimension.phase",
+      "Unit": "unit.volt",
+      "Coefficient": "2316",
+      "Exponent10": -1
+    },
+    {
+      "Name": "negative-active-power",
+      "Row": "active_power",
+      "Group": 32064,
+      "Offset": 16,
+      "Words": [
+        65535,
+        65411
+      ],
+      "Fact": "pv.ac.aggregate_active_power",
+      "Dimension": "pv.dimension.inverter",
+      "Unit": "unit.watt",
+      "Coefficient": "-125",
+      "Exponent10": 0
+    },
+    {
+      "Name": "plant-active-power",
+      "Row": "plant_active_power",
+      "Group": 40521,
+      "Offset": 4,
+      "Words": [
+        0,
+        3141
+      ],
+      "Fact": "pv.system.active_power",
+      "Dimension": "pv.dimension.system",
+      "Unit": "unit.watt",
+      "Coefficient": "3141",
+      "Exponent10": 0
+    }
+  ],
+  "status": [
+    {"code": 0, "fact": "pv.status.operating", "token": "standby"},
+    {"code": 1, "fact": "pv.status.operating", "token": "standby"},
+    {"code": 2, "fact": "pv.status.operating", "token": "standby"},
+    {"code": 3, "fact": "pv.status.operating", "token": "standby"},
+    {"code": 40960, "fact": "pv.status.operating", "token": "standby"},
+    {"code": 40961, "fact": "pv.status.operating", "token": "standby"},
+    {"code": 512, "fact": "pv.status.operating", "token": "generating"},
+    {"code": 515, "fact": "pv.status.operating", "token": "generating"},
+    {"code": 1025, "fact": "pv.status.operating", "token": "generating"},
+    {"code": 1026, "fact": "pv.status.operating", "token": "generating"},
+    {"code": 1027, "fact": "pv.status.operating", "token": "generating"},
+    {"code": 1028, "fact": "pv.status.operating", "token": "generating"},
+    {"code": 1029, "fact": "pv.status.operating", "token": "generating"},
+    {"code": 256, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 769, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 771, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 773, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 774, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 775, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 776, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 778, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 1280, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 1281, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 1536, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 1792, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 2048, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 2304, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 2560, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 45056, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 49152, "fact": "pv.status.operating", "token": "idle"},
+    {"code": 768, "fact": "pv.status.fault", "token": "present"},
+    {"code": 770, "fact": "pv.status.fault", "token": "present"},
+    {"code": 777, "fact": "pv.status.fault", "token": "present"},
+    {"code": 779, "fact": "pv.status.fault", "token": "present"},
+    {"code": 2561, "fact": "pv.status.fault", "token": "present"},
+    {"code": 513, "fact": "pv.status.derating", "token": "active"},
+    {"code": 514, "fact": "pv.status.derating", "token": "active"},
+    {"code": 772, "fact": "pv.status.derating", "token": "active"},
+    {"code": 65535, "fact": "", "token": "unknown"}
+  ]
+}

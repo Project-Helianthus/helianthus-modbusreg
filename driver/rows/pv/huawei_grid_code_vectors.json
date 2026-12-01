@@ -1,0 +1,17 @@
+{
+  "Cases": [
+    {"Card":"HA","Key":"ha.control.dispatch.40122","Address":40122,"Count":1,"Type":"I16","Access":"RW","Gain":"1000","RegisterAddressed":true,"Words":[65534],"Coefficient":"-2","Exponent":-3,"Write":-2},
+    {"Card":"HA","Key":"ha.control.dispatch.40200","Address":40200,"Count":1,"Type":"U16","Access":"WO","Gain":"1","RegisterAddressed":true,"Words":[1],"Write":1},
+    {"Card":"MA-C20","Key":"identity.version_component.powergridstandardcodeprotocolversion","Address":30109,"Count":1,"Type":"U16","Access":"RO","Gain":"not stated","Words":[19],"Coefficient":"19"},
+    {"Card":"MA-V200","Key":"ma-v200.control.night_reactive_power","Address":40129,"Count":2,"Type":"I32","Access":"RW","Gain":"1000","Words":[65535,64286],"Coefficient":"-125","Exponent":-2,"Write":-1250},
+    {"Card":"L-V200","Key":"l-v200.control.grid_protection.42015","Address":42015,"Count":2,"Type":"U32","Access":"RW","Gain":"1000","RegisterAddressed":true,"Words":[1,1254],"Coefficient":"6679","Exponent":-2,"Write":66790},
+    {"Card":"SUN-C81","Key":"sun-c81.control.dispatch.40117","Address":40117,"Count":1,"Type":"U16","Occurrence":1,"Access":"RW","Gain":"1","RegisterAddressed":true,"Words":[1],"Coefficient":"1","Write":1},
+    {"Card":"SUN-C81","Key":"sun-c81.control.dispatch.40117","Address":40117,"Count":1,"Type":"U16","Occurrence":2,"Access":"RW","Gain":"1","RegisterAddressed":true,"Words":[2],"Coefficient":"2","Write":2},
+    {"Card":"MA-V200","Key":"ma-v200.control.cosphi_pn_curve","Address":40133,"Count":21,"Type":"MLD","Access":"RW","Gain":"not stated","Words":[258,772,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1286],"Hex":"010203040000000000000000000000000000000000000000000000000000000000000000000000000506"},
+    {"Card":"SUN-C81","Key":"sun-c81.control.dispatch.40154","Address":40154,"Count":21,"Type":"BYTES","Access":"RW","Gain":"1","RegisterAddressed":true,"Words":[258,772,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,258],"Hex":"010203040000000000000000000000000000000000000000000000000000000000000000000000000102"},
+    {"Card":"smartlogger-32-2018-11-15","Key":"gateway-self.40742","Address":40742,"Count":2,"Type":"I32","Access":"RO","Gain":"10/1000","Words":[1,772],"Coefficient":"66308"},
+    {"Card":"HB","Key":"hb.control.dispatch.40129","Address":40129,"Count":1,"Type":"I32","Access":"RW","Gain":"1000","RegisterAddressed":true,"Words":[2],"GeometryOpen":true},
+    {"Card":"HD","Key":"dispatch.snapshot.adjustmentmode","Address":35300,"Count":4,"Type":"U16","Access":"RO","Gain":"1","Words":[1,2,3,4],"GeometryOpen":true}
+  ],
+  "AbsentCards":["L-LEGACY","s-dongle-v100r001c00-05-2022-07-06","s-dongle-v200r022cc10-02-2023-04-20","s-dongle-v200r025c00-01-2025-04-27","s-dongle-v200r025c00spc120-01-2025-12-23"]
+}

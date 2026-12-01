@@ -1,0 +1,6 @@
+{
+  "Read": [
+    {"Name":"integer-signed-power","Model":203,"Length":105,"Offset":18,"Words":[65486],"ScaleOffset":22,"Scale":1,"Fact":"infrastructure.power.pcc","Coefficient":"-5","Exponent10":2},
+    {"Name":"float-signed-power","Model":213,"Length":124,"Offset":28,"Words":[50170,0],"Fact":"infrastructure.power.pcc","Coefficient":"-5","Exponent10":2}
+  ]
+}
