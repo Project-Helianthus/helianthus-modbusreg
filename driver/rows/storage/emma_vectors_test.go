@@ -70,3 +70,23 @@ func TestEMMABatteryEnergyUsesDirectionalTotals(t *testing.T) {
 		assertStorageQuantity(t, got.Candidate, tc.element, "storage.dimension.pack", "resource:synthetic-site-battery", "unit.joule", tc.coefficient, 5)
 	}
 }
+
+func TestEMMABatteryStateOfChargePublishesSiteBatteryRatio(t *testing.T) {
+	const siteBattery = "resource:synthetic-site-battery"
+	cycle := huawei.ProviderCycle{EMMASite: []huawei.EMMASiteGroup{{
+		ProviderGroupEvidence: huawei.ProviderGroupEvidence{Offset: 30368, Quantity: 1, Cycle: 7, Outcome: huawei.SUN2000GroupAnswered},
+		Words:                 []uint16{7890},
+		Facts: []huawei.EMMASiteFact{{
+			Offset: 30368, Key: "gateway-self.30368", Type: "U16", Unit: "%", Exponent: -2,
+			Unsigned: 7890, Availability: huawei.FactValue, Grade: huawei.GradeHypothesis,
+		}},
+	}}}
+	sel := RegisterSelector{wire.HoldingRegisters, 30368, 1}
+	point, got, err := EvaluateEMMABattery(cycle, storageInput(sel, "pack", siteBattery))
+	if err != nil || point.Native.Key != "gateway-self.30368" || point.Native.Unsigned != 7890 ||
+		point.Native.Exponent != -2 || point.Native.Unit != "%" || point.Group.Cycle != 7 ||
+		got.Native == nil || got.Native.Raw != 7890 || got.Native.Unit != "%" {
+		t.Fatalf("site battery state of charge: %+v %+v %v", point, got, err)
+	}
+	assertStorageQuantity(t, got.Candidate, "storage.state.soc", "storage.dimension.pack", siteBattery, "unit.ratio", "789", -3)
+}

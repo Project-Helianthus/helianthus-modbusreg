@@ -114,6 +114,17 @@ func TestSunSpecPackCycleCountAndSelector(t *testing.T) {
 	t.Logf("cycle count native expected=73 observed=%d; key expected=storage.state.cycle_count observed=%s; subject expected=resource:synthetic-pack observed=%s; value expected=73 observed=%+v",
 		got.Native.Raw, got.Candidate.Key.FactID, *got.Candidate.Key.Dimensions[0].Value.Text, got.Candidate.Value.Quantity.Number)
 
+	t.Run("subject", func(t *testing.T) {
+		changed := a
+		const otherPack = "resource:synthetic-other-pack"
+		changed.Coordinates = map[string]string{"pack-resource": otherPack}
+		_, result, err := EvaluateSunSpec(model, changed)
+		if err != nil || result.Native == nil || result.Native.Raw != got.Native.Raw {
+			t.Fatalf("subject mutation changed native cycle count: %+v %v", result, err)
+		}
+		assertStorageQuantity(t, result.Candidate, "storage.state.cycle_count", "storage.dimension.pack", otherPack, "unit.one", "73", 0)
+	})
+
 	for name, alter := range map[string]func(*SunSpecSelector){
 		"function":   func(s *SunSpecSelector) { s.Function = wire.FunctionReadInputRegisters },
 		"model":      func(s *SunSpecSelector) { s.ModelID = 803 },
