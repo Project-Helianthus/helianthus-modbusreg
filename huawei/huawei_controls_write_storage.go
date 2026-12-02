@@ -113,6 +113,7 @@ var (
 func (f *catalogRegisterFile) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		Card     string               `json:"card"`
+		Edition  string               `json:"edition"`
 		Rows     []catalogRegisterRow `json:"rows"`
 		Controls []catalogRow         `json:"controls"`
 	}
@@ -120,6 +121,7 @@ func (f *catalogRegisterFile) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	f.Card = raw.Card
+	f.Edition = raw.Edition
 	f.Rows = raw.Rows
 	if raw.Card == "" {
 		return nil
