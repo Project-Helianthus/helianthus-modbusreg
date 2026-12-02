@@ -32,7 +32,7 @@ type gen3ActivationBounds struct {
 	MaxCapture       int           `json:"max_capture"`
 }
 
-func planGen3(config semdriver.Config, options *gen3Options) (semdriver.InstancePlan, error) {
+func planCharger(config semdriver.Config, options *gen3Options) (semdriver.InstancePlan, error) {
 	var transport struct {
 		SerialPath string `json:"serial_path"`
 	}
@@ -61,6 +61,7 @@ func planGen3(config semdriver.Config, options *gen3Options) (semdriver.Instance
 
 type gen3Instance struct {
 	options gen3Options
+	open    tesla.Gen3ReadEndpointOpener
 	fenced  atomic.Bool
 	reader  atomic.Pointer[reader.ChargerReader]
 }
@@ -83,7 +84,7 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 		Asset: stamp.AssetID, Source: stamp.SourceID, Epoch: stamp.SourceEpochID, Generation: generation,
 		ClockEpoch: semreg.ClockEpochID(fmt.Sprintf("clock:tesla-gen3:%x", sha256.Sum256([]byte(stamp.SourceEpochID)))),
 		EVSE:       options.EVSE, Connector: options.Connector, Policy: options.Freshness, Graph: options.Graph, FirstIncarnation: generation == 1,
-	}, reader.ChargerDeps{Activation: activation})
+	}, reader.ChargerDeps{Activation: activation, Open: i.open})
 	if err != nil {
 		return err
 	}

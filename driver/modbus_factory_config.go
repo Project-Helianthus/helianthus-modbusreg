@@ -58,8 +58,8 @@ type sunSpecStorageSegment struct {
 
 type factoryOptions struct {
 	tcpOptions
-	Growatt *growattOptions `json:"growatt_bms_rs485"`
-	Gen3    *gen3Options    `json:"tesla_gen3_hsc"`
+	Growatt  *growattOptions `json:"growatt_bms_rs485"`
+	TeslaHSC *gen3Options    `json:"tesla_gen3_hsc"`
 }
 
 func (o tcpOptions) hasTCP() bool {

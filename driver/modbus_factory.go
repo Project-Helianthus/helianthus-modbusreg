@@ -46,13 +46,13 @@ func (f *Factory) Plan(config semdriver.Config) ([]semdriver.InstancePlan, error
 	}
 	var record factoryPlan
 	var err error
-	if options.Growatt != nil || options.Gen3 != nil {
-		if options.hasTCP() || options.Growatt != nil && options.Gen3 != nil {
+	if options.Growatt != nil || options.TeslaHSC != nil {
+		if options.hasTCP() || options.Growatt != nil && options.TeslaHSC != nil {
 			return nil, errors.New("select one configured Modbus family")
 		}
-		if options.Gen3 != nil {
-			record.plan, err = planGen3(config, options.Gen3)
-			record.gen3 = options.Gen3
+		if options.TeslaHSC != nil {
+			record.plan, err = planCharger(config, options.TeslaHSC)
+			record.gen3 = options.TeslaHSC
 		} else {
 			var resolved resolvedGrowatt
 			record.plan, resolved, err = planGrowatt(config, *options.Growatt)
