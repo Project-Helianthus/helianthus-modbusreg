@@ -4,8 +4,8 @@
   "native_owner": "Project-Helianthus/helianthus-modbusreg",
   "semantic_pack": "helianthus.pack.storage@1.1.0",
   "state": "candidate",
-  "composition": "composed",
-  "reason": "offline_mapping_gate_only",
+  "composition": "not_composed",
+  "reason": "declared_by_specification",
   "evidence": [
     {
       "owner": "Project-Helianthus/helianthus-docs-semantic@30f5e5c",
@@ -32,5 +32,6 @@
       "statement": "SemanticStorageCurrent performs the SemReg-only storage publication (line ~236-256); cmd/gateway/growatt_storage_semreg.go"
     }
   ],
-  "composition_verified": true
+  "composition_verified": false,
+  "verification": "not_tested_on_hardware"
 }
