@@ -18,6 +18,9 @@ func declaredModbusFamilies(moduleVersion string) []catalog.Family {
 		if err := json.Unmarshal(record, &family); err != nil {
 			panic(err) // The compiled source is validated by TestModbusFamilyRecordsValidate.
 		}
+		if family.FamilyID == "outback-axs" {
+			continue // The gateway's 0.7 OutBack status path keeps its existing owner.
+		}
 		switch family.FamilyID {
 		case "huawei-emma", "huawei-sdongle", "huawei-smartlogger", "sunspec-fronius-pv":
 			family.FurtherSemanticPacks = []string{family.SemanticPack, "helianthus.pack.storage@1.1.0"}

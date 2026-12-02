@@ -13,7 +13,7 @@ func TestManagedFactoryDeclaresNativeFamilies(t *testing.T) {
 	if err := descriptor.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if len(descriptor.Kinds) != 1 || descriptor.Kinds[0] != modbusKind || len(descriptor.Families) < 6 {
+	if len(descriptor.Kinds) != 1 || descriptor.Kinds[0] != modbusKind || len(descriptor.Families) != 8 {
 		t.Fatalf("unexpected descriptor: %+v", descriptor)
 	}
 	original := descriptor.Families[0].Evidence[0].Statement
@@ -34,7 +34,9 @@ func TestManagedFactoryDeclaresNativeFamilies(t *testing.T) {
 			}
 		}
 		switch family.FamilyID {
-		case "growatt-protocol-ii", "tesla-legacy-fbe0-fde0", "outback-axs":
+		case "outback-axs":
+			t.Fatal("the current release published the OutBack family through the managed catalog")
+		case "growatt-protocol-ii", "tesla-legacy-fbe0-fde0":
 			if family.Composition != catalog.CompositionNotComposed {
 				t.Fatalf("unintegrated family %s claimed composition", family.FamilyID)
 			}
