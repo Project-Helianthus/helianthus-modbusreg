@@ -5,7 +5,7 @@
   "semantic_pack": "helianthus.pack.pv@1.0.0",
   "state": "unknown",
   "composition": "not_composed",
-  "reason": "evidence_blocked",
+  "reason": "semantic_mapping_unknown",
   "evidence": [
     {
       "owner": "Project-Helianthus/helianthus-modbusreg@1d92f28",
@@ -20,5 +20,6 @@
       "statement": "outcome PRE_LIVE_INSUFFICIENT_EVIDENCE; non-response is neither an identification nor an incompatibility claim"
     }
   ],
-  "composition_verified": false
+  "composition_verified": false,
+  "verification": "not_tested_on_hardware"
 }
