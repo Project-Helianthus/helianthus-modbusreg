@@ -35,7 +35,7 @@ func TestManagedChargerRejectsUnprovenPersistentQualification(t *testing.T) {
 	}
 }
 
-func TestPersistentGen3CurrentSettingThroughFactory(t *testing.T) {
+func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	cfg := gen3CurrentTestConfig(t)
