@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -105,7 +106,10 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 		return errors.New("the Gen3 instance has been fenced")
 	}
 	if !charger.CurrentLimitWritable() || identity == nil {
-		return charger.Start(ctx, session)
+		if err := charger.Start(ctx, session); err != nil {
+			return err
+		}
+		return i.registerPersistentCurrent(ctx, session, charger)
 	}
 	writer, err := write.NewWriter(write.Config{
 		Reader: charger, Publication: charger.Publication(),
@@ -119,7 +123,64 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 		writer.FenceWithdrawal()
 		return errors.New("the Gen3 instance has been fenced")
 	}
-	return charger.StartWithSetting(ctx, session, writer.Start)
+	if err := charger.StartWithSetting(ctx, session, writer.Start); err != nil {
+		return err
+	}
+	return i.registerPersistentCurrent(ctx, session, charger)
+}
+
+type persistentCurrentInput struct {
+	MaxOutputCurrentAmps *int32    `json:"max_output_current_amps"`
+	OperationIdentity    string    `json:"operation_identity"`
+	Deadline             time.Time `json:"deadline"`
+}
+
+type persistentCurrentReply struct {
+	Native           tesla.PersistentSettingsResult `json:"native"`
+	RequestADU       []byte                         `json:"request_adu,omitempty"`
+	ResponseADUs     [][]byte                       `json:"response_adus,omitempty"`
+	PublicationError string                         `json:"publication_error,omitempty"`
+}
+
+func (i *gen3Instance) registerPersistentCurrent(ctx context.Context, session semdriver.Session, charger *reader.ChargerReader) error {
+	if !charger.Acquisition().PersistentCurrentQualified() {
+		return nil
+	}
+	registry := session.Native()
+	spec := semdriver.MethodSpec{Local: "configure_persistent_current", Schema: "tesla.gen3.persistent_current/v1", Scope: "control"}
+	err := registry.Method(registry.Root(), spec, func(ctx context.Context, raw []byte) ([]byte, error) {
+		return i.configurePersistentCurrent(ctx, charger, raw)
+	})
+	if err != nil {
+		return errors.Join(err, i.Stop(ctx).Err)
+	}
+	return nil
+}
+
+func (i *gen3Instance) configurePersistentCurrent(ctx context.Context, charger *reader.ChargerReader, raw []byte) ([]byte, error) {
+	if i.fenced.Load() {
+		return nil, reader.ErrChargerFenced
+	}
+	var input persistentCurrentInput
+	if err := decodeOperand(raw, &input); err != nil {
+		return nil, err
+	}
+	if input.MaxOutputCurrentAmps == nil {
+		return nil, errors.New("persistent current is required")
+	}
+	result, err := charger.Acquisition().ConfigurePersistentCurrent(ctx, tesla.PersistentSettingsRequest{
+		MaxOutputCurrentAmps: *input.MaxOutputCurrentAmps, OperationIdentity: input.OperationIdentity, Deadline: input.Deadline,
+	})
+	if err != nil && !result.NoSend {
+		return nil, err
+	}
+	reply := persistentCurrentReply{Native: result, RequestADU: result.Receipt.RequestADU(), ResponseADUs: result.Receipt.ResponseADUs()}
+	if result.Current && result.HasReturnedCurrent && !result.Duplicate && !result.NoSend {
+		if err := charger.IngestPersistent(ctx, result); err != nil {
+			reply.PublicationError = err.Error()
+		}
+	}
+	return json.Marshal(reply)
 }
 
 func (i *gen3Instance) FenceWithdrawal() {

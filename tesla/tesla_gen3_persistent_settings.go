@@ -69,6 +69,17 @@ func (result PersistentSettingsResult) reject(err error) (PersistentSettingsResu
 	return result, err
 }
 
+// PersistentCurrentQualified reports whether the configured acquisition admits
+// the current-only operation. Each invocation also checks the active lifecycle,
+// deadline, and retained operation identities before sending.
+func (acquisition *Gen3ReadAcquisition) PersistentCurrentQualified() bool {
+	gen3 := acquisition.config.Gen3
+	_, hasWindow := acquisition.windows[FC100OperationWCConfigureSettings]
+	return hasWindow && acquisition.config.PersistentIdentityCapacity > 0 &&
+		gen3.documentedCurrentLimitLayout() && gen3.config.PersistentSettingsOperationVersion == HSCFC100OperationCompatibilityV1 &&
+		gen3.config.PersistentCurrentOnlyQualified
+}
+
 // ConfigurePersistentCurrent sends a current-only t7 once and retains the
 // correlated t8, using the same reservation as polling and provisional limits.
 func (acquisition *Gen3ReadAcquisition) ConfigurePersistentCurrent(parent context.Context, input PersistentSettingsRequest) (PersistentSettingsResult, error) {
