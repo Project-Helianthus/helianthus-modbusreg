@@ -328,16 +328,16 @@ func TestFroniusObservedFlavorV11FixtureIsExactAndNonActionable(t *testing.T) {
 
 func froniusObservedSnapshot(t *testing.T, registry sunspec.DecoderRegistry, manufacturer, model, firmware string) sunspec.ChainSnapshot {
 	t.Helper()
-	occurrences := []sunspec.Occurrence{
-		sunspecfixture.CommonOccurrence(t, registry, manufacturer, model, firmware, 1),
-		sunspecfixture.InverterOccurrence(t, registry, 113, nil, 2),
-		sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 120, 26, nil), 3),
-		sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 121, 30, nil), 4),
-		sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 122, 44, nil), 5),
-		sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 160, 88, map[string][]uint16{"N": {4}}), 6),
-		sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 124, 24, nil), 7),
+	blocks := [][]uint16{
+		sunspecfixture.CommonWords(t, registry, manufacturer, model, firmware),
+		sunspecfixture.InverterWords(t, registry, 113, nil),
+		sunspecfixture.ModelWords(t, registry, 120, 26, nil),
+		sunspecfixture.ModelWords(t, registry, 121, 30, nil),
+		sunspecfixture.ModelWords(t, registry, 122, 44, nil),
+		sunspecfixture.ModelWords(t, registry, 160, 88, map[string][]uint16{"N": {4}}),
+		sunspecfixture.ModelWords(t, registry, 124, 24, nil),
 	}
-	return sunspecfixture.Snapshot(t, registry, occurrences...)
+	return sunspecfixture.WalkWords(t, sunspec.ChainPlanSpec{DecoderKeys: registry.DecoderKeys()}, nil, blocks...)
 }
 
 func froniusObservedSnapshotV11(t *testing.T, registry sunspec.DecoderRegistry, manufacturer, model, firmware string) sunspec.ChainSnapshot {
@@ -351,15 +351,15 @@ func froniusObservedSnapshotV11(t *testing.T, registry sunspec.DecoderRegistry, 
 	for _, point := range []string{"PF", "DCA", "DCV", "DCW", "TmpSnk", "TmpTrns", "TmpOt"} {
 		unsupported[point] = []uint16{0x7fc0, 0}
 	}
-	occurrences := []sunspec.Occurrence{
-		sunspecfixture.CommonOccurrence(t, registry, manufacturer, model, firmware, 1),
-		sunspecfixture.InverterOccurrence(t, registry, 113, unsupported, 2),
-		sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 120, 26, nil), 3),
-		sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 121, 30, nil), 4),
-		sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 122, 44, nil), 5),
-		sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 123, 24, sunspecfixture.Model123Values()), 6),
-		sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 160, 88, map[string][]uint16{"N": {4}}), 7),
-		sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 124, 24, nil), 8),
+	blocks := [][]uint16{
+		sunspecfixture.CommonWords(t, registry, manufacturer, model, firmware),
+		sunspecfixture.InverterWords(t, registry, 113, unsupported),
+		sunspecfixture.ModelWords(t, registry, 120, 26, nil),
+		sunspecfixture.ModelWords(t, registry, 121, 30, nil),
+		sunspecfixture.ModelWords(t, registry, 122, 44, nil),
+		sunspecfixture.ModelWords(t, registry, 123, 24, sunspecfixture.Model123Values()),
+		sunspecfixture.ModelWords(t, registry, 160, 88, map[string][]uint16{"N": {4}}),
+		sunspecfixture.ModelWords(t, registry, 124, 24, nil),
 	}
-	return sunspecfixture.Snapshot(t, registry, occurrences...)
+	return sunspecfixture.WalkWords(t, sunspec.ChainPlanSpec{DecoderKeys: registry.DecoderKeys()}, nil, blocks...)
 }

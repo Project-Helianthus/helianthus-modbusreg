@@ -355,21 +355,20 @@ func froniusSnapshotForChain(t *testing.T, registry sunspec.DecoderRegistry, cha
 	if len(chain) == 0 || chain[len(chain)-1] != (sunspec.WireKey{ModelID: sunspec.EndModelID}) {
 		t.Fatalf("chain %v does not end in the terminal marker", chain)
 	}
-	occurrences := make([]sunspec.Occurrence, 0, len(chain)-1)
-	for index, key := range chain[:len(chain)-1] {
-		ordinal := uint32(index + 1)
+	blocks := make([][]uint16, 0, len(chain)-1)
+	for _, key := range chain[:len(chain)-1] {
 		switch key {
 		case sunspec.WireKey{ModelID: 1, ModelLength: 65}:
-			occurrences = append(occurrences, sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 1, 65, common), ordinal))
+			blocks = append(blocks, sunspecfixture.ModelWords(t, registry, 1, 65, common))
 		case sunspec.WireKey{ModelID: 113, ModelLength: 60}:
-			occurrences = append(occurrences, sunspecfixture.InverterOccurrence(t, registry, 113, nil, ordinal))
+			blocks = append(blocks, sunspecfixture.InverterWords(t, registry, 113, nil))
 		case sunspec.WireKey{ModelID: 123, ModelLength: 24}:
-			occurrences = append(occurrences, sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 123, 24, sunspecfixture.Model123Values()), ordinal))
+			blocks = append(blocks, sunspecfixture.ModelWords(t, registry, 123, 24, sunspecfixture.Model123Values()))
 		case sunspec.WireKey{ModelID: 160, ModelLength: 88}:
-			occurrences = append(occurrences, sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, 160, 88, map[string][]uint16{"N": {4}}), ordinal))
+			blocks = append(blocks, sunspecfixture.ModelWords(t, registry, 160, 88, map[string][]uint16{"N": {4}}))
 		default:
-			occurrences = append(occurrences, sunspecfixture.Occurrence(t, registry, sunspecfixture.ModelWords(t, registry, key.ModelID, key.ModelLength, nil), ordinal))
+			blocks = append(blocks, sunspecfixture.ModelWords(t, registry, key.ModelID, key.ModelLength, nil))
 		}
 	}
-	return sunspecfixture.Snapshot(t, registry, occurrences...)
+	return sunspecfixture.WalkWords(t, sunspec.ChainPlanSpec{DecoderKeys: registry.DecoderKeys()}, nil, blocks...)
 }

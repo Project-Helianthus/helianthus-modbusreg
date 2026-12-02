@@ -87,9 +87,15 @@ func Model123Values() map[string][]uint16 {
 // identity strings and a sanitized serial number.
 func CommonOccurrence(t testing.TB, registry sunspec.DecoderRegistry, manufacturer, model, firmware string, ordinal uint32) sunspec.Occurrence {
 	t.Helper()
-	return Occurrence(t, registry, ModelWords(t, registry, 1, 65, map[string][]uint16{
+	return Occurrence(t, registry, CommonWords(t, registry, manufacturer, model, firmware), ordinal)
+}
+
+// CommonWords returns the complete Common Model block for a synthetic identity.
+func CommonWords(t testing.TB, registry sunspec.DecoderRegistry, manufacturer, model, firmware string) []uint16 {
+	t.Helper()
+	return ModelWords(t, registry, 1, 65, map[string][]uint16{
 		"Mn": StringWords(manufacturer, 16), "Md": StringWords(model, 16), "Vr": StringWords(firmware, 8), "SN": StringWords("sanitized", 16),
-	}), ordinal)
+	})
 }
 
 // InverterOccurrence returns an admitted three-phase-capable inverter
@@ -97,6 +103,12 @@ func CommonOccurrence(t testing.TB, registry sunspec.DecoderRegistry, manufactur
 // override. Model 113 uses its float layout of length 60; every other model
 // uses the integer layout of length 50.
 func InverterOccurrence(t testing.TB, registry sunspec.DecoderRegistry, modelID uint16, override map[string][]uint16, ordinal uint32) sunspec.Occurrence {
+	t.Helper()
+	return Occurrence(t, registry, InverterWords(t, registry, modelID, override), ordinal)
+}
+
+// InverterWords returns the complete synthetic inverter block with its point overrides.
+func InverterWords(t testing.TB, registry sunspec.DecoderRegistry, modelID uint16, override map[string][]uint16) []uint16 {
 	t.Helper()
 	length := uint16(50)
 	values := map[string][]uint16{
@@ -117,7 +129,7 @@ func InverterOccurrence(t testing.TB, registry sunspec.DecoderRegistry, modelID 
 	for name, value := range override {
 		values[name] = value
 	}
-	return Occurrence(t, registry, ModelWords(t, registry, modelID, length, values), ordinal)
+	return ModelWords(t, registry, modelID, length, values)
 }
 
 // Occurrence returns the occurrence that a chain walk under every decoder key
