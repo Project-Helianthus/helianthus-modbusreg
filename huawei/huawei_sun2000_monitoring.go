@@ -160,6 +160,7 @@ type SUN2000MonitoringProfile struct {
 	observedUnits []uint8
 	fields        []huaweiSUN2000Field
 	battery       huaweiBatteryPlan
+	catalog       *CatalogMonitoringProfile
 }
 
 // ID returns the versioned profile identifier.
@@ -339,6 +340,9 @@ type SUN2000ReadStep struct {
 // Plan returns the bounded read plan at one unit, in the order of the
 // monitoring contract. A refused group is never part of it.
 func (p SUN2000MonitoringProfile) Plan(unit uint8) []SUN2000ReadStep {
+	if p.catalog != nil {
+		return p.catalog.Plan(unit)
+	}
 	steps := make([]SUN2000ReadStep, 0, len(p.groups))
 	for _, group := range p.groups {
 		steps = append(steps, SUN2000ReadStep{Function: uint8(modbusreg.FunctionReadHoldingRegisters), UnitID: unit, Offset: group.offset, Quantity: group.quantity})
@@ -546,6 +550,9 @@ func (p SUN2000MonitoringProfile) observedUnit(unit uint8) bool {
 }
 
 func (p SUN2000MonitoringProfile) decodeFacts(unit uint8, groups []SUN2000GroupReading) []SUN2000Fact {
+	if p.catalog != nil {
+		return p.catalog.catalogFacts(groups)
+	}
 	facts := make([]SUN2000Fact, 0, len(p.fields))
 	for _, field := range p.fields {
 		fact := SUN2000Fact{Key: p.decoderKey(field), Index: field.index, Unit: field.unit, Availability: FactUnknown, Grade: GradeUnknown}

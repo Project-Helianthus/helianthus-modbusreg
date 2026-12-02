@@ -442,3 +442,30 @@ func (r *huaweiCycleRun) identifySmartLoggerChild(child *huaweiChildState) bool 
 	selection := SelectHuaweiSUN2000MonitoringProfile(input)
 	return r.bindChildSelection(child, selection)
 }
+
+// smartLoggerCatalogProfile uses the already admitted routed identity. The
+// native profile supplies the register extents and its own evidence grades.
+func smartLoggerCatalogProfile(decision *SUN2000CatalogDecision) (SUN2000MonitoringProfile, bool) {
+	if decision == nil {
+		return SUN2000MonitoringProfile{}, false
+	}
+	row, selected := decision.Row()
+	if !selected || row.Card != "MA-V200" {
+		return SUN2000MonitoringProfile{}, false
+	}
+	profiles, err := CatalogMonitoringProfiles()
+	if err != nil {
+		return SUN2000MonitoringProfile{}, false
+	}
+	for _, native := range profiles {
+		if native.Card() == row.Card {
+			return SUN2000MonitoringProfile{
+				id: native.ID(), family: native.Family(), model: row.Token,
+				gatewayClass: SmartLoggerCanonicalClass, identityCard: SmartLoggerObservedQualificationCardID,
+				document: VendorDocumentIdentity{Title: row.Edition.Title, Version: row.Edition.Issue, Date: row.Edition.Date},
+				binding:  EditionBindingSupportedModelTable, catalog: &native, battery: native.battery,
+			}, true
+		}
+	}
+	return SUN2000MonitoringProfile{}, false
+}

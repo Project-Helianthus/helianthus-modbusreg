@@ -700,8 +700,12 @@ func (r *huaweiCycleRun) bindChildSelection(child *huaweiChildState, selection S
 		decision = &taken
 	}
 	profile, ok := selection.Profile()
-	if selection.Outcome() == SUN2000ProfileSelected && ok && decision != nil && decision.Outcome() == SUN2000CatalogSelected {
+	if ok {
 		profile.battery = huaweiBatteryPlanFor(decision)
+	} else if r.core.path == ProviderPathSmartLogger && selection.Reason() == SUN2000ReasonCatalogRowNoProfile {
+		profile, ok = smartLoggerCatalogProfile(decision)
+	}
+	if ok && decision != nil && decision.Outcome() == SUN2000CatalogSelected {
 		identity := &huaweiChildIdentity{profile: profile, model: profile.Model()}
 		if child.identity != nil && child.identity.key() != identity.key() {
 			child.fence()
