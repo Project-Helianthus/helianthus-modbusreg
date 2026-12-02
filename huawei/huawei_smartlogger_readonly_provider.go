@@ -21,9 +21,9 @@ const (
 // under the observed card, the admission of each listed and allowed SUN2000
 // unit (the routed model read, the model identifier, the software text and the
 // firmware text, read on each identification event only), plant power and
-// energy at unit 0, and the M3 series
-// monitoring groups at each child whose catalog decision selects the M3
-// series row. Listed and allowlisted meter units serve their meter groups.
+// energy at unit 0, and the monitoring groups of each child whose catalogue
+// decision selects a supported M3 or MA-V200 row. Listed and allowlisted
+// meter units serve their meter groups.
 // The PLC and other child classes are not read. Do not copy it.
 type SmartLoggerReadOnlyProvider struct {
 	core *huaweiProviderCore
@@ -37,11 +37,9 @@ func NewSmartLoggerReadOnlyProvider(config ProviderConfig) (*SmartLoggerReadOnly
 }
 
 func newHuaweiSmartLoggerReadOnlyProvider(config ProviderConfig, disposition ProviderDisposition) (*SmartLoggerReadOnlyProvider, error) {
-	profile, _ := huaweiProfileByID(SUN2000M3MonitoringProfileID)
 	loss := []ProviderLoss{
 		{Kind: ProviderLossUnconsumedWords, HasUnit: true, UnitID: 0, Offset: 40523, Quantity: 2, Detail: "aggregate CO2 reduction retained as native words, not decoded as plant power"},
 	}
-	loss = append(loss, huaweiChildProfileLoss(profile)...)
 	core, err := newHuaweiProviderCore(ProviderPathSmartLogger, SmartLoggerReadOnlyProviderID, config, disposition, runHuaweiSmartLoggerCycle, loss)
 	if err != nil {
 		return nil, err

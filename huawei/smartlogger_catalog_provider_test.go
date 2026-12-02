@@ -71,4 +71,36 @@ func TestSmartLoggerReadsTheSelectedBatteryCapableCatalogProfile(t *testing.T) {
 	if !child.Reading.BatteryFactsAdmitted() {
 		t.Fatal("catalogue child did not publish typed storage observations")
 	}
+	meterLoss := false
+	for _, loss := range cycle.Loss {
+		if loss.Kind == ProviderLossBattery || (loss.Kind == ProviderLossUnconsumedWords && loss.UnitID == unit) {
+			t.Errorf("catalogue child reported an inapplicable projection loss: %+v", loss)
+		}
+		if loss.Kind == ProviderLossMeter && loss.HasUnit && loss.UnitID == unit {
+			meterLoss = true
+		}
+	}
+	if !meterLoss {
+		t.Error("catalogue child did not report its scoped meter projection loss")
+	}
+	monitor, ok := smartLoggerCatalogProfile(child.Catalog)
+	if !ok {
+		t.Fatal("selected profile could not decode a detached reading")
+	}
+	current, err := monitor.Decode(unit, []SUN2000GroupReading{{
+		Offset: 37000, Quantity: 5, Outcome: SUN2000GroupFailed,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const batteryState = "huawei.sun2000.ma-v200.storage.37000"
+	before, ok := child.Reading.Fact(batteryState, 0)
+	if !ok || before.Availability != FactValue {
+		t.Fatalf("initial battery state: %+v", before)
+	}
+	retained, ok := RetainHuaweiSUN2000Monitoring(child.Reading, current).Fact(batteryState, 0)
+	before.Retained = true
+	if !ok || retained != before {
+		t.Errorf("retained battery state: got %+v, want %+v", retained, before)
+	}
 }

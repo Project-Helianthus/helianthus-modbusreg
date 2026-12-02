@@ -851,6 +851,12 @@ func (r *huaweiCycleRun) childObservation(child *huaweiChildState, state Provide
 		out.IdentifiedGeneration = child.identifiedGeneration
 	}
 	if state != ProviderEvidenceWithheld && child.reading.ProfileID() != "" && child.identity != nil {
+		if r.core.path == ProviderPathSmartLogger {
+			for _, loss := range huaweiChildProfileLoss(child.identity.profile) {
+				loss.HasUnit, loss.UnitID = true, child.unit
+				r.out.Loss = append(r.out.Loss, loss)
+			}
+		}
 		if current == nil && r.core.path == ProviderPathSDongle {
 			r.readSDongleMeter(child, false)
 		}
@@ -967,6 +973,9 @@ func (r *huaweiCycleRun) staleChildren(reason ProviderReason, withheld bool) {
 
 // huaweiChildProfileLoss names what a child profile never publishes.
 func huaweiChildProfileLoss(profile SUN2000MonitoringProfile) []ProviderLoss {
+	if profile.catalog != nil {
+		return CatalogProfileLosses(*profile.catalog)
+	}
 	var loss []ProviderLoss
 	for _, refused := range profile.RefusedGroups() {
 		loss = append(loss, ProviderLoss{Kind: ProviderLossRefusedGroup, Offset: refused.Offset, Quantity: refused.Quantity,
