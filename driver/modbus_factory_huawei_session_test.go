@@ -147,6 +147,133 @@ func TestHuaweiProviderSessionRetainsPagesAndRegisterExceptions(t *testing.T) {
 	}
 }
 
+func TestManagedEMMAPublishesQualifiedSiteFactsFromTCP(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	freshness := semreg.FreshnessPolicy{PolicyID: "test.emma", Version: "1.0.0", FreshForNS: "10000000", RetainForNS: "20000000", MaxWallUncertaintyNS: "0"}
+	options, err := json.Marshal(tcpOptions{
+		Label: "emma-a", Family: "huawei.emma", Units: []uint8{3},
+		PV:            &sunSpecPVOptions{System: "solar-east", Freshness: freshness},
+		HuaweiStorage: &huaweiStorageOptions{EMMASite: "battery-east", Freshness: freshness},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport, err := json.Marshal(tcpOperand{Endpoint: "tcp://" + listener.Addr().String(), DialTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	factory := new(Factory)
+	plans, err := factory.Plan(semdriver.Config{Instance: "emma-a", Enabled: true, Transport: transport, Options: options})
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance, err := factory.Construct(ctx, plans[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { instance.Stop(context.Background()) })
+	served := make(chan error, 1)
+	go func() {
+		peer, err := listener.Accept()
+		if err != nil {
+			served <- err
+			return
+		}
+		defer func() { _ = peer.Close() }()
+		served <- serveHuaweiExchanges(peer, emmaSiteWireReplay())
+	}()
+	session := &recordingTCPTestSession{
+		growattTestSession: growattTestSession{instance: "emma-a", members: map[string]semdriver.NativeReader{}},
+	}
+	if err := instance.Start(ctx, session); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+	assertEMMASitePublication(t, ctx, session)
+	if close := instance.Stop(ctx); !close.Confirmed || close.Err != nil {
+		t.Fatalf("stop: %+v", close)
+	}
+}
+
+func emmaSiteWireReplay() []huaweiExchange {
+	text := func(offset, quantity uint16, value string) huaweiExchange {
+		payload := make([]byte, 2*int(quantity))
+		copy(payload, value)
+		return huaweiReadReplay(offset, payload)
+	}
+	self := "1=EMMA-A01;2=V100R025C00SPC102;5=0;8=HEMS"
+	inventory := append([]byte{0x2b, 0x0e, 3, 3, 0, 0, 2, 0x87, 1, 1, 0x88, byte(len(self))}, self...)
+	power := make([]byte, 24)
+	binary.BigEndian.PutUint32(power[20:], 2500)
+	replay := []huaweiExchange{
+		text(30000, 15, "SmartHEMS"),
+		text(30222, 20, "EMMA-A01"),
+		text(30035, 15, "SmartHEMS V100R025C00SPC102"),
+		{0, []byte{0x2b, 0x0e, 3, 0x87}, inventory},
+		huaweiReadReplay(30306, make([]byte, 92)),
+		huaweiReadReplay(30354, power),
+		huaweiReadReplay(30368, []byte{0x17, 0x70}),
+	}
+	for _, request := range []struct{ offset, quantity uint16 }{{31639, 20}, {31661, 10}, {31671, 4}, {31679, 4}, {31687, 4}} {
+		replay = append(replay, huaweiReadReplay(request.offset, make([]byte, 2*int(request.quantity))))
+	}
+	return replay
+}
+
+func huaweiReadReplay(offset uint16, payload []byte) huaweiExchange {
+	request := []byte{3, 0, 0, 0, 0}
+	binary.BigEndian.PutUint16(request[1:3], offset)
+	binary.BigEndian.PutUint16(request[3:5], uint16(len(payload)/2))
+	return huaweiExchange{0, request, append([]byte{3, byte(len(payload))}, payload...)}
+}
+
+func assertEMMASitePublication(t *testing.T, ctx context.Context, session *recordingTCPTestSession) {
+	t.Helper()
+	read := session.members["read-cycle:last-cycle"]
+	if read == nil {
+		t.Fatal("missing native cycle reader")
+	}
+	raw, err := read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cycle huawei.ProviderCycle
+	if err := json.Unmarshal(raw, &cycle); err != nil {
+		t.Fatal(err)
+	}
+	if cycle.Outcome != huawei.ProviderCycleComplete || cycle.Gateway.State != huawei.ProviderGatewayIdentified || cycle.WireAttempts != 12 {
+		t.Fatalf("unexpected retained cycle: outcome=%s gateway=%s requests=%d", cycle.Outcome, cycle.Gateway.State, cycle.WireAttempts)
+	}
+	facts := map[semreg.DefinitionID]semreg.FactCandidate{}
+	for _, batch := range session.batches {
+		for _, candidate := range batch.FactUpserts {
+			facts[candidate.Key.FactID] = candidate
+		}
+	}
+	for _, want := range []struct {
+		key         semreg.DefinitionID
+		coefficient string
+		exponent    int
+	}{{"storage.state.soc", "6", -1}, {"pv.system.active_power", "25", 2}} {
+		candidate := facts[want.key]
+		if candidate.Value == nil || candidate.Value.Quantity == nil {
+			t.Fatalf("qualified EMMA did not publish %s", want.key)
+		}
+		number := candidate.Value.Quantity.Number
+		if string(number.Coefficient) != want.coefficient || int(number.Exponent10) != want.exponent {
+			t.Fatalf("qualified EMMA %s: got %+v", want.key, number)
+		}
+	}
+}
+
 func TestManagedSDongleRetainsARefusedQualificationWithoutPublishing(t *testing.T) {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
