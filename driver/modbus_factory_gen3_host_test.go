@@ -73,16 +73,7 @@ func testManagedChargerHost(t *testing.T, state string, setting checkChargerRout
 	defer cancel()
 	config := gen3CurrentTestConfig(t)
 	if setting != nil {
-		var options factoryOptions
-		if err := json.Unmarshal(config.Options, &options); err != nil {
-			t.Fatal(err)
-		}
-		options.TeslaHSC.Charger.ProvisionalSetQualified = true
-		var err error
-		config.Options, err = json.Marshal(map[string]*gen3Options{"tesla_gen3_hsc": options.TeslaHSC})
-		if err != nil {
-			t.Fatal(err)
-		}
+		config = enableCurrentSettingForReplay(t, config)
 	}
 	factory := gen3ReplayFactory{Factory: new(Factory), started: make(chan gen3ReplayStart, 1), endpoints: make(chan *gen3CurrentReplay, 1)}
 	host, err := runtime.OpenHost(ctx, life.Installation{
@@ -113,6 +104,21 @@ func testManagedChargerHost(t *testing.T, state string, setting checkChargerRout
 		t.Fatalf("unqualified build exposed setting routes: %+v", replay.cut.SettingRoutes)
 	}
 	return replay.resources
+}
+
+func enableCurrentSettingForReplay(t *testing.T, config semdriver.Config) semdriver.Config {
+	t.Helper()
+	var options factoryOptions
+	if err := json.Unmarshal(config.Options, &options); err != nil {
+		t.Fatal(err)
+	}
+	options.TeslaHSC.Charger.ProvisionalSetQualified = true
+	var err error
+	config.Options, err = json.Marshal(map[string]*gen3Options{"tesla_gen3_hsc": options.TeslaHSC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config
 }
 
 func awaitChargerReplay(t *testing.T, ctx context.Context, factory gen3ReplayFactory) chargerReplayState {

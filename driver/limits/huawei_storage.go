@@ -228,19 +228,12 @@ func (f *Family) bindOwners(ctx context.Context, execs []*storageExecutor) error
 	if err != nil {
 		return err
 	}
-	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{})
+	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
 	if err != nil {
 		return err
 	}
 	for _, exec := range execs {
-		var route driver.SettingRoute
-		found := false
-		for _, item := range cut.SettingRoutes {
-			if string(item.Operation.ID) == exec.row.Operation {
-				route = item
-				found = true
-			}
-		}
+		route, found := stamped(cut, exec.route.Owner.PathKey)
 		if !found {
 			return errors.New("limits: the bound route is not published")
 		}
@@ -512,7 +505,7 @@ func (e *storageExecutor) owns(guard operation.GuardClaims) bool {
 }
 
 func (f *Family) publishedLive(ctx context.Context, guard operation.GuardClaims) bool {
-	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{})
+	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{guard.AssetID}})
 	if err != nil {
 		return false
 	}
@@ -631,7 +624,7 @@ func (e *storageExecutor) publish(ctx context.Context, dispatch driver.Dispatch,
 	if e.family.Managed != nil {
 		e.family.latest[e.row.Operation] = fact.CandidateID
 	}
-	cut, err := e.family.session.SemanticInput().Capture(ctx, driver.Filter{})
+	cut, err := e.family.session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{dispatch.Guard.AssetID}})
 	if err != nil || len(cut.Snapshots) == 0 {
 		return semreg.Snapshot{}, semreg.FactCandidate{}, errors.New("limits: the later snapshot is absent")
 	}

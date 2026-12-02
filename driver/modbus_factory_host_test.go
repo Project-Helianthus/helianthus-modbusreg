@@ -203,7 +203,11 @@ func readSunSpecHostResources(t *testing.T, ctx context.Context, host *runtime.R
 
 func assertManagedSunSpecPVSetting(t *testing.T, ctx context.Context, session semdriver.Session) {
 	t.Helper()
-	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
+	stamp, err := session.Prepare(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
 	if err != nil {
 		t.Fatal(err)
 	}

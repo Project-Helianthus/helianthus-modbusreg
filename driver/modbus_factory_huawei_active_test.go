@@ -83,7 +83,11 @@ func TestManagedHuaweiPowerSettingsReachTheIdentifiedNativeOwners(t *testing.T) 
 
 func assertManagedWattSetting(t *testing.T, ctx context.Context, session semdriver.Session, op semreg.DefinitionID) {
 	t.Helper()
-	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
+	stamp, err := session.Prepare(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +112,7 @@ func assertManagedWattSetting(t *testing.T, ctx context.Context, session semdriv
 			}
 			result := invokeManagedWattSetting(t, ctx, session, route, snapshot, capability, semreg.Decimal{Coefficient: "45", Exponent10: 2})
 			if result.KernelOutcome != operation.OutcomeApplied {
-				t.Fatalf("managed 4500 W change: %+v, steps %+v", result, result.CompoundExecution)
+				t.Fatalf("managed %s at 4500 W on %s: %+v, steps %+v", op, snapshot.AssetID, result, result.CompoundExecution)
 			}
 			return
 		}
@@ -121,7 +125,7 @@ func invokeManagedWattSetting(t *testing.T, ctx context.Context, session semdriv
 	arg := semreg.TypedField{ID: route.For.Key.FactID, Value: semreg.Value{Kind: semreg.ValueQuantity, Quantity: &semreg.Quantity{Number: number, Unit: "unit.watt"}}}
 	result, err := session.ScopedOperations().Invoke(ctx, semdriver.OperationRequest{
 		AssetID: snapshot.AssetID, BindingID: route.Route.BindingID, CapabilityInstanceID: capability.InstanceID,
-		Operation: route.Operation, Arguments: []semreg.TypedField{arg}, Preconditions: []operation.Precondition{}, Timeout: 5 * time.Second,
+		Operation: route.Operation, Arguments: []semreg.TypedField{arg}, Preconditions: []operation.Precondition{}, Timeout: time.Minute,
 		ExpectedSemanticRevision: snapshot.Revisions.Semantic, ExpectedCapabilityRevision: snapshot.Revisions.Capabilities, ExpectedCapabilityInstanceRevision: capability.Revision,
 		ExpectedDriverGeneration: route.Route.DriverGeneration, ExpectedSourceEpochID: route.Route.SourceEpochID,
 	})

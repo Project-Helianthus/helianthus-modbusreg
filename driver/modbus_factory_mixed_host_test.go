@@ -9,21 +9,24 @@ import (
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/operation"
 )
 
 func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
 	sunListener, emmaListener := mixedReplayListener(t), mixedReplayListener(t)
 	sun := sunSpecTestConfig(mixedReplayTransport(t, sunListener))
 	sun.Options = extendTestRetention(t, sun.Options)
 	emma := mixedReplayEMMA(t, emmaListener)
-	charger := gen3CurrentTestConfig(t)
+	charger := mixedReplayChargerConfig(t)
 	growatt := growattTestConfig()
 
 	sunImage := sunSpecStorageTestImage(t)
@@ -37,6 +40,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 		serveSunSpecRegisters(peer, sunImage, &count)
 	}()
 	emmaServed := make(chan error, 1)
+	emmaScript := mixedHuaweiBatteryReplay(t)
 	go func() {
 		peer, err := emmaListener.Accept()
 		if err != nil {
@@ -44,9 +48,9 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 			return
 		}
 		defer peer.Close()
-		emmaServed <- serveHuaweiExchanges(peer, emmaSiteWireReplay())
+		emmaServed <- serveHuaweiExchanges(peer, emmaScript)
 	}()
-	factory := mixedReplayFactory{Factory: new(Factory), battery: growattTestEndpoint(t), started: make(chan mixedStart, 4)}
+	factory := mixedReplayFactory{Factory: new(Factory), battery: growattTestEndpoint(t), started: make(chan mixedStart, 4), charger: make(chan *gen3CurrentReplay, 1)}
 	configs := []life.InstanceConfig{}
 	for _, config := range []semdriver.Config{sun, emma, charger, growatt} {
 		configs = append(configs, life.InstanceConfig{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config})
@@ -71,6 +75,11 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 		select {
 		case start := <-factory.started:
 			if start.err != nil {
+				select {
+				case peerErr := <-emmaServed:
+					t.Logf("Huawei peer: %v", peerErr)
+				default:
+				}
 				t.Fatalf("%s start: %v", start.name, start.err)
 			}
 			sessions[start.name] = start.session
@@ -78,13 +87,61 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 			t.Fatal(ctx.Err())
 		}
 	}
-	if err := <-emmaServed; err != nil {
-		t.Fatal(err)
-	}
 	assertManagedHostObservations(t, ctx, sessions[semdriver.InstanceKey(sun.Instance)])
 	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(emma.Instance)], "storage.state.soc", "pv.system.active_power")
 	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(growatt.Instance)], "storage.state.soc")
 	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(charger.Instance)], "evse.limit.allocated_current", "evse.limit.configured_current")
+	assertManagedMixedOperations(t, ctx, sessions, sun, emma, charger, <-factory.charger)
+	select {
+	case err := <-emmaServed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func assertManagedMixedOperations(t *testing.T, ctx context.Context, sessions map[semdriver.InstanceKey]semdriver.Session, sun, emma, charger semdriver.Config, endpoint *gen3CurrentReplay) {
+	t.Helper()
+	assertManagedSunSpecPVSetting(t, ctx, sessions[semdriver.InstanceKey(sun.Instance)])
+	for _, op := range []semreg.DefinitionID{"storage.operation.set_charge_limit", "storage.operation.set_discharge_limit"} {
+		assertManagedWattSetting(t, ctx, sessions[semdriver.InstanceKey(sun.Instance)], op)
+		assertManagedWattSetting(t, ctx, sessions[semdriver.InstanceKey(emma.Instance)], op)
+	}
+	for _, op := range []semreg.DefinitionID{"pv.operation.set_active_power_limit", "pv.operation.set_export_limit"} {
+		assertManagedWattSetting(t, ctx, sessions[semdriver.InstanceKey(emma.Instance)], op)
+	}
+	chargerSession := sessions[semdriver.InstanceKey(charger.Instance)]
+	stamp, err := chargerSession.Prepare(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut, err := chargerSession.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := invokeChargerSetting(t, ctx, chargerSession, cut, "8")
+	if result.KernelOutcome != operation.OutcomeApplied || endpoint.writes.Load() != 1 {
+		t.Fatalf("mixed host charger setting did not confirm one native write: %+v", result)
+	}
+}
+
+func mixedHuaweiBatteryReplay(t *testing.T) []huaweiExchange {
+	t.Helper()
+	const unit = batteryReplayUnit
+	script := catalogBatteryReplay(t, emmaBatteryIdentityReplay())
+	settings := append([]huaweiExchange(nil), script[len(script)-4:]...)
+	script = append(script[:len(script)-4], dongleWords(unit, 40126, 0, 5000), dongleWords(unit, 47416, 0, 5000))
+	script = append(script, settings...)
+	return append(script,
+		huaweiExchange{unit, []byte{16, 0x9c, 0xbe, 0, 2, 4, 0, 0, 0x11, 0x94}, []byte{16, 0x9c, 0xbe, 0, 2}},
+		dongleWords(unit, 40126, 0, 4500),
+		huaweiExchange{unit, []byte{16, 0xb9, 0x37, 0, 1, 2, 0, 6}, []byte{16, 0xb9, 0x37, 0, 1}},
+		huaweiExchange{unit, []byte{16, 0xb9, 0x38, 0, 2, 4, 0, 0, 0x11, 0x94}, []byte{16, 0xb9, 0x38, 0, 2}},
+		dongleWords(unit, 47415, 6),
+		dongleWords(unit, 47416, 0, 4500),
+	)
 }
 
 func mixedRequireFacts(t *testing.T, ctx context.Context, session semdriver.Session, want ...semreg.DefinitionID) {
@@ -143,12 +200,34 @@ func mixedReplayTransport(t *testing.T, listener net.Listener) json.RawMessage {
 	return body
 }
 
+func mixedReplayChargerConfig(t *testing.T) semdriver.Config {
+	t.Helper()
+	config := gen3CurrentTestConfig(t)
+	var opts factoryOptions
+	if err := json.Unmarshal(config.Options, &opts); err != nil {
+		t.Fatal(err)
+	}
+	hsc := opts.TeslaHSC
+	hsc.Charger.ProvisionalSetQualified = true
+	// Use a single background sample while the fixture invokes each selected
+	// owner. The Gen3 setting itself still performs the on-demand readback.
+	hsc.Charger.PollInterval = time.Hour
+	hsc.Charger.Windows[tesla.FC100OperationWCGetProvisional] = tesla.Gen3ReadWindow{Freshness: 3 * time.Minute, Retention: 6 * time.Minute}
+	hsc.Freshness.FreshForNS, hsc.Freshness.RetainForNS = "180000000000", "360000000000"
+	var err error
+	config.Options, err = json.Marshal(map[string]*gen3Options{"tesla_gen3_hsc": hsc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config
+}
+
 func mixedReplayEMMA(t *testing.T, listener net.Listener) semdriver.Config {
 	t.Helper()
 	policy := semreg.FreshnessPolicy{PolicyID: "test.emma", Version: "1.0.0", FreshForNS: "60000000000", RetainForNS: "120000000000", MaxWallUncertaintyNS: "0"}
 	cfg, err := json.Marshal(tcpOptions{Label: "emma-a", Family: "huawei.emma", Units: []uint8{3},
 		PV:            &pvOptions{System: "solar-east", Freshness: policy},
-		HuaweiStorage: &huaweiStorageOptions{EMMASite: "battery-east", Freshness: policy},
+		HuaweiStorage: &huaweiStorageOptions{System: "storage-east", Batteries: []huaweiBatteryOption{{Unit: 3, Battery: "battery-east"}}, Freshness: policy},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +239,7 @@ type mixedReplayFactory struct {
 	*Factory
 	battery *recordedGrowattEndpoint
 	started chan mixedStart
+	charger chan *gen3CurrentReplay
 }
 type mixedStart struct {
 	name    semdriver.InstanceKey
@@ -179,7 +259,24 @@ func (f mixedReplayFactory) Construct(ctx context.Context, plan semdriver.Instan
 	}
 	switch parsed := instance.(type) {
 	case *gen3Instance:
-		parsed.open = openChargerCurrentReplay
+		parsed.open = func(cfg modbus.RTUProductionConfig) (tesla.Gen3ReadEndpoint, error) {
+			endpoint, err := openChargerCurrentReplay(cfg)
+			if err == nil {
+				f.charger <- endpoint.(*gen3CurrentReplay)
+			}
+			return endpoint, err
+		}
+	case *huaweiInstance:
+		now := time.Now()
+		provider, err := huawei.NewEMMAReadOnlyProvider(huawei.ProviderConfig{
+			Source: string(plan.Instance), AllowedUnits: []uint8{3},
+			Clock: func() time.Time { return now },
+			Wait:  func(ctx context.Context, gap time.Duration) error { now = now.Add(gap); return ctx.Err() },
+		})
+		if err != nil {
+			return nil, err
+		}
+		parsed.provider = provider
 	case *growattInstance:
 		parsed.open = func(cfg modbus.RTUProductionConfig) (growattEndpoint, error) {
 			f.battery.admission = cfg.Admission

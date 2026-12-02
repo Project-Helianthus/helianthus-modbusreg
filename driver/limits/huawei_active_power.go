@@ -182,7 +182,7 @@ func (f *HuaweiActive) commit(ctx context.Context, session driver.Session, ready
 		}
 		f.unreg = append(f.unreg, unreg)
 	}
-	cut, err := session.SemanticInput().Capture(ctx, driver.Filter{})
+	cut, err := session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{batch.AssetID}})
 	if err != nil {
 		return err
 	}
@@ -337,7 +337,7 @@ func (f *HuaweiActive) confirm(ctx context.Context, d driver.Dispatch, own activ
 	if err = f.publishFact(ctx, own, id, got, f.tick(d)); err != nil {
 		return completed, nil
 	}
-	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{})
+	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{own.asset}})
 	if err != nil {
 		return completed, nil
 	}

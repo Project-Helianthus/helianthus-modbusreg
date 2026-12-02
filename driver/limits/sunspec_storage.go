@@ -265,7 +265,7 @@ func (f *SunSpecStorage) commit(ctx context.Context, session driver.Session, rea
 		}
 		f.unreg = append(f.unreg, unreg)
 	}
-	cut, err := session.SemanticInput().Capture(ctx, driver.Filter{})
+	cut, err := session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{batch.AssetID}})
 	if err != nil {
 		return err
 	}
@@ -546,7 +546,7 @@ func (f *SunSpecStorage) live(ctx context.Context, own storageOwner) bool {
 	if f.session == nil {
 		return false
 	}
-	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{})
+	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{own.asset}})
 	if err != nil {
 		return false
 	}
@@ -621,7 +621,7 @@ func (f *SunSpecStorage) readback(ctx context.Context, d driver.Dispatch, own st
 	if err := f.publishFact(ctx, own, id, watts, f.tick(d)); err != nil {
 		return done, nil
 	}
-	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{})
+	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{own.asset}})
 	if err != nil {
 		return done, nil
 	}
