@@ -78,6 +78,17 @@ func TestEarlyObserverDispatch(t *testing.T) {
 	}
 }
 
+func TestEarlyObserverFollowsCallerCancellation(t *testing.T) {
+	parent, cancelParent := context.WithCancel(context.Background())
+	t.Cleanup(cancelParent)
+	child, cancelChild := earlyObserverPorts(parent).Context()
+	t.Cleanup(cancelChild)
+	cancelParent()
+	if child.Err() != context.Canceled {
+		t.Fatalf("caller cancellation did not reach observer: %v", child.Err())
+	}
+}
+
 func TestEarlyObserverSelectedSerialOperands(t *testing.T) {
 	ctx := context.Background()
 	factory := &Factory{}
@@ -89,10 +100,18 @@ func TestEarlyObserverSelectedSerialOperands(t *testing.T) {
 	if handled, status, err := factory.DispatchEarly(ctx, []string{"gateway", "tesla-observe"}); !handled || status != 2 || err != nil {
 		t.Fatalf("bare command: handled %t status %d err %v", handled, status, err)
 	}
-	recordPath := os.Getenv("OBSERVER_SERIAL_RECORD")
-	if recordPath == "" {
-		return
-	}
+	t.Run("recorded serial operands", func(t *testing.T) {
+		recordPath := os.Getenv("OBSERVER_SERIAL_RECORD")
+		if recordPath == "" {
+			t.Skip("serial operand recorder overlay is not in use")
+		}
+		checkEarlyObserverSerialRecord(t, factory, recordPath)
+	})
+}
+
+func checkEarlyObserverSerialRecord(t *testing.T, factory *Factory, recordPath string) {
+	t.Helper()
+	ctx := context.Background()
 	withEarlyObserverDirectory(t)
 	argv := []string{"gateway", "tesla-observe", "-serial-path", "synthetic-device", "-prepare"}
 	if handled, status, err := factory.DispatchEarly(ctx, argv); !handled || status != 0 || err != nil {
