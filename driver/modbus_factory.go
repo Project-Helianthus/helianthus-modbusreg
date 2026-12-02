@@ -36,7 +36,10 @@ var _ semdriver.Factory = (*Factory)(nil)
 
 // Descriptor declares the kind handled by this factory.
 func (*Factory) Descriptor() semdriver.Descriptor {
-	return semdriver.Descriptor{Kinds: []semdriver.DriverKind{modbusKind}}
+	return semdriver.Descriptor{
+		Kinds:    []semdriver.DriverKind{modbusKind},
+		Families: declaredModbusFamilies(modbusRegistryVersion()),
+	}
 }
 
 // Plan resolves the configured transport and options without opening an endpoint.

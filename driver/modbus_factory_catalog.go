@@ -1,0 +1,55 @@
+package driver
+
+import (
+	"encoding/json"
+	"runtime/debug"
+
+	"github.com/Project-Helianthus/helianthus-modbusreg/driverdata/families"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/catalog"
+)
+
+const modbusRegistryModule = "github.com/Project-Helianthus/helianthus-modbusreg"
+
+func declaredModbusFamilies(moduleVersion string) []catalog.Family {
+	records := families.Records()
+	families := make([]catalog.Family, 0, len(records))
+	for _, record := range records {
+		var family catalog.Family
+		if err := json.Unmarshal(record, &family); err != nil {
+			panic(err) // The compiled source is validated by TestModbusFamilyRecordsValidate.
+		}
+		if moduleVersion != "" && managedModbusFamily(family.FamilyID) {
+			family.Composition = catalog.CompositionComposed
+			family.CompositionVerified = true
+			family.Module = modbusRegistryModule
+			family.Version = moduleVersion
+		}
+		families = append(families, family)
+	}
+	return families
+}
+
+func managedModbusFamily(id string) bool {
+	switch id {
+	case "growatt-bms-rs485-v202", "huawei-emma", "huawei-sdongle", "huawei-smartlogger", "sunspec-fronius-pv", "tesla-gen3-evse":
+		return true
+	default:
+		return false
+	}
+}
+
+func modbusRegistryVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	if info.Main.Path == modbusRegistryModule && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	for _, module := range info.Deps {
+		if module.Path == modbusRegistryModule && module.Replace == nil && module.Version != "(devel)" {
+			return module.Version
+		}
+	}
+	return ""
+}
