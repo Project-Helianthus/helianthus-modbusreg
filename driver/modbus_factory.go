@@ -2,6 +2,7 @@
 package driver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -116,10 +117,11 @@ type growattInstance struct {
 	config   resolvedGrowatt
 	open     func(modbus.RTUProductionConfig) (growattEndpoint, error)
 
-	fenced   atomic.Bool
-	mu       sync.Mutex
-	endpoint growattEndpoint
-	closeErr error
+	fenced        atomic.Bool
+	observeCancel atomic.Pointer[context.CancelFunc]
+	mu            sync.Mutex
+	endpoint      growattEndpoint
+	closeErr      error
 }
 
 func (i *growattInstance) Start(ctx context.Context, session semdriver.Session) error {
@@ -146,7 +148,11 @@ func (i *growattInstance) Start(ctx context.Context, session semdriver.Session) 
 	if err != nil {
 		return growattEndpointError(err)
 	}
-	err = i.observe(ctx, session.Native(), publisher)
+	native := newRetainedNativeSession(session).Native()
+	_, err = i.observe(ctx, native, publisher)
+	if err == nil {
+		err = i.registerGrowattObservation(native, publisher)
+	}
 	if err == nil {
 		return nil
 	}
@@ -187,7 +193,12 @@ func resourceIdentity(session semdriver.Session, instance semdriver.InstanceKey)
 	return identity, nil
 }
 
-func (i *growattInstance) FenceWithdrawal() { i.fenced.Store(true) }
+func (i *growattInstance) FenceWithdrawal() {
+	i.fenced.Store(true)
+	if cancel := i.observeCancel.Load(); cancel != nil {
+		(*cancel)()
+	}
+}
 
 func (i *growattInstance) Stop(_ context.Context) semdriver.CloseReport {
 	i.FenceWithdrawal()
@@ -252,17 +263,59 @@ func (r *growattReader) ReadHolding(ctx context.Context, unit byte, request modb
 	return response, err
 }
 
-func (i *growattInstance) observe(ctx context.Context, registry semdriver.NativeRegistry, publisher *storage.Publisher) error {
+func (i *growattInstance) observe(ctx context.Context, registry semdriver.NativeRegistry, publisher *storage.Publisher) (storage.NativeStatus, error) {
 	native := growattReader{endpoint: i.endpoint}
 	reader := storage.GrowattReader{
 		Session: &native, Unit: i.config.options.UnitID,
 		Revision: growatt.BMSRevisionTuple{Family: "1xSxxP ESS", FileRevision: "Rev2.01", HeaderVersion: "V2.0", CumulativeRevision: "2.02"},
 		Receipt:  func() storage.Receipt { return native.receipt },
 	}
-	if err := publisher.ObserveGrowatt(ctx, reader); err != nil {
-		return err
+	status, err := publisher.NativeStatus(ctx, reader)
+	if err != nil {
+		return storage.NativeStatus{}, err
 	}
-	return registerStorageMembers(registry, "native.growatt.bms.rs485.v202.observation", publisher.Members())
+	observation := storage.GrowattObservation{Status: status.Status, Receipt: status.Receipt}
+	if status.Diagnostic != nil {
+		observation.Diagnostic = &status.Diagnostic.Typed
+	}
+	if err := publisher.PublishGrowatt(ctx, observation); err != nil {
+		return storage.NativeStatus{}, err
+	}
+	if err := registerStorageMembers(registry, "native.growatt.bms.rs485.v202.observation", publisher.Members()); err != nil {
+		return storage.NativeStatus{}, err
+	}
+	return status, nil
+}
+
+func (i *growattInstance) registerGrowattObservation(registry semdriver.NativeRegistry, publisher *storage.Publisher) error {
+	lifetime, cancel := context.WithCancel(context.Background())
+	i.observeCancel.Store(&cancel)
+	if i.fenced.Load() {
+		cancel()
+		return errors.New("the Growatt RS-485 instance is fenced")
+	}
+	spec := semdriver.MethodSpec{Local: "observe-growatt-storage", Schema: "modbus.storage.growatt.observe/v1", Scope: "diagnostic"}
+	return registry.Method(registry.Root(), spec, func(ctx context.Context, arg []byte) ([]byte, error) {
+		var input struct{}
+		arg = bytes.TrimSpace(arg)
+		if len(arg) == 0 || arg[0] != '{' || decodeOperand(arg, &input) != nil {
+			return nil, errors.New("the Growatt observation takes an empty object")
+		}
+		i.mu.Lock()
+		defer i.mu.Unlock()
+		if i.fenced.Load() || i.endpoint == nil {
+			return nil, errors.New("the Growatt RS-485 instance is fenced")
+		}
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		stop := context.AfterFunc(lifetime, cancel)
+		defer stop()
+		status, err := i.observe(ctx, registry, publisher)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(status)
+	})
 }
 
 func registerStorageMembers(registry semdriver.NativeRegistry, kind semreg.DefinitionID, members []storage.Member) error {

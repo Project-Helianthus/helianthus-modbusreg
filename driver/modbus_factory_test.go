@@ -34,6 +34,7 @@ func TestManagedGrowattFactoryPublishesThroughSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	rtu := growattTestEndpoint(t)
+	rtu.windows = append(rtu.windows, rtu.windows...)
 	instance.(*growattInstance).open = func(config modbus.RTUProductionConfig) (growattEndpoint, error) {
 		rtu.admission = config.Admission
 		if config.Serial.Path != "/dev/synthetic-rs485" || config.Serial.Baud != 9600 || config.Endpoint != "battery-east" {
@@ -61,7 +62,21 @@ func TestManagedGrowattFactoryPublishesThroughSession(t *testing.T) {
 	if rtu.reads != 7 {
 		t.Fatalf("detached reads caused bus traffic: %d reads", rtu.reads)
 	}
+	observation := session.methods["observe-growatt-storage"]
+	if observation == nil {
+		t.Fatal("Growatt observation method was not registered")
+	}
+	if _, err := observation(ctx, []byte(`{"unexpected":true}`)); err == nil || rtu.reads != 7 {
+		t.Fatalf("invalid observation returned %v after %d reads", err, rtu.reads)
+	}
+	session.committed = false
+	if value, err := observation(ctx, []byte(`{}`)); err != nil || !json.Valid(value) || rtu.reads != 14 || !session.committed {
+		t.Fatalf("explicit observation returned %s, %v after %d reads, committed=%t", value, err, rtu.reads, session.committed)
+	}
 	instance.FenceWithdrawal()
+	if _, err := observation(ctx, []byte(`{}`)); err == nil || rtu.reads != 14 {
+		t.Fatalf("fenced observation returned %v after %d reads", err, rtu.reads)
+	}
 	if rtu.admission.AdmitRTURead(modbus.RTUReadAdmissionRequest{
 		Endpoint: "battery-east", UnitID: 1, Function: modbus.FunctionReadHoldingRegisters, Offset: 1, Quantity: 7,
 	}) {
@@ -169,6 +184,7 @@ type growattTestSession struct {
 	committed   bool
 	allocations int
 	members     map[string]semdriver.NativeReader
+	methods     map[semdriver.MemberID]semdriver.NativeMethod
 	instance    semdriver.InstanceKey
 }
 
@@ -220,6 +236,17 @@ func (s *growattTestSession) Commit(context.Context) error                      
 func (*growattTestSession) Node(spec semdriver.NodeSpec) (semdriver.NodeRef, error) {
 	return semdriver.NodeRef{Bridge: "test-bridge", ID: semreg.ResourceID(spec.Local)}, nil
 }
+func (*growattTestSession) Root() semdriver.NodeRef {
+	return semdriver.NodeRef{Bridge: "test-bridge", ID: "resource:growatt-a"}
+}
+func (s *growattTestSession) Method(_ semdriver.NodeRef, spec semdriver.MethodSpec, call semdriver.NativeMethod) error {
+	if s.methods == nil {
+		s.methods = make(map[semdriver.MemberID]semdriver.NativeMethod)
+	}
+	s.methods[spec.Local] = call
+	return nil
+}
+
 func (s *growattTestSession) ReadMember(node semdriver.NodeRef, spec semdriver.MemberSpec, reader semdriver.NativeReader) error {
 	s.members[string(node.ID)+":"+string(spec.Local)] = reader
 	return nil
