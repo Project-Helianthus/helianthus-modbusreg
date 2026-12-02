@@ -5,7 +5,7 @@
   "semantic_pack": "helianthus.pack.pv@1.0.0",
   "state": "unknown",
   "composition": "not_composed",
-  "reason": "no_admissible_profile",
+  "reason": "semantic_mapping_unknown",
   "evidence": [
     {
       "owner": "Project-Helianthus/helianthus-modbusreg@1d92f28",
@@ -32,5 +32,6 @@
       "statement": "admit an exact FC04 profile and complete native monitoring (open)"
     }
   ],
-  "composition_verified": false
+  "composition_verified": false,
+  "verification": "not_tested_on_hardware"
 }

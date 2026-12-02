@@ -4,8 +4,8 @@
   "native_owner": "Project-Helianthus/helianthus-modbusreg",
   "semantic_pack": "helianthus.pack.pv@1.0.0",
   "state": "candidate",
-  "composition": "composed",
-  "reason": "offline_profile_only",
+  "composition": "not_composed",
+  "reason": "declared_by_specification",
   "evidence": [
     {
       "owner": "Project-Helianthus/helianthus-modbusreg@1d92f28",
@@ -32,5 +32,6 @@
       "statement": "gateway publishes canonical PV facts through SemReg (also internal/modbusadapter/adapter.go); cmd/gateway/modbus_sunspec_runtime.go is a read-only live-smoke driver, not a composition claim"
     }
   ],
-  "composition_verified": true
+  "composition_verified": false,
+  "verification": "not_tested_on_hardware"
 }

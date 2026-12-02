@@ -140,6 +140,14 @@ This repository owns:
   `semreg/v1/catalog` and `semreg/v1/operation` of
   `github.com/Project-Helianthus/helianthus-semreg`.
 
+The [Modbus family records](driverdata/families/) carry native evidence and
+qualification in the [SemReg family catalog contract](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/api/v1/family-catalog-v1.md).
+The `driverdata/families.Records` function returns detached copies of the
+compiled records. Historical exposure remains in each row's evidence. A
+composition claim requires the registering driver's module and version.
+The verification field records public hardware test evidence separately from
+qualification.
+
 This repository does not own:
 
 - sockets, serial ports, endpoint scheduling, retries, or transport recovery;

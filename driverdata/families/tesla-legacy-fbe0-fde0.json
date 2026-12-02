@@ -5,7 +5,7 @@
   "semantic_pack": "helianthus.pack.evse@1.0.0",
   "state": "candidate",
   "composition": "not_composed",
-  "reason": "family_compatible_offline",
+  "reason": "semantic_mapping_unknown",
   "evidence": [
     {
       "owner": "Project-Helianthus/helianthus-modbusreg@1d92f28",
@@ -20,5 +20,6 @@
       "statement": "Tesla FBE0/FDE0 is offline family-compatible native evidence only; allocated and actual current remain separate; no sender, control route or live authority"
     }
   ],
-  "composition_verified": false
+  "composition_verified": false,
+  "verification": "not_tested_on_hardware"
 }
