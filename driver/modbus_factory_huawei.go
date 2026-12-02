@@ -33,6 +33,8 @@ type huaweiInstance struct {
 	active        *limits.HuaweiActive
 	export        *limits.HuaweiExport
 	storageLimits []*limits.Family
+	poll          *tcpPoll
+	latest        atomic.Pointer[huawei.ProviderCycle]
 	fenced        atomic.Bool
 	mu            sync.Mutex
 	access        *tcpRegisterAccess
@@ -100,17 +102,40 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 	if err := i.provider.Start(read); err != nil {
 		return errors.Join(err, i.close(ctx))
 	}
-	cycle, err := i.provider.Refresh(ctx)
-	if err != nil {
+	if pacing := i.config.options.Pacing; pacing != nil && pacing.Cycle > 0 {
+		session = newRetainedNativeSession(session)
+		if publishers.session != nil {
+			publishers.session.Session = session
+		}
+	}
+	first := time.Now()
+	if err := i.observeHuawei(ctx, session.Native(), publishers, read, true); err != nil {
 		return errors.Join(err, i.close(ctx))
 	}
-	if err := registerHuaweiCycle(session.Native(), cycle); err != nil {
-		return errors.Join(err, i.close(ctx))
-	}
-	if err := i.publishCycle(ctx, publishers, cycle, read.evidence); err != nil {
-		return errors.Join(err, i.close(ctx))
+	if pacing := i.config.options.Pacing; pacing != nil {
+		var ready func() time.Time
+		if provider, ok := i.provider.(interface{ NextRefreshAt() time.Time }); ok {
+			ready = provider.NextRefreshAt
+		}
+		i.poll = startTCPPoll(pacing.Cycle, first, &i.fenced, ready, func(ctx context.Context) {
+			_ = i.observeHuawei(ctx, session.Native(), publishers, read, false)
+		})
 	}
 	return nil
+}
+
+func (i *huaweiInstance) observeHuawei(ctx context.Context, native semdriver.NativeRegistry, out huaweiPublishers, read *huaweiProviderSession, start bool) error {
+	read.evidence = nil
+	cycle, err := i.provider.Refresh(ctx)
+	if err != nil {
+		i.latest.Store(nil)
+		return err
+	}
+	i.latest.Store(&cycle)
+	if err := registerHuaweiCycle(native, cycle); err != nil {
+		return err
+	}
+	return i.publishCycle(ctx, out, cycle, read.evidence, start)
 }
 
 func (i *huaweiInstance) makePublishers(session semdriver.Session) (huaweiPublishers, error) {
@@ -160,6 +185,9 @@ func (i *huaweiInstance) Stop(ctx context.Context) semdriver.CloseReport {
 	i.FenceWithdrawal()
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	if err := i.poll.stop(ctx); err != nil {
+		return semdriver.CloseReport{Err: err}
+	}
 	err := i.close(ctx)
 	return semdriver.CloseReport{Confirmed: err == nil, Err: err}
 }
@@ -194,7 +222,7 @@ func registerHuaweiCycle(native semdriver.NativeRegistry, cycle huawei.ProviderC
 	return native.ReadMember(ref, member, func(context.Context) ([]byte, error) { return json.Marshal(cycle) })
 }
 
-func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers, cycle huawei.ProviderCycle, evidence []string) error {
+func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers, cycle huawei.ProviderCycle, evidence []string, start bool) error {
 	if out.session == nil {
 		return nil
 	}
@@ -211,8 +239,10 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 		if err := registerStorageMembers(out.session.Native(), "native.huawei.storage.observation", out.storage.Members()); err != nil {
 			return err
 		}
-		if err := i.startHuaweiStorageLimits(ctx, out, cycle); err != nil {
-			return fmt.Errorf("start Huawei storage setting owners: %w", err)
+		if start {
+			if err := i.startHuaweiStorageLimits(ctx, out, cycle); err != nil {
+				return fmt.Errorf("start Huawei storage setting owners: %w", err)
+			}
 		}
 	}
 	if out.meter != nil {
@@ -225,8 +255,10 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 		if err != nil {
 			return fmt.Errorf("publish Huawei PV: %w", err)
 		}
-		if err := i.startHuaweiLimits(ctx, out.session, cycle, nodes); err != nil {
-			return fmt.Errorf("start Huawei setting owners: %w", err)
+		if start {
+			if err := i.startHuaweiLimits(ctx, out.session, cycle, nodes); err != nil {
+				return fmt.Errorf("start Huawei setting owners: %w", err)
+			}
 		}
 	}
 	return nil

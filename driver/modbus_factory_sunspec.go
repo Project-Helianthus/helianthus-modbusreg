@@ -164,7 +164,7 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 			return errors.Join(err, i.close(ctx))
 		}
 		if pacing := i.config.options.Pacing; pacing != nil {
-			i.poll = startTCPPoll(pacing.Cycle, first, &i.fenced, func(ctx context.Context) {
+			i.poll = startTCPPoll(pacing.Cycle, first, &i.fenced, nil, func(ctx context.Context) {
 				_ = i.observeSunSpec(ctx, publication, storagePublisher, pvPublisher, meterPublisher, sourceEpoch)
 			})
 		}

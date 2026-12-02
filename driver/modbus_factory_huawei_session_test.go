@@ -57,7 +57,7 @@ func TestHuaweiCyclePublishesOnOneSourceWithScopedDerivedInputs(t *testing.T) {
 		EMMASitePower: []huawei.EMMASitePowerReading{{Offset: 30358, Unit: "kW", Availability: huawei.FactValue,
 			Direction: huawei.EMMASitePowerImport, Value: huawei.Decimal{Coefficient: 7, Exponent: -1}, Derived: true}},
 	}
-	if err := instance.publishCycle(ctx, owners, cycle, []string{"synthetic-typed-provider-cycle"}); err != nil {
+	if err := instance.publishCycle(ctx, owners, cycle, []string{"synthetic-typed-provider-cycle"}, true); err != nil {
 		t.Fatal(err)
 	}
 	if len(session.batches) != 3 {

@@ -98,7 +98,7 @@ type tcpPoll struct {
 	done   chan struct{}
 }
 
-func startTCPPoll(period time.Duration, first time.Time, fenced *atomic.Bool, refresh func(context.Context)) *tcpPoll {
+func startTCPPoll(period time.Duration, first time.Time, fenced *atomic.Bool, providerReady func() time.Time, refresh func(context.Context)) *tcpPoll {
 	if period <= 0 {
 		return nil
 	}
@@ -106,13 +106,21 @@ func startTCPPoll(period time.Duration, first time.Time, fenced *atomic.Bool, re
 	poll := &tcpPoll{cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(poll.done)
-		for next := first.Add(period); !fenced.Load(); next = next.Add(period) {
+		for started := first; !fenced.Load(); {
+			next := started.Add(period)
+			if providerReady != nil {
+				if ready := providerReady(); ready.After(next) {
+					next = ready
+				}
+				if next.Before(time.Now()) {
+					next = time.Now().Add(period)
+				}
+			}
 			if waitProviderCadence(ctx, time.Until(next)) != nil || fenced.Load() {
 				return
 			}
-			started := time.Now()
+			started = time.Now()
 			refresh(ctx)
-			next = started
 		}
 	}()
 	return poll

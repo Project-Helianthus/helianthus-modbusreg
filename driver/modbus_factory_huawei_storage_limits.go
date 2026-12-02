@@ -39,7 +39,7 @@ func (i *huaweiInstance) startHuaweiStorageLimits(ctx context.Context, out huawe
 			if len(rows) == 0 {
 				continue
 			}
-			if err := i.startHuaweiStorageOwner(ctx, out, cycle.Path, child.UnitID, card.Card, system, rows); err != nil {
+			if err := i.startHuaweiStorageOwner(ctx, out, cycle, child.UnitID, card.Card, system, rows); err != nil {
 				return err
 			}
 		}
@@ -77,7 +77,7 @@ func huaweiStorageSystem(ctx context.Context, session semdriver.Session, slot st
 	return "", nil
 }
 
-func (i *huaweiInstance) startHuaweiStorageOwner(ctx context.Context, out huaweiPublishers, path huawei.ProviderPath, unit uint8, card string, system semreg.ResourceID, rows []huawei.StorageRow) error {
+func (i *huaweiInstance) startHuaweiStorageOwner(ctx context.Context, out huaweiPublishers, cycle huawei.ProviderCycle, unit uint8, card string, system semreg.ResourceID, rows []huawei.StorageRow) error {
 	identity := out.identity
 	scope := identity.Scope()
 	slot := "storage-control-" + strconv.Itoa(int(unit))
@@ -88,8 +88,9 @@ func (i *huaweiInstance) startHuaweiStorageOwner(ctx context.Context, out huawei
 	if err != nil {
 		return err
 	}
+	access := &huaweiSettingAccess{tcpRegisterAccess: i.access, admitted: cycle, latest: &i.latest}
 	owner := &limits.Family{
-		Card: card, Unit: unit, Path: string(path), Image: huaweiStorageRegisterImage{access: i.access, rows: rows},
+		Card: card, Unit: unit, Path: string(cycle.Path), Image: huaweiStorageRegisterImage{access: access, rows: rows},
 		Managed: &limits.HuaweiStorageAttachment{
 			Interface: id, System: system, Slot: slot, Freshness: i.config.options.HuaweiStorage.Freshness,
 		},
@@ -102,7 +103,7 @@ func (i *huaweiInstance) startHuaweiStorageOwner(ctx context.Context, out huawei
 }
 
 type huaweiStorageRegisterImage struct {
-	access *tcpRegisterAccess
+	access limits.Registers
 	rows   []huawei.StorageRow
 }
 

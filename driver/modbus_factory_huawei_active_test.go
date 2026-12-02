@@ -168,8 +168,9 @@ func activeHuaweiObservation(t *testing.T) huawei.ProviderCycle {
 
 type activeHuaweiFixture struct {
 	*Factory
-	cycle   huawei.ProviderCycle
-	started chan activeHuaweiStart
+	cycle    huawei.ProviderCycle
+	provider huaweiReadProvider
+	started  chan activeHuaweiStart
 }
 
 func (f activeHuaweiFixture) Construct(ctx context.Context, plan semdriver.InstancePlan) (semdriver.Instance, error) {
@@ -179,6 +180,9 @@ func (f activeHuaweiFixture) Construct(ctx context.Context, plan semdriver.Insta
 	}
 	owner := instance.(*huaweiInstance)
 	owner.provider = activeHuaweiProvider{cycle: f.cycle}
+	if f.provider != nil {
+		owner.provider = f.provider
+	}
 	return activeHuaweiObserver{Instance: instance, started: f.started}, nil
 }
 

@@ -3,6 +3,9 @@ package driver
 import (
 	"context"
 	"strconv"
+	"sync/atomic"
+
+	modbus "github.com/Project-Helianthus/helianthus-modbus"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/limits"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
@@ -40,16 +43,17 @@ func (i *huaweiInstance) startHuaweiLimits(ctx context.Context, session semdrive
 		}
 	}
 	systems = i.gatewayExportSystem(cycle, nodes, systems)
+	access := &huaweiSettingAccess{tcpRegisterAccess: i.access, admitted: cycle, latest: &i.latest}
 
 	if len(inverters) > 0 {
-		owner := &limits.HuaweiActive{Inverters: inverters, Access: i.access}
+		owner := &limits.HuaweiActive{Inverters: inverters, Access: access}
 		if err := owner.Start(ctx, session); err != nil {
 			return err
 		}
 		i.active = owner
 	}
 	if len(systems) > 0 {
-		owner := &limits.HuaweiExport{Systems: systems, Access: i.access}
+		owner := &limits.HuaweiExport{Systems: systems, Access: access}
 		if err := owner.Start(ctx, session); err != nil {
 			return err
 		}
@@ -79,4 +83,48 @@ func (i *huaweiInstance) gatewayExportSystem(cycle huawei.ProviderCycle, nodes [
 		}
 	}
 	return systems
+}
+
+// huaweiSettingAccess keeps qualification attached to the original owner
+// even while the endpoint refreshes native observations.
+type huaweiSettingAccess struct {
+	*tcpRegisterAccess
+	admitted huawei.ProviderCycle
+	latest   *atomic.Pointer[huawei.ProviderCycle]
+}
+
+func (a *huaweiSettingAccess) WriteMultiple(ctx context.Context, unit uint8, address uint16, registers []uint16, permit modbus.RegisterWriteAdmission) (modbus.WriteMultipleRegistersAcknowledgement, error) {
+	return a.tcpRegisterAccess.WriteMultiple(ctx, unit, address, registers, func(request modbus.RegisterWriteAdmissionRequest) bool {
+		return permit != nil && currentHuaweiSettingIdentity(a.admitted, a.latest.Load(), request.UnitID) && permit(request)
+	})
+}
+
+func currentHuaweiSettingIdentity(admitted huawei.ProviderCycle, latest *huawei.ProviderCycle, unit uint8) bool {
+	if latest == nil || latest.Path != admitted.Path || latest.Generation != admitted.Generation ||
+		latest.Gateway.State != huawei.ProviderGatewayIdentified || latest.Gateway.Generation != latest.Generation {
+		return false
+	}
+	before, now := admitted.Gateway, latest.Gateway
+	if before.CardID != now.CardID || before.Class != now.Class || before.UnitID != now.UnitID || before.Model != now.Model || before.Firmware != now.Firmware {
+		return false
+	}
+	if unit == now.UnitID {
+		return true
+	}
+	prior, ok := admitted.Child(unit)
+	if !ok || prior.Catalog == nil {
+		return false
+	}
+	current, ok := latest.Child(unit)
+	if !ok || current.Catalog == nil || current.Evidence != huawei.ProviderEvidenceCurrent || current.IdentifiedGeneration != latest.Generation {
+		return false
+	}
+	oldRow, oldFound := prior.Catalog.Row()
+	newRow, newFound := current.Catalog.Row()
+	oldBuild, _ := prior.Catalog.Build()
+	newBuild, _ := current.Catalog.Build()
+	return oldFound && newFound && prior.ProfileID == current.ProfileID &&
+		oldRow.Card == newRow.Card && oldRow.Identifier == newRow.Identifier && oldBuild == newBuild &&
+		prior.Catalog.ModelText() == current.Catalog.ModelText() &&
+		prior.Catalog.FirmwareText() == current.Catalog.FirmwareText()
 }
