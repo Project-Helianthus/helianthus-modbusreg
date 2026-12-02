@@ -308,7 +308,7 @@ func (f mixedReplayFactory) Construct(ctx context.Context, plan semdriver.Instan
 	case *gen3Instance:
 		parsed.open = func(cfg modbus.RTUProductionConfig) (tesla.Gen3ReadEndpoint, error) {
 			endpoint, err := openChargerCurrentReplay(cfg)
-			if err == nil {
+			if err == nil && f.charger != nil {
 				f.charger <- endpoint.(*gen3CurrentReplay)
 			}
 			return endpoint, err

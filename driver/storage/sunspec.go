@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
 const (
@@ -45,10 +47,9 @@ type SunSpecObservation struct {
 // SunSpecInterface identifies one published storage control interface in the
 // driver session, before the host scopes the binding and service identifiers.
 type SunSpecInterface struct {
-	Resource                                semreg.ResourceID
-	Binding                                 semreg.NativeBindingID
-	Service                                 semreg.ServiceInstanceID
-	ChargeObservation, DischargeObservation semreg.CandidateID
+	Resource semreg.ResourceID
+	Binding  semreg.NativeBindingID
+	Service  semreg.ServiceInstanceID
 }
 
 // SunSpecInterfaces returns the interfaces of the last committed SunSpec observation.
@@ -58,19 +59,47 @@ func (p *Publisher) SunSpecInterfaces() []SunSpecInterface {
 	return append([]SunSpecInterface(nil), p.sunSpecInterfaces...)
 }
 
-func (out *outcome) recordSunSpecObservation(resource semreg.ResourceID, element semreg.DefinitionID, candidate semreg.CandidateID) {
-	for index := range out.sunSpecInterfaces {
-		iface := &out.sunSpecInterfaces[index]
-		if iface.Resource != resource {
-			continue
-		}
-		switch element {
-		case "storage.limit.charge_power":
-			iface.ChargeObservation = candidate
-		case "storage.limit.discharge_power":
-			iface.DischargeObservation = candidate
+// PublishSunSpecReadback updates the interface observation using a setting's
+// own readback. Periodic acquisitions continue with the same candidate and
+// revision sequence, regardless of which path published the previous value.
+func (p *Publisher) PublishSunSpecReadback(ctx context.Context, resource semreg.ResourceID, element semreg.DefinitionID,
+	value semreg.Value, receipt Receipt, evidence semreg.EvidenceRef) (driver.SemanticCut, semreg.CandidateID, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var binding semreg.NativeBindingID
+	for _, iface := range p.sunSpecInterfaces {
+		if iface.Resource == resource {
+			binding = iface.Binding
+			break
 		}
 	}
+	if binding == "" {
+		return driver.SemanticCut{}, "", fmt.Errorf("SunSpec storage interface %s is absent", resource)
+	}
+	node := allocated{ref: driver.NodeRef{ID: resource}}
+	pl := plan{profile: sunspecProfile, receipt: receipt}
+	var candidate semreg.FactCandidate
+	batch, err := p.session.Prepare(func(batch *semreg.PublicationBatch) {
+		candidate = p.observedCandidate(stampOf(*batch), pl, binding, node, factDecl{element: element, dim: dimInterface, value: value}, []semreg.EvidenceRef{evidence})
+		candidate = p.reviseFact(candidate, true)
+		batch.FactUpserts = []semreg.FactCandidate{candidate}
+	})
+	if err != nil {
+		return driver.SemanticCut{}, "", err
+	}
+	tx, err := p.session.Publisher().Begin(ctx)
+	if err != nil {
+		return driver.SemanticCut{}, "", err
+	}
+	if err = tx.Stage(batch); err == nil {
+		err = tx.Commit(ctx)
+	}
+	if err != nil {
+		return driver.SemanticCut{}, "", errors.Join(err, tx.Abort(ctx))
+	}
+	p.published[candidate.CandidateID] = candidate
+	cut, err := p.session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{batch.AssetID}})
+	return cut, candidate.CandidateID, err
 }
 
 type sunRow struct {

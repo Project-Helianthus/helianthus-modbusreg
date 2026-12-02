@@ -66,8 +66,7 @@ func TestManagedSunSpecPublishesOnReopenedHost(t *testing.T) {
 
 func runSunSpecOnHost(t *testing.T, listener net.Listener, transport json.RawMessage, state string) map[semreg.ResourceID]semreg.DefinitionID {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	image := sunSpecStorageTestImage(t)
 	go func() {
 		peer, err := listener.Accept()

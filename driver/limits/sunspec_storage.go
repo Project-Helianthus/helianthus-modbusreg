@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,19 +38,20 @@ const (
 
 // Battery is one SunSpec chain the family may limit.
 type Battery struct {
-	Unit                            uint8
-	Label                           string
-	Base                            uint16
-	Interface                       semreg.ResourceID
-	Binding                         semreg.NativeBindingID
-	Service                         semreg.ServiceInstanceID
-	InitialCharge, InitialDischarge semreg.CandidateID
+	Unit      uint8
+	Label     string
+	Base      uint16
+	Interface semreg.ResourceID
+	Binding   semreg.NativeBindingID
+	Service   semreg.ServiceInstanceID
 }
 
 // StorageConfig is the batteries and the register access of one family.
 type StorageConfig struct {
 	Batteries []Battery
 	Access    Registers
+	// PublishReadback lets a composed storage producer update its own observation.
+	PublishReadback func(context.Context, semreg.ResourceID, semreg.DefinitionID, semreg.Value, time.Time, semreg.EvidenceRef) (driver.SemanticCut, semreg.CandidateID, error)
 }
 
 type storageOwner struct {
@@ -61,7 +63,6 @@ type storageOwner struct {
 	argument  semreg.DefinitionID
 	rateField string
 	bit       uint16
-	candidate semreg.CandidateID
 }
 
 type storagePrepared struct {
@@ -88,17 +89,16 @@ type storageBounds struct {
 // The storage operations declare no duration, so the executor writes no InOutWRte_RvrtTms.
 // One lock covers the mode read and both writes, so the two directions cannot drop each other's bit.
 type SunSpecStorage struct {
-	cfg           StorageConfig
-	mu            sync.Mutex
-	fenced        atomic.Bool
-	running       bool
-	session       driver.Session
-	owners        []storageOwner
-	unreg         []func()
-	reg           sunspec.DecoderRegistry
-	ready         bool
-	seq           uint64
-	lastReadbacks map[string]semreg.CandidateID
+	cfg     StorageConfig
+	mu      sync.Mutex
+	fenced  atomic.Bool
+	running bool
+	session driver.Session
+	owners  []storageOwner
+	unreg   []func()
+	reg     sunspec.DecoderRegistry
+	ready   bool
+	seq     uint64
 }
 
 // NewSunSpecStorage constructs the family on the configured register access.
@@ -134,7 +134,6 @@ func (f *SunSpecStorage) Start(ctx context.Context, session driver.Session) erro
 		return errors.New("sunspec storage family is already running")
 	}
 	f.fenced.Store(false)
-	f.lastReadbacks = nil
 	f.session = session
 	ready, err := f.collect(ctx, session)
 	if err != nil || len(ready) == 0 {
@@ -184,7 +183,7 @@ func (f *SunSpecStorage) collect(ctx context.Context, session driver.Session) ([
 				Limits: storageLimits(nativeDecimal(op.bound)),
 			}
 			ready = append(ready, storagePrepared{
-				owner: storageOwner{battery: battery, iface: iface, direction: op.direction, argument: op.argument, rateField: op.rate, bit: op.bit, candidate: initialStorageCandidate(battery, op)},
+				owner: storageOwner{battery: battery, iface: iface, direction: op.direction, argument: op.argument, rateField: op.rate, bit: op.bit},
 				local: route, constraint: storageConstraint(op, bounds), batteryID: batteryID,
 			})
 		}
@@ -212,13 +211,6 @@ func storageOps(b storageBounds) []storageOpSpec {
 		ops = append(ops, storageOpSpec{id: opDischargeLimit, argument: argDischargeLimit, capability: "capability:sunspec-storage:discharge:", direction: sunspec.StorageDischarge, bit: storageDisBit, rate: fieldStorDischarge, path: "sunspec.storage.discharge_limit.", bound: b.discharge, pct: b.disPct, pctOK: b.disPctOK})
 	}
 	return ops
-}
-
-func initialStorageCandidate(battery Battery, op storageOpSpec) semreg.CandidateID {
-	if op.direction == sunspec.StorageDischarge {
-		return battery.InitialDischarge
-	}
-	return battery.InitialCharge
 }
 
 func storageConstraint(op storageOpSpec, b storageBounds) semreg.Decimal {
@@ -561,6 +553,7 @@ func (f *SunSpecStorage) live(ctx context.Context, own storageOwner) bool {
 func (f *SunSpecStorage) confirm(ctx context.Context, d driver.Dispatch, own storageOwner, plan sunspec.StorageLimitWrite, mode sunspec.ControlWriteStep, bounds storageBounds, watts semreg.Decimal, attempt semreg.AttemptID, started Moment, ev semreg.EvidenceRef) (driver.Completion, error) {
 	done := storagePartial(attempt, started, f.tick(d), ev, false, operation.DeliverySent, operation.AckAccepted, operation.OutcomeAcknowledgedUnverified, plan.Steps[0].Fields[0], "accepted", "accepted-sent")
 	snap, err := f.readChain(ctx, own.battery)
+	received := time.Now()
 	if err != nil {
 		return done, nil
 	}
@@ -589,9 +582,9 @@ func (f *SunSpecStorage) confirm(ctx context.Context, d driver.Dispatch, own sto
 	got, gotOK := appliedStorageWatts(decoded, own.rateField, bound)
 	switch {
 	case state == sunspec.ReadbackMatch && gotOK && sameDecimal(got, watts):
-		return f.readback(ctx, d, own, done, got, operation.ReadbackConfirms)
+		return f.readback(ctx, d, own, done, got, received, operation.ReadbackConfirms)
 	case state == sunspec.ReadbackMismatch:
-		return f.readback(ctx, d, own, done, conflictWatts(got, gotOK, watts, modeWords, own.bit, bound), operation.ReadbackContradicts)
+		return f.readback(ctx, d, own, done, conflictWatts(got, gotOK, watts, modeWords, own.bit, bound), received, operation.ReadbackContradicts)
 	default:
 		return done, nil
 	}
@@ -612,27 +605,31 @@ func conflictWatts(got semreg.Decimal, gotOK bool, requested semreg.Decimal, mod
 	return semreg.Decimal{Coefficient: "0"}
 }
 
-func (f *SunSpecStorage) readback(ctx context.Context, d driver.Dispatch, own storageOwner, done driver.Completion, watts semreg.Decimal, relation operation.ReadbackRelation) (driver.Completion, error) {
+func (f *SunSpecStorage) readback(ctx context.Context, d driver.Dispatch, own storageOwner, done driver.Completion, watts semreg.Decimal, received time.Time, relation operation.ReadbackRelation) (driver.Completion, error) {
 	label := own.battery.Label
 	if own.battery.Binding != "" {
 		label = managedLimitSlot(own.battery.Binding)
 	}
 	id := "candidate:sunspec-storage:" + label + ":" + strconv.FormatUint(f.seq+1, 10)
-	if err := f.publishFact(ctx, own, id, watts, f.tick(d)); err != nil {
-		return done, nil
+	ev := Evidence(operation.ContractOperationV1, kindRead, id)
+	candidateID := semreg.CandidateID(id)
+	var cut driver.SemanticCut
+	var err error
+	if f.cfg.PublishReadback != nil {
+		cut, candidateID, err = f.cfg.PublishReadback(ctx, own.iface, own.route.For.Key.FactID, wattsValue(watts), received, ev)
+	} else if err = f.publishFact(ctx, own, id, watts, f.tick(d)); err == nil {
+		cut, err = f.session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{own.asset}})
 	}
-	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{own.asset}})
 	if err != nil {
 		return done, nil
 	}
-	shot, candidate, ok := findFact(cut, id, own.route.For.Key)
-	if !ok {
+	shot, candidate, ok := findFact(cut, string(candidateID), own.route.For.Key)
+	if !ok || (f.cfg.PublishReadback != nil && !slices.Contains(candidate.Evidence, ev)) {
 		return done, nil
 	}
 	for i := range done.CompoundExecution.Steps {
 		done.CompoundExecution.Steps[i].ReadbackRelation = relation
 	}
-	ev := Evidence(operation.ContractOperationV1, kindRead, id)
 	done.ReadbackSnapshot = &shot
 	done.Readback = &operation.Readback{
 		SnapshotID: shot.SnapshotID, Revisions: shot.Revisions, CandidateID: candidate.CandidateID, CandidateRevision: candidate.Revision,
@@ -667,15 +664,7 @@ func (f *SunSpecStorage) publishFact(ctx context.Context, own storageOwner, id s
 	}
 	batch, err := f.session.Prepare(func(b *semreg.PublicationBatch) {
 		b.FactUpserts = []semreg.FactCandidate{fact}
-		if own.battery.Interface != "" {
-			prior := f.lastReadbacks[own.route.Owner.PathKey]
-			if prior == "" {
-				prior = own.candidate
-			}
-			if prior != "" {
-				b.FactWithdrawals = append(b.FactWithdrawals, prior)
-			}
-		}
+
 	})
 	if err != nil {
 		return err
@@ -687,16 +676,7 @@ func (f *SunSpecStorage) publishFact(ctx context.Context, own storageOwner, id s
 	if err = tx.Stage(batch); err != nil {
 		return errors.Join(err, tx.Abort(ctx))
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return err
-	}
-	if own.battery.Interface != "" {
-		if f.lastReadbacks == nil {
-			f.lastReadbacks = make(map[string]semreg.CandidateID)
-		}
-		f.lastReadbacks[own.route.Owner.PathKey] = fact.CandidateID
-	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 func (b storageBounds) allows(direction sunspec.StorageDirection) bool {

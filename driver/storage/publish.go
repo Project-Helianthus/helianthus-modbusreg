@@ -280,7 +280,7 @@ func (p *Publisher) candidateID(st stamp, pl plan, binding semreg.NativeBindingI
 }
 
 func wall(t time.Time) semreg.TimePoint {
-	return semreg.TimePoint{UnixNanoseconds: semreg.Int64(strconv.FormatInt(t.UTC().UnixNano(), 10)), ClockID: "wall.utc", UncertaintyNS: "0"}
+	return semreg.TimePoint{UnixNanoseconds: semreg.Int64(strconv.FormatInt(t.UTC().UnixNano(), 10)), ClockID: "clock.utc", UncertaintyNS: "0"}
 }
 
 func factKey(dim semreg.DefinitionID, element semreg.DefinitionID, node allocated) semreg.FactKey {
@@ -299,11 +299,14 @@ func sortedEvidence(in ...semreg.EvidenceRef) []semreg.EvidenceRef {
 }
 
 func (p *Publisher) candidate(st stamp, pl plan, binding semreg.NativeBindingID, n allocated, f factDecl) semreg.FactCandidate {
-	family, h := p.candidateHash(st, pl, binding, n, f.element)
-	id := semreg.CandidateID("candidate:" + family + ":" + h)
 	observation := evidence(pl.nativeKind, pl.receipt.Evidence...)
 	native := evidence("evidence.native", f.native.Source, f.native.Unit, f.native.Value.Coefficient, strconv.Itoa(int(f.native.Value.Exponent10)), f.native.Text)
-	refs := sortedEvidence(observation, native)
+	return p.observedCandidate(st, pl, binding, n, f, sortedEvidence(observation, native))
+}
+
+func (p *Publisher) observedCandidate(st stamp, pl plan, binding semreg.NativeBindingID, n allocated, f factDecl, refs []semreg.EvidenceRef) semreg.FactCandidate {
+	family, h := p.candidateHash(st, pl, binding, n, f.element)
+	id := semreg.CandidateID("candidate:" + family + ":" + h)
 	mono := semreg.MonotonicPoint{ClockEpochID: semreg.ClockEpochID(pl.receipt.ClockEpoch), Nanoseconds: semreg.Uint64(strconv.FormatInt(pl.receipt.Mono.Nanoseconds(), 10))}
 	value := f.value
 	source := st.source
@@ -510,10 +513,9 @@ func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransa
 	}
 	upserted := map[semreg.CandidateID]bool{}
 	for _, f := range pl.facts {
-		c := p.reviseFact(p.candidate(st, pl, bindingOf(f.node), all[f.node], f))
+		c := p.reviseFact(p.candidate(st, pl, bindingOf(f.node), all[f.node], f), pl.profile == sunspecProfile)
 		b.FactUpserts = append(b.FactUpserts, c)
 		out.upserted[c.CandidateID] = c
-		out.recordSunSpecObservation(all[f.node].ref.ID, f.element, c.CandidateID)
 		upserted[c.CandidateID] = true
 	}
 	withdrawn := map[semreg.CandidateID]bool{}
@@ -542,12 +544,15 @@ func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransa
 	return all, claims, out, nil
 }
 
-// sortBatch orders the batch's records and the claims so that a replay of the
-// same cut yields the same bytes.
 // reviseFact advances just this candidate, independently of other publications
-// that may have consumed the session's intervening sequence numbers.
-func (p *Publisher) reviseFact(candidate semreg.FactCandidate) semreg.FactCandidate {
+// that may have consumed the session's intervening sequence numbers. SunSpec
+// poll and readback receipts share a clock and can reach the publisher out of order.
+func (p *Publisher) reviseFact(candidate semreg.FactCandidate, orderedReceipt bool) semreg.FactCandidate {
 	if prior, ok := p.published[candidate.CandidateID]; ok {
+		before, after := prior.Times.ReceiptMonotonic, candidate.Times.ReceiptMonotonic
+		if orderedReceipt && before.ClockEpochID == after.ClockEpochID && revisionOf(before.Nanoseconds) > revisionOf(after.Nanoseconds) {
+			return prior
+		}
 		candidate.Revision = prior.Revision
 		if !sameRecord(prior, candidate) {
 			candidate.Revision = semreg.Uint64(strconv.FormatUint(revisionOf(prior.Revision)+1, 10))
@@ -556,6 +561,7 @@ func (p *Publisher) reviseFact(candidate semreg.FactCandidate) semreg.FactCandid
 	return candidate
 }
 
+// sortBatch orders the records and claims so that a replay yields the same bytes.
 func sortBatch(b *semreg.PublicationBatch, claims []driver.LinkClaim) {
 	sort.Slice(b.FactUpserts, func(i, j int) bool { return b.FactUpserts[i].CandidateID < b.FactUpserts[j].CandidateID })
 	sort.Slice(b.FactWithdrawals, func(i, j int) bool { return b.FactWithdrawals[i] < b.FactWithdrawals[j] })

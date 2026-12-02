@@ -13,7 +13,7 @@ import (
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
-func TestManagedSunSpecRefreshesEveryPublishedObservation(t *testing.T) {
+func TestManagedSunSpecRefreshesEveryPublishedObservationAfterSetting(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	listener := mixedReplayListener(t)
@@ -22,7 +22,7 @@ func TestManagedSunSpecRefreshesEveryPublishedObservation(t *testing.T) {
 	if err := json.Unmarshal(extendTestRetention(t, config.Options), &options); err != nil {
 		t.Fatal(err)
 	}
-	options.Pacing = &tcpPacing{Cycle: time.Second, BackoffFloor: time.Second, BackoffCeiling: 30 * time.Second}
+	options.Pacing = &tcpPacing{Cycle: 40 * time.Second, BackoffFloor: time.Second, BackoffCeiling: 30 * time.Second}
 	var err error
 	config.Options, err = json.Marshal(options)
 	if err != nil {
@@ -74,6 +74,16 @@ func TestManagedSunSpecRefreshesEveryPublishedObservation(t *testing.T) {
 	if len(initial) != 59 {
 		t.Fatalf("initial observation set has %d candidates", len(initial))
 	}
+	assertManagedWattSetting(t, ctx, start.session, "storage.operation.set_charge_limit")
+	written, err := start.session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
+	if err != nil || len(written.Snapshots) != 1 {
+		t.Fatalf("SunSpec cut after setting: %v, %d snapshots", err, len(written.Snapshots))
+	}
+	charge := storageChargeLimitObservation(t, first.Snapshots[0])
+	readback := storageChargeLimitObservation(t, written.Snapshots[0])
+	if readback.CandidateID != charge.CandidateID || readback.Revision == charge.Revision {
+		t.Fatalf("storage setting replaced the observation: initial %s/%s, readback %s/%s", charge.CandidateID, charge.Revision, readback.CandidateID, readback.Revision)
+	}
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -86,10 +96,28 @@ func TestManagedSunSpecRefreshesEveryPublishedObservation(t *testing.T) {
 				if count.Load() <= before || len(current.Snapshots[0].Resources) != len(first.Snapshots[0].Resources) {
 					t.Fatalf("refresh replaced resource identity or missed the wire: requests %d, resources %d", count.Load(), len(current.Snapshots[0].Resources))
 				}
+				if candidate := storageChargeLimitObservation(t, current.Snapshots[0]); candidate.Revision == readback.Revision {
+					continue
+				}
 				return
 			}
 		}
 	}
+}
+
+func storageChargeLimitObservation(t *testing.T, snapshot semreg.Snapshot) semreg.FactCandidate {
+	t.Helper()
+	for _, fact := range snapshot.Facts {
+		if fact.Key.FactID != "storage.limit.charge_power" {
+			continue
+		}
+		if len(fact.Candidates) != 1 {
+			t.Fatalf("storage charge limit has %d candidates, want one", len(fact.Candidates))
+		}
+		return fact.Candidates[0]
+	}
+	t.Fatal("storage charge limit is absent")
+	return semreg.FactCandidate{}
 }
 
 func observationRevisions(snapshot semreg.Snapshot) map[semreg.CandidateID]semreg.Uint64 {

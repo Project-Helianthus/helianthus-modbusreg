@@ -201,7 +201,7 @@ func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session *endpointP
 			return fmt.Errorf("publish SunSpec storage: %w", err)
 		}
 		if i.storageLimits == nil {
-			if err := i.startStorageLimits(ctx, session, store); err != nil {
+			if err := i.startStorageLimits(ctx, session, store, sourceEpoch); err != nil {
 				return fmt.Errorf("start SunSpec storage limits: %w", err)
 			}
 		}
@@ -228,7 +228,7 @@ func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session *endpointP
 	return nil
 }
 
-func (i *sunSpecInstance) startStorageLimits(ctx context.Context, session semdriver.Session, store *storage.Publisher) error {
+func (i *sunSpecInstance) startStorageLimits(ctx context.Context, session semdriver.Session, store *storage.Publisher, sourceEpoch string) error {
 	interfaces := store.SunSpecInterfaces()
 	if len(interfaces) != 1 {
 		return nil
@@ -237,8 +237,10 @@ func (i *sunSpecInstance) startStorageLimits(ctx context.Context, session semdri
 	i.storageLimits = limits.NewSunSpecStorage(limits.StorageConfig{
 		Access: i.access,
 		Batteries: []limits.Battery{{Unit: i.config.options.Units[0], Base: sunSpecBase, Label: i.config.options.Label,
-			Interface: selected.Resource, Binding: selected.Binding, Service: selected.Service,
-			InitialCharge: selected.ChargeObservation, InitialDischarge: selected.DischargeObservation}},
+			Interface: selected.Resource, Binding: selected.Binding, Service: selected.Service}},
+		PublishReadback: func(ctx context.Context, resource semreg.ResourceID, element semreg.DefinitionID, value semreg.Value, received time.Time, evidence semreg.EvidenceRef) (semdriver.SemanticCut, semreg.CandidateID, error) {
+			return store.PublishSunSpecReadback(ctx, resource, element, value, sunSpecClock(sourceEpoch, received, i.access.connectedAt), evidence)
+		},
 	})
 	return i.storageLimits.Start(ctx, session)
 }
@@ -250,11 +252,14 @@ func sunSpecReceipt(snapshot sunspec.ChainSnapshot, sourceEpoch string, received
 		evidence[index] = fmt.Sprintf("sha256:%x", sha256.Sum256(source.Record().WireResponseBytes))
 	}
 	last := views[len(views)-1].Record()
-	return storage.Receipt{
-		ObservationID: fmt.Sprintf("%s:%d:%d", sourceEpoch, last.TransportGeneration, last.WireResponseID),
-		Wall:          received, Mono: received.Sub(connected),
-		ClockEpoch: fmt.Sprintf("clock:sunspec:%x", sha256.Sum256([]byte(sourceEpoch))), Evidence: evidence,
-	}
+	receipt := sunSpecClock(sourceEpoch, received, connected)
+	receipt.ObservationID = fmt.Sprintf("%s:%d:%d", sourceEpoch, last.TransportGeneration, last.WireResponseID)
+	receipt.Evidence = evidence
+	return receipt
+}
+
+func sunSpecClock(sourceEpoch string, received, connected time.Time) storage.Receipt {
+	return storage.Receipt{Wall: received, Mono: received.Sub(connected), ClockEpoch: fmt.Sprintf("clock:sunspec:%x", sha256.Sum256([]byte(sourceEpoch)))}
 }
 
 func publishSunSpecStorage(ctx context.Context, registry semdriver.NativeRegistry, publisher *storage.Publisher, snapshot sunspec.ChainSnapshot, receipt storage.Receipt) error {
