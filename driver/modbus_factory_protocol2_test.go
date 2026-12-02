@@ -71,11 +71,20 @@ func TestManagedProtocolIIRetainsTheTwoConfiguredReadWindows(t *testing.T) {
 		"pv.ac.aggregate_active_power": {Coefficient: "325", Exponent10: -1},
 		"pv.energy.generated":          {Coefficient: "9", Exponent10: 6},
 		"pv.temperature.inverter":      {Coefficient: "29865", Exponent10: -2},
+		"pv.dc.voltage":                {Coefficient: "101", Exponent10: -1},
+		"pv.dc.current":                {Coefficient: "42", Exponent10: -1},
+		"pv.dc.power":                  {Coefficient: "35", Exponent10: -1},
 	} {
 		found := false
 		for _, candidate := range session.batch.FactUpserts {
 			if candidate.Key.FactID != fact {
 				continue
+			}
+			if fact == "pv.dc.voltage" || fact == "pv.dc.current" || fact == "pv.dc.power" {
+				subject := candidate.Key.Dimensions[0].Value.Text
+				if subject == nil || !strings.HasSuffix(*subject, ":input-1") {
+					continue
+				}
 			}
 			found = true
 			if candidate.Value.Quantity == nil || candidate.Value.Quantity.Number != want || candidate.Quality.Promotion != semreg.PromotionPromoted {
@@ -94,6 +103,15 @@ func TestManagedProtocolIIRetainsTheTwoConfiguredReadWindows(t *testing.T) {
 	var image growatt.ProtocolIIFC04Slice
 	if err != nil || json.Unmarshal(raw, &image) != nil || len(image.Words) != 250 || image.Words[125] != 15 || endpoint.reads != 2 {
 		t.Fatalf("retained image = %+v, reads = %d, error = %v", image, endpoint.reads, err)
+	}
+	qualification := session.members["inverter:qualification"]
+	if qualification == nil {
+		t.Fatal("configured family provenance was not retained")
+	}
+	state, err := qualification(ctx)
+	if err != nil || !strings.Contains(string(state), `"automatic_qualification":"unknown"`) ||
+		!strings.Contains(string(state), `"identity_observed":false`) {
+		t.Fatalf("qualification = %s, error = %v", state, err)
 	}
 	instance.FenceWithdrawal()
 	if endpoint.admission.AdmitRTURead(modbus.RTUReadAdmissionRequest{
@@ -122,6 +140,7 @@ func (e *protocolIITestEndpoint) Read(_ context.Context, unit byte, req modbus.R
 	words := make([]uint16, 125)
 	if e.reads == 0 {
 		words[0], words[2], words[36], words[56], words[93] = 1, 120, 325, 25, 255
+		words[3], words[4], words[6] = 101, 42, 35
 	} else {
 		words[0] = 15
 	}

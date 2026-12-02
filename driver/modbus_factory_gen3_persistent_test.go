@@ -15,6 +15,26 @@ import (
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
+func TestManagedChargerRejectsUnprovenPersistentQualification(t *testing.T) {
+	cfg := gen3CurrentTestConfig(t)
+	var opts factoryOptions
+	if err := json.Unmarshal(cfg.Options, &opts); err != nil {
+		t.Fatal(err)
+	}
+	opts.TeslaHSC.Charger.Version = "26.34.0"
+	opts.TeslaHSC.Charger.PersistentSettingsQualified = true
+	opts.TeslaHSC.Charger.PersistentIdentityCapacity = 3
+	opts.TeslaHSC.Charger.Windows[tesla.FC100OperationWCConfigureSettings] = tesla.Gen3ReadWindow{Freshness: time.Second, Retention: 2 * time.Second}
+	var err error
+	cfg.Options, err = json.Marshal(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := new(Factory).Plan(cfg); err == nil {
+		t.Fatal("configured firmware and window enabled unproven persistent settings")
+	}
+}
+
 func TestPersistentGen3CurrentSettingThroughFactory(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -27,7 +47,6 @@ func TestPersistentGen3CurrentSettingThroughFactory(t *testing.T) {
 	hsc.Graph = reader.GraphConfig{}
 	hsc.Charger.Version = "26.34.0"
 	hsc.Charger.PollInterval = 30 * time.Second
-	hsc.Charger.PersistentSettingsQualified = true
 	hsc.Charger.PersistentIdentityCapacity = 3
 	hsc.Charger.Windows[tesla.FC100OperationWCConfigureSettings] = tesla.Gen3ReadWindow{Freshness: time.Second, Retention: 2 * time.Second}
 	var err error
@@ -45,6 +64,9 @@ func TestPersistentGen3CurrentSettingThroughFactory(t *testing.T) {
 		t.Fatal(err)
 	}
 	charger := instance.(*gen3Instance)
+	// This fixture proves composition with owner qualification enabled; the
+	// production Plan rejects that qualifier until the owner establishes it.
+	charger.options.Charger.PersistentSettingsQualified = true
 	cases := readPersistentReplay(t)
 	var replay *gen3CurrentReplay
 	charger.open = func(cfg modbus.RTUProductionConfig) (tesla.Gen3ReadEndpoint, error) {

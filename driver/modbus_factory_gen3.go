@@ -44,6 +44,9 @@ func planCharger(config semdriver.Config, options *gen3Options) (semdriver.Insta
 	if options.Charger.SerialPath != "" {
 		return semdriver.InstancePlan{}, errors.New("the charger serial path belongs to the transport operand")
 	}
+	if options.Charger.PersistentSettingsQualified {
+		return semdriver.InstancePlan{}, errors.New("Gen3 persistent current requires owner qualification of omitted settings fields")
+	}
 	options.Charger.SerialPath = transport.SerialPath
 	if err := options.Charger.Admit(); err != nil {
 		return semdriver.InstancePlan{}, err
