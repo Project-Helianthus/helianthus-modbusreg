@@ -112,6 +112,14 @@ func TestHuaweiSettingIdentityTracksCurrentRoutedChild(t *testing.T) {
 	if !currentHuaweiSettingIdentity(initial, &initial, 1) {
 		t.Fatal("admitted child was refused while evidence is current")
 	}
+	requalified := initial
+	requalified.Children = append([]huawei.ProviderChildObservation(nil), initial.Children...)
+	requalified.Generation++
+	requalified.Gateway.Generation = requalified.Generation
+	requalified.Children[0].IdentifiedGeneration = requalified.Generation
+	if !currentHuaweiSettingIdentity(initial, &requalified, 1) {
+		t.Fatal("the same routed identity was refused after native requalification")
+	}
 	for _, tc := range []struct {
 		name   string
 		mutate func(*huawei.ProviderCycle)

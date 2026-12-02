@@ -23,6 +23,8 @@ type tcpRegisterAccess struct {
 	fenced        atomic.Bool
 	instanceFence *atomic.Bool
 	connectedAt   time.Time
+	dialedAt      time.Time
+	lastRequest   modbus.TCPRequestHandle
 	completedAt   time.Time
 	logicalID     uint64
 }
@@ -46,9 +48,10 @@ func openTCPRegisterAccess(ctx context.Context, resolved resolvedTCP, scope stri
 	if err != nil {
 		return nil, errors.Join(err, endpoint.Close())
 	}
+	connected := time.Now()
 	return &tcpRegisterAccess{
 		endpoint: endpoint, connection: connection, scope: scope, pacing: resolved.options.Pacing,
-		run: make(chan struct{}, 1), connectedAt: time.Now(),
+		run: make(chan struct{}, 1), connectedAt: connected, dialedAt: connected,
 	}, nil
 }
 
@@ -74,7 +77,7 @@ func (a *tcpRegisterAccess) waitPacing(ctx context.Context) error {
 	if a.pacing == nil {
 		return ctx.Err()
 	}
-	ready := a.connectedAt.Add(a.pacing.Settle)
+	ready := a.dialedAt.Add(a.pacing.Settle)
 	if next := a.completedAt.Add(a.pacing.Gap); !a.completedAt.IsZero() && next.After(ready) {
 		ready = next
 	}
@@ -124,6 +127,7 @@ func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.Read
 	if err != nil {
 		return modbusreg.LogicalViewSnapshot{}, err
 	}
+	a.lastRequest = handle
 	dispatch, ok := a.endpoint.Dispatch()
 	if !ok || dispatch.RequestID() != handle.RequestID() || a.isFenced() {
 		_ = a.endpoint.Cancel(handle)
@@ -137,6 +141,44 @@ func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.Read
 		return modbusreg.LogicalViewSnapshot{}, err
 	}
 	return tcpLogicalView(batch, a.logicalID, req.Quantity())
+}
+
+type tcpReconnectWaiter struct{}
+
+func (tcpReconnectWaiter) Wait(ctx context.Context, duration time.Duration) error {
+	return waitProviderCadence(ctx, duration)
+}
+
+// reconnect consumes the transport's authorization and restores the socket
+// for the next acquisition. No previous read or write is retransmitted.
+func (a *tcpRegisterAccess) reconnect(ctx context.Context, dialTimeout time.Duration) error {
+	select {
+	case a.run <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-a.run }()
+	if a.isFenced() {
+		return errors.New("the Modbus TCP instance is fenced")
+	}
+	state := a.endpoint.Snapshot()
+	if !state.ReconnectRequired {
+		return nil
+	}
+	// The transport may already have retired the failed connection.
+	_ = a.endpoint.CloseConnection(a.connection)
+	if !state.ReconnectReady {
+		if err := a.endpoint.WaitReconnect(ctx, a.lastRequest, tcpReconnectWaiter{}); err != nil {
+			return err
+		}
+	}
+	connection, err := a.endpoint.DialConnection(ctx, dialTimeout)
+	if err != nil {
+		return err
+	}
+	a.connection, a.dialedAt = connection, time.Now()
+	a.lastRequest = modbus.TCPRequestHandle{}
+	return nil
 }
 
 func tcpLogicalView(batch modbus.TCPReadBatch, logicalID uint64, quantity uint16) (modbusreg.LogicalViewSnapshot, error) {
@@ -175,9 +217,15 @@ func (a *tcpRegisterAccess) WriteMultiple(ctx context.Context, unit byte, addres
 		return modbus.WriteMultipleRegistersAcknowledgement{}, err
 	}
 	defer a.release()
-	return a.endpoint.WriteMultipleRegisters(ctx, a.connection, unit, address, registers, func(request modbus.RegisterWriteAdmissionRequest) bool {
+	reply, err := a.endpoint.WriteMultipleRegisters(ctx, a.connection, unit, address, registers, func(request modbus.RegisterWriteAdmissionRequest) bool {
 		return !a.isFenced() && admit != nil && admit(request)
 	})
+	if modbus.IsRegisterWriteIndeterminate(err) {
+		// A zero handle selects the transport's own standalone write
+		// recovery, never a request retry.
+		a.lastRequest = modbus.TCPRequestHandle{}
+	}
+	return reply, err
 }
 
 const sunSpecBase uint16 = 40000

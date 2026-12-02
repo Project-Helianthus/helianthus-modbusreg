@@ -100,7 +100,7 @@ func (a *huaweiSettingAccess) WriteMultiple(ctx context.Context, unit uint8, add
 }
 
 func currentHuaweiSettingIdentity(admitted huawei.ProviderCycle, latest *huawei.ProviderCycle, unit uint8) bool {
-	if latest == nil || latest.Path != admitted.Path || latest.Generation != admitted.Generation ||
+	if latest == nil || latest.Path != admitted.Path || latest.Generation < admitted.Generation ||
 		latest.Gateway.State != huawei.ProviderGatewayIdentified || latest.Gateway.Generation != latest.Generation {
 		return false
 	}

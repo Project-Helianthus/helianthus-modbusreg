@@ -111,8 +111,8 @@ func TestHuaweiProviderSessionRetainsPagesAndRegisterExceptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := &huaweiProviderSession{access: access}
-	t.Cleanup(func() { _ = session.Close() })
+	session := newHuaweiProviderSession(access)
+	t.Cleanup(func() { _ = access.endpoint.Close() })
 	peer, err := listener.Accept()
 	if err != nil {
 		t.Fatal(err)

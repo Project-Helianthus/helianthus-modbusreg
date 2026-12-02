@@ -98,7 +98,7 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 	}
 	access.instanceFence = &i.fenced
 	i.access = access
-	read := &huaweiProviderSession{access: access}
+	read := newHuaweiProviderSession(access)
 	if err := i.provider.Start(read); err != nil {
 		return errors.Join(err, i.close(ctx))
 	}
@@ -118,10 +118,34 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 			ready = provider.NextRefreshAt
 		}
 		i.poll = startTCPPoll(pacing.Cycle, first, &i.fenced, ready, func(ctx context.Context) {
-			_ = i.observeHuawei(ctx, session.Native(), publishers, read, false)
+			read = i.recoverHuawei(ctx, read)
+			if read != nil {
+				_ = i.observeHuawei(ctx, session.Native(), publishers, read, false)
+			}
 		})
 	}
 	return nil
+}
+
+func (i *huaweiInstance) recoverHuawei(ctx context.Context, read *huaweiProviderSession) *huaweiProviderSession {
+	if read != nil && !i.access.endpoint.Snapshot().ReconnectRequired && read.connection == i.access.connection {
+		return read
+	}
+	i.latest.Store(nil)
+	if err := i.access.reconnect(ctx, i.config.tcp.DialTimeout); err != nil {
+		return nil
+	}
+	provider, ok := i.provider.(interface {
+		Reconnect(huawei.ProviderSession) error
+	})
+	if !ok {
+		return nil
+	}
+	next := newHuaweiProviderSession(i.access)
+	if err := provider.Reconnect(next); err != nil {
+		return nil
+	}
+	return next
 }
 
 func (i *huaweiInstance) observeHuawei(ctx context.Context, native semdriver.NativeRegistry, out huaweiPublishers, read *huaweiProviderSession, start bool) error {

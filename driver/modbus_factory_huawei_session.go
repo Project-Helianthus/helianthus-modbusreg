@@ -13,15 +13,23 @@ import (
 
 // huaweiProviderSession gives the registry provider one owned TCP generation.
 type huaweiProviderSession struct {
-	access   *tcpRegisterAccess
-	evidence []string
+	access     *tcpRegisterAccess
+	connection modbus.TCPConnectionHandle
+	evidence   []string
 }
 
 var _ huawei.ProviderSession = (*huaweiProviderSession)(nil)
 
+func newHuaweiProviderSession(access *tcpRegisterAccess) *huaweiProviderSession {
+	return &huaweiProviderSession{access: access, connection: access.connection}
+}
+
 func (s *huaweiProviderSession) Close() error {
-	s.access.fenced.Store(true)
-	return s.access.endpoint.Close()
+	if s.connection != s.access.connection || s.access.endpoint.Snapshot().ReconnectRequired {
+		// The endpoint recovery path already retired this session.
+		return nil
+	}
+	return s.access.endpoint.CloseConnection(s.connection)
 }
 
 func (s *huaweiProviderSession) ReadHolding(ctx context.Context, unit byte, req modbus.ReadRegistersRequest) (modbus.ReadRegistersResponse, error) {
@@ -31,8 +39,8 @@ func (s *huaweiProviderSession) ReadHolding(ctx context.Context, unit byte, req 
 	a := s.access
 	response, err := s.exchange(ctx, func(sequence uint64) (modbus.TCPRequestHandle, error) {
 		return a.endpoint.EnqueueRead(modbus.TCPReadPlan{
-			Connection: a.connection, UnitID: unit, AuthorizationScope: a.scope,
-			PollGeneration: a.connection.Generation(), DeadlineIdentity: sequence, Timeout: modbussession.SessionTimeout(ctx),
+			Connection: s.connection, UnitID: unit, AuthorizationScope: a.scope,
+			PollGeneration: s.connection.Generation(), DeadlineIdentity: sequence, Timeout: modbussession.SessionTimeout(ctx),
 			Reads: []modbus.TCPLogicalRead{{LogicalViewID: sequence, Request: req}},
 		})
 	}, func(wire modbus.WireProvenance) bool {
@@ -55,8 +63,8 @@ func (s *huaweiProviderSession) ReadDeviceIdentification(ctx context.Context, un
 	limits.MaxSegments = 1
 	response, err := s.exchange(ctx, func(sequence uint64) (modbus.TCPRequestHandle, error) {
 		return a.endpoint.EnqueueDeviceID(modbus.TCPDeviceIDPlan{
-			Connection: a.connection, UnitID: unit, AuthorizationScope: a.scope,
-			PollGeneration: a.connection.Generation(), DeadlineIdentity: sequence, Timeout: modbussession.SessionTimeout(ctx),
+			Connection: s.connection, UnitID: unit, AuthorizationScope: a.scope,
+			PollGeneration: s.connection.Generation(), DeadlineIdentity: sequence, Timeout: modbussession.SessionTimeout(ctx),
 			Request: request, Limits: limits, Decoding: modbus.DeviceIDDecodingTolerant,
 		})
 	}, func(wire modbus.WireProvenance) bool {
@@ -111,6 +119,7 @@ func (s *huaweiProviderSession) exchange(ctx context.Context, enqueue func(uint6
 	if err != nil {
 		return modbus.WireResponse{}, err
 	}
+	a.lastRequest = handle
 	dispatch, ok := a.endpoint.Dispatch()
 	if !ok || dispatch.RequestID() != handle.RequestID() || a.isFenced() {
 		_ = a.endpoint.Cancel(handle)
@@ -120,7 +129,7 @@ func (s *huaweiProviderSession) exchange(ctx context.Context, enqueue func(uint6
 		return modbus.WireResponse{}, huaweiReadError(err)
 	}
 	for ctx.Err() == nil {
-		batch, err := a.endpoint.Read(ctx, a.connection)
+		batch, err := a.endpoint.Read(ctx, s.connection)
 		if err != nil {
 			return modbus.WireResponse{}, huaweiReadError(err)
 		}

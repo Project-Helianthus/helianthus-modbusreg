@@ -186,6 +186,9 @@ func makeSunSpecStoragePublisher(session semdriver.Session, identity semdriver.R
 }
 
 func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session *endpointPublicationSession, store *storage.Publisher, solar *pv.Publisher, meters *meter.Publisher, sourceEpoch string) error {
+	if err := i.access.reconnect(ctx, i.config.tcp.DialTimeout); err != nil {
+		return err
+	}
 	unit := i.config.options.Units[0]
 	snapshot, err := i.access.sunSpecChain(ctx, unit, 1)
 	if err != nil {
