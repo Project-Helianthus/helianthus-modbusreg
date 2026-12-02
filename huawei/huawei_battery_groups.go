@@ -15,6 +15,7 @@ type huaweiBatteryPlan struct {
 	groups []catalogGroup
 	fields []catalogField
 	states map[uint16]map[uint16]string
+	signs  map[uint16]SUN2000PowerSign
 }
 
 func huaweiBatteryOffset(offset int) bool {
@@ -25,7 +26,8 @@ func huaweiBatteryOffset(offset int) bool {
 // Numeric and native-only words come from the selected card. Packing only
 // touches contiguous documented words; text, including identity, is not read.
 func huaweiBuildBatteryPlan(file catalogRegisterFile, prefix string) huaweiBatteryPlan {
-	plan := huaweiBatteryPlan{prefix: prefix, states: huaweiBatteryLabels(file.Card)}
+	source := batterySignSource{file.Card, file.Edition}
+	plan := huaweiBatteryPlan{prefix: prefix, states: huaweiBatteryLabels(file.Card), signs: huaweiInverterBatteryUnitSigns[source]}
 	extents := map[uint16]catalogField{}
 	for _, row := range file.Rows {
 		if row.Offset == nil || !huaweiBatteryOffset(*row.Offset) || row.Endpoint != "inverter" || row.Access != "RO" {
@@ -124,6 +126,9 @@ func (p huaweiBatteryPlan) fact(field catalogField, groups []SUN2000GroupReading
 		}
 	}
 	fact.Value = Decimal{Coefficient: raw, Exponent: field.exponent}
+	if field.unit == "W" && field.signed {
+		fact.PowerSign = p.signs[field.offset]
+	}
 	fact.Availability, fact.Grade, fact.Cycle, fact.Retained = FactValue, GradeHypothesis, group.Cycle, group.Retained
 	return fact
 }

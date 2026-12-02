@@ -19,10 +19,6 @@ const (
 
 	reasonNoInverterBattery = "the child's documented edition defines no inverter-side battery groups; only the site battery fields are published"
 	reasonSignNotStated     = "the documented sign of the power word is not stated"
-	// powerSignStated is the catalogue sign of the storage-unit power words
-	// 37001 and 37743: positive charging, negative discharging. The signed
-	// watt value is the fact; the pack does not invert it.
-	powerSignStated = "positive:charging,negative:discharging"
 )
 
 // HuaweiBattery configures one child unit that carries battery groups and the
@@ -338,8 +334,8 @@ func (p *Publisher) unitPower(pl *plan, node int, facts huaweiFacts, offset uint
 	if !ok || r.Sign() == 0 || f.Retained {
 		return nil
 	}
-	if (offset == 37001 || offset == 37743) && f.Unit == "W" {
-		return pl.fact(node, named(rowPower, f.Key), r, powerSignStated)
+	if f.PowerSign == hw.SUN2000PowerPositiveCharging && f.Unit == "W" {
+		return pl.fact(node, named(rowPower, f.Key), r, string(f.PowerSign))
 	}
 	p.signOpen(pl, node, facts, offset, local)
 	return nil
