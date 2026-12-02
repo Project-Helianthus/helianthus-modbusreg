@@ -1,0 +1,141 @@
+package driver
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	modbus "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
+	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
+	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
+)
+
+func TestManagedChargerPollsQualifiedCurrentEvidence(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	factory := new(Factory)
+	config := gen3CurrentTestConfig(t)
+	plans, err := factory.Plan(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance, err := factory.Construct(ctx, plans[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	charger := instance.(*gen3Instance)
+	charger.open = openGen3CurrentReplay
+	t.Cleanup(func() { instance.Stop(context.Background()) })
+	session := &growattTestSession{instance: "evse-east", members: map[string]semdriver.NativeReader{}}
+	if err := instance.Start(ctx, session); err != nil {
+		t.Fatal(err)
+	}
+	waitGen3Current(t, ctx, charger.reader.Load())
+}
+
+func gen3CurrentTestConfig(t *testing.T) semdriver.Config {
+	t.Helper()
+	config := gen3FixtureConfig(t, gen3ActivationBounds{MaxEchoes: 2, MaxCapture: 100, TurnaroundBudget: 30 * time.Millisecond})
+	var options factoryOptions
+	if err := json.Unmarshal(config.Options, &options); err != nil {
+		t.Fatal(err)
+	}
+	hsc := options.TeslaHSC
+	hsc.Charger.ProvisionalReadbackQualified = true
+	hsc.Charger.Operations = []tesla.FC100Operation{tesla.FC100OperationWCGetProvisional}
+	hsc.Charger.Windows[tesla.FC100OperationWCGetProvisional] = tesla.Gen3ReadWindow{Freshness: time.Second, Retention: 2 * time.Second}
+	hsc.Graph = reader.GraphConfig{Station: "station-east", EVSE: hsc.EVSE, Connectors: []reader.GraphConnector{{Label: hsc.Connector, Slot: "1"}}}
+	var err error
+	config.Options, err = json.Marshal(map[string]*gen3Options{"tesla_gen3_hsc": hsc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config
+}
+
+func waitGen3Current(t *testing.T, ctx context.Context, charger *reader.ChargerReader) {
+	t.Helper()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		view := charger.View()
+		configured, configOK := view.Fact(reader.ElementConfiguredCurrent)
+		allocated, allocOK := view.Fact(reader.ElementAllocatedCurrent)
+		if configOK && allocOK && configured.Amps == 32 && allocated.Amps == 12 {
+			if err := charger.PublicationError(); err != nil {
+				t.Fatalf("qualified current could not publish: %v", err)
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("no qualified current readback: %+v (%v)", view, charger.PublicationError())
+		case <-tick.C:
+		}
+	}
+}
+
+type gen3CurrentReplay struct {
+	*gen3LifecycleEndpoint
+	transport modbus.RTUProductionConfig
+	requests  atomic.Uint64
+}
+
+func openGen3CurrentReplay(config modbus.RTUProductionConfig) (tesla.Gen3ReadEndpoint, error) {
+	return &gen3CurrentReplay{gen3LifecycleEndpoint: &gen3LifecycleEndpoint{}, transport: config}, nil
+}
+
+func (e *gen3CurrentReplay) ExchangePrivateFunction(_ context.Context, unit byte, request modbus.PrivateFunctionRequest, _ modbus.PrivateFunctionResponsePolicy, classifier modbus.RTUPrivateFunctionResponseClassifier) ([]modbus.RTUPrivateFunctionResponseADU, modbus.RTUPrivateFunctionEvidence, error) {
+	admission := modbus.RTUPrivateFunctionAdmissionRequest{Endpoint: e.transport.Endpoint, Generation: 1, UnitID: unit, Function: request.FunctionCode(), Payload: request.Payload()}
+	if !e.activated.Load() || !e.transport.PrivateFunction.Admission.AdmitRTUPrivateFunction(admission) {
+		return nil, modbus.RTUPrivateFunctionEvidence{}, errors.New("the next read was not admitted")
+	}
+	requestADU, err := modbus.EncodeRTUPrivateFunctionADU(unit, request)
+	if err != nil {
+		return nil, modbus.RTUPrivateFunctionEvidence{}, err
+	}
+	id := e.requests.Add(1)
+	evidence := modbus.RTUPrivateFunctionEvidence{Endpoint: e.transport.Endpoint, Generation: 1, RequestID: id, UnitID: unit,
+		Function: request.FunctionCode(), RequestADU: requestADU, SentAt: time.Millisecond, ReceivedAt: time.Duration(id) * time.Second,
+		ReceiptWall: time.Now(), ClockEpoch: "clock:charger-replay", Current: true, IntegrityValid: true, TerminalOutcome: "success",
+	}
+	terminal, err := modbus.NewPrivateFunctionRequest(request.FunctionCode(), provisionalReadbackPayload())
+	if err != nil {
+		return nil, evidence, err
+	}
+	replyADU, err := modbus.EncodeRTUPrivateFunctionADU(unit, terminal)
+	if err != nil {
+		return nil, evidence, err
+	}
+	evidence.ResponseADUs = [][]byte{requestADU, replyADU}
+	responses := make([]modbus.RTUPrivateFunctionResponseADU, 0, len(evidence.ResponseADUs))
+	for _, bytes := range evidence.ResponseADUs {
+		response, err := modbus.DecodeRTUPrivateFunctionResponseADU(unit, request, bytes)
+		if err != nil {
+			return nil, evidence, err
+		}
+		if _, err := classifier.ClassifyRTUPrivateFunctionResponse(response); err != nil {
+			return nil, evidence, err
+		}
+		responses = append(responses, response)
+	}
+	return responses, evidence, nil
+}
+
+func provisionalReadbackPayload() []byte {
+	// t28 carries a 12 A allocation, a 900-second timeout, an inactive inhibit
+	// flag, and a 32 A configured current.
+	params := binary.AppendUvarint([]byte{0x08, 12, 0x10}, 900)
+	params = append(params, 0x18, 0)
+	body := append([]byte{0x0a, byte(len(params))}, params...)
+	body = append(body, 0x10, 32)
+	message := binary.AppendUvarint(nil, 28<<3|2)
+	message = append(message, byte(len(body)))
+	message = append(message, body...)
+	return append([]byte{byte(len(message) + 2), 6<<3 | 2, byte(len(message))}, message...)
+}
