@@ -121,6 +121,14 @@ func (h *SunSpecByHand) collect(ctx context.Context, snapshot *sunspec.ChainSnap
 		if err != nil {
 			return nil, err
 		}
+		if snapshot != nil && needsHandBESSChain(snap) {
+			// The observation registry may retain these models as raw views.
+			// Keep the command owner's original V2 qualification in that case.
+			snap, err = h.readChain(ctx, inv)
+			if err != nil {
+				return nil, err
+			}
+		}
 		for _, occ := range snap.Occurrences() {
 			if occ.ModelID() != 123 && occ.ModelID() != 124 && !handBESSModel(occ.ModelID()) {
 				continue
@@ -133,6 +141,15 @@ func (h *SunSpecByHand) collect(ctx context.Context, snapshot *sunspec.ChainSnap
 		}
 	}
 	return out, nil
+}
+
+func needsHandBESSChain(snapshot sunspec.ChainSnapshot) bool {
+	for _, occurrence := range snapshot.Occurrences() {
+		if handBESSModel(occurrence.ModelID()) && occurrence.SchemaRevision != sunspec.ModelsRevisionV2 {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *SunSpecByHand) handPoints(snap sunspec.ChainSnapshot, inv Inverter, occ sunspec.Occurrence) ([]handPoint, error) {
