@@ -88,6 +88,10 @@ func (h *SunSpecByHand) Stop(context.Context) driver.CloseReport {
 
 // Start registers one method per read-write point on the instance node. It sends nothing.
 func (h *SunSpecByHand) Start(ctx context.Context, session driver.Session) error {
+	return h.start(ctx, session, nil)
+}
+
+func (h *SunSpecByHand) start(ctx context.Context, session driver.Session, snapshot *sunspec.ChainSnapshot) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if ctx == nil || session == nil || h.cfg.Access == nil {
@@ -97,7 +101,7 @@ func (h *SunSpecByHand) Start(ctx context.Context, session driver.Session) error
 		return errors.New("sunspec hand write is already running")
 	}
 	h.fenced.Store(false)
-	points, err := h.collect(ctx)
+	points, err := h.collect(ctx, snapshot)
 	if err != nil {
 		return err
 	}
@@ -108,10 +112,12 @@ func (h *SunSpecByHand) Start(ctx context.Context, session driver.Session) error
 	return nil
 }
 
-func (h *SunSpecByHand) collect(ctx context.Context) ([]handPoint, error) {
+func (h *SunSpecByHand) collect(ctx context.Context, snapshot *sunspec.ChainSnapshot) ([]handPoint, error) {
 	var out []handPoint
 	for _, inv := range h.cfg.Inverters {
-		snap, err := h.readChain(ctx, inv)
+		snap, err := startSunSpecChain(snapshot, inv.Unit, inv.Base, func() (sunspec.ChainSnapshot, error) {
+			return h.readChain(ctx, inv)
+		})
 		if err != nil {
 			return nil, err
 		}

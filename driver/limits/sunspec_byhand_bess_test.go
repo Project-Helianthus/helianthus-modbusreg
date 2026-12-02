@@ -257,7 +257,7 @@ func TestSunSpecBESSHandRetainsTransportOutcome(t *testing.T) {
 
 func bessHeartbeat(t *testing.T, family *SunSpecByHand) handPoint {
 	t.Helper()
-	points, err := family.collect(context.Background())
+	points, err := family.collect(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
