@@ -17,10 +17,23 @@ type tcpOperand struct {
 }
 
 type tcpOptions struct {
-	Label  string     `json:"label"`
-	Family string     `json:"family"`
-	Units  []uint8    `json:"units"`
-	Pacing *tcpPacing `json:"pacing"`
+	Label   string                 `json:"label"`
+	Family  string                 `json:"family"`
+	Units   []uint8                `json:"units"`
+	Pacing  *tcpPacing             `json:"pacing"`
+	Storage *sunSpecStorageOptions `json:"storage"`
+}
+
+type sunSpecStorageOptions struct {
+	System    string                  `json:"system"`
+	Battery   string                  `json:"battery"`
+	Segments  []sunSpecStorageSegment `json:"segments"`
+	Freshness semreg.FreshnessPolicy  `json:"freshness"`
+}
+
+type sunSpecStorageSegment struct {
+	Position uint32 `json:"position"`
+	Pack     string `json:"pack"`
 }
 
 type factoryOptions struct {

@@ -21,6 +21,14 @@ func planModbus(config semdriver.Config, options tcpOptions) (semdriver.Instance
 	if resolved.tcp.Endpoint == "" || resolved.tcp.DialTimeout <= 0 || resolved.options.Label == "" {
 		return semdriver.InstancePlan{}, resolvedTCP{}, errors.New("the Modbus TCP endpoint, timeout and label are required")
 	}
+	if options.Storage != nil {
+		if options.Family != "sunspec" {
+			return semdriver.InstancePlan{}, resolvedTCP{}, errors.New("the configured storage segments require the SunSpec family")
+		}
+		if err := options.Storage.Freshness.Validate(); err != nil {
+			return semdriver.InstancePlan{}, resolvedTCP{}, err
+		}
+	}
 	claim := semdriver.TransportClaim{
 		Provider: "helianthus-modbus", ConfigKey: resolved.tcp.Endpoint,
 		AccessDomain: "tcp", Share: semdriver.ShareExclusive,

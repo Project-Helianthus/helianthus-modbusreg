@@ -15,6 +15,7 @@ import (
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
@@ -167,14 +168,19 @@ type growattTestSession struct {
 	committed   bool
 	allocations int
 	members     map[string]semdriver.NativeReader
+	instance    semdriver.InstanceKey
 }
 
 func (s *growattTestSession) ResourceIdentity() semdriver.ResourceIdentity { return s }
 func (s *growattTestSession) Scope() semdriver.ResourceScope {
-	return semdriver.ResourceScope{Installation: "test", Bridge: "test-bridge", Driver: modbusKind, Instance: "battery-east"}
+	instance := s.instance
+	if instance == "" {
+		instance = "battery-east"
+	}
+	return semdriver.ResourceScope{Installation: "test", Bridge: "test-bridge", Driver: modbusKind, Instance: instance}
 }
 func (s *growattTestSession) Allocate(key semdriver.NodeKey) (semreg.ResourceID, error) {
-	if key.Driver != modbusKind || key.Instance != "battery-east" || key.Installation != "test" {
+	if key.Driver != modbusKind || key.Instance != s.Scope().Instance || key.Installation != "test" {
 		return "", errors.New("allocation escaped its scope")
 	}
 	s.allocations++
@@ -260,6 +266,7 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = listener.Close() }()
+	image := sunSpecStorageTestImage(t)
 	var requests atomic.Int32
 	peerDone := make(chan struct{})
 	go func() {
@@ -269,8 +276,6 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 			return
 		}
 		defer func() { _ = peer.Close() }()
-		image := append(sunSpecTestImage()[:69], make([]uint16, 28)...)
-		image[69], image[70], image[92], image[95] = 123, 24, 0xffff, 0xffff
 		serveSunSpecRegisters(peer, image, &requests)
 	}()
 	factory := new(Factory)
@@ -280,7 +285,9 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 	}
 	plans, err := factory.Plan(semdriver.Config{
 		Instance: "solar-east", Enabled: true, Transport: transport,
-		Options: json.RawMessage(`{"label":"east","family":"sunspec","units":[1]}`),
+		Options: json.RawMessage(`{"label":"east","family":"sunspec","units":[1],"storage":{
+			"battery":"battery-east","segments":[{"position":1,"pack":"pack-east"}],
+			"freshness":{"policy_id":"test.storage","version":"1.0.0","fresh_for_ns":"10000000","retain_for_ns":"20000000","max_wall_uncertainty_ns":"0"}}}`),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -292,10 +299,14 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer instance.Stop(context.Background())
-	session := &sunSpecTestSession{methods: map[semdriver.MemberID]semdriver.NativeMethod{}}
+	session := &sunSpecTestSession{
+		growattTestSession: growattTestSession{instance: "solar-east", members: map[string]semdriver.NativeReader{}},
+		methods:            map[semdriver.MemberID]semdriver.NativeMethod{},
+	}
 	if err := instance.Start(ctx, session); err != nil {
 		t.Fatal(err)
 	}
+	assertSunSpecStorage(t, ctx, session, &requests)
 	invoke := session.methods["east.m123.o2.WMaxLim_Ena"]
 	if invoke == nil {
 		t.Fatalf("the owner method was not registered: %v", session.methods)
@@ -320,9 +331,65 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 }
 
 type sunSpecTestSession struct {
-	semdriver.Session
-	semdriver.NativeRegistry
+	growattTestSession
 	methods map[semdriver.MemberID]semdriver.NativeMethod
+}
+
+func assertSunSpecStorage(t *testing.T, ctx context.Context, session *sunSpecTestSession, requests *atomic.Int32) {
+	t.Helper()
+	if !session.committed || session.allocations == 0 || len(session.batch.FactUpserts) == 0 || len(session.members) == 0 {
+		t.Fatalf("no scoped storage graph: committed=%t allocations=%d facts=%d members=%d", session.committed,
+			session.allocations, len(session.batch.FactUpserts), len(session.members))
+	}
+	soc := false
+	for _, candidate := range session.batch.FactUpserts {
+		if err := candidate.Validate(); err != nil {
+			t.Fatalf("invalid storage candidate %s: %v", candidate.Key.FactID, err)
+		}
+		if candidate.Key.FactID == "storage.state.soc" {
+			soc = true
+		}
+	}
+	if !soc {
+		t.Fatal("the qualified Model 124 observation did not publish state of charge")
+	}
+	before := requests.Load()
+	for _, reader := range session.members {
+		if data, err := reader(ctx); err != nil || !json.Valid(data) {
+			t.Fatalf("retained read: %s (%v)", data, err)
+		}
+	}
+	if requests.Load() != before {
+		t.Fatalf("detached read changed the wire after %d requests", before)
+	}
+}
+
+func sunSpecStorageTestImage(t *testing.T) []uint16 {
+	t.Helper()
+	image := append(sunSpecTestImage()[:69], make([]uint16, 54)...)
+	image[69], image[70], image[92] = 123, 24, 0xffff
+	image[95], image[96], image[121] = 124, 24, 0xffff
+	for offset, value := range map[int]string{4: "Synthetic maker", 20: "Storage family", 44: "1.0", 52: "sanitized"} {
+		for index, character := range []byte(value) {
+			image[offset+index/2] |= uint16(character) << (8 * (1 - uint(index%2)))
+		}
+	}
+	registry, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := sunspec.DecoderKey{ModelID: 124, ModelLength: 24, SchemaRevision: sunspec.ModelsRevisionV1}
+	for field, word := range map[string]uint16{
+		"storage.status.state_of_charge": 7500, "storage.scale.state_of_charge": 0xfffe,
+		"storage.status.internal_battery_voltage": 5120, "storage.scale.internal_battery_voltage": 0xffff,
+	} {
+		point, _, ok := registry.FixedPointLayout(key, field)
+		if !ok {
+			t.Fatalf("fixture field %s has no offset", field)
+		}
+		image[95+point.WordOffset] = word
+	}
+	return image
 }
 
 func (s *sunSpecTestSession) Native() semdriver.NativeRegistry { return s }

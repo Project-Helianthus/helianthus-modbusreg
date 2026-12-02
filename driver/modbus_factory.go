@@ -18,6 +18,7 @@ import (
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/growatt"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
@@ -50,7 +51,7 @@ func (f *Factory) Plan(config semdriver.Config) ([]semdriver.InstancePlan, error
 	var record factoryPlan
 	var err error
 	if options.Growatt != nil {
-		if options.Label != "" || options.Family != "" || options.Units != nil || options.Pacing != nil {
+		if options.Label != "" || options.Family != "" || options.Units != nil || options.Pacing != nil || options.Storage != nil {
 			return nil, errors.New("select one configured Modbus family")
 		}
 		var resolved resolvedGrowatt
@@ -147,18 +148,11 @@ func (i *growattInstance) Start(ctx context.Context, session semdriver.Session) 
 }
 
 func (i *growattInstance) publisher(session semdriver.Session) (*storage.Publisher, error) {
-	scoped, ok := session.(semdriver.ResourceIdentitySession)
-	if !ok {
-		return nil, errors.New("the Growatt RS-485 instance requires a session resource identity port")
-	}
-	identity := scoped.ResourceIdentity()
-	if identity == nil {
-		return nil, errors.New("the Growatt RS-485 session resource identity port is unavailable")
+	identity, err := resourceIdentity(session, i.instance)
+	if err != nil {
+		return nil, err
 	}
 	scope := identity.Scope()
-	if scope.Driver != modbusKind || scope.Instance != i.instance {
-		return nil, errors.New("the Growatt RS-485 session is for another instance")
-	}
 	stamp, err := session.Prepare(nil)
 	if err != nil {
 		return nil, err
@@ -168,6 +162,22 @@ func (i *growattInstance) publisher(session semdriver.Session) (*storage.Publish
 		System: i.config.options.System, Battery: i.config.options.Battery, Freshness: i.config.options.Freshness,
 		First: stamp.DriverGeneration == "1",
 	}, identity, session)
+}
+
+func resourceIdentity(session semdriver.Session, instance semdriver.InstanceKey) (semdriver.ResourceIdentity, error) {
+	scoped, ok := session.(semdriver.ResourceIdentitySession)
+	if !ok {
+		return nil, errors.New("the Modbus instance requires a session resource identity port")
+	}
+	identity := scoped.ResourceIdentity()
+	if identity == nil {
+		return nil, errors.New("the Modbus session resource identity port is unavailable")
+	}
+	scope := identity.Scope()
+	if scope.Driver != modbusKind || scope.Instance != instance {
+		return nil, errors.New("the Modbus session is for another instance")
+	}
+	return identity, nil
 }
 
 func (i *growattInstance) FenceWithdrawal() { i.fenced.Store(true) }
@@ -245,17 +255,17 @@ func (i *growattInstance) observe(ctx context.Context, registry semdriver.Native
 	if err := publisher.ObserveGrowatt(ctx, reader); err != nil {
 		return err
 	}
-	return registerGrowattMembers(registry, publisher.Members())
+	return registerStorageMembers(registry, "native.growatt.bms.rs485.v202.observation", publisher.Members())
 }
 
-func registerGrowattMembers(registry semdriver.NativeRegistry, members []storage.Member) error {
+func registerStorageMembers(registry semdriver.NativeRegistry, kind semreg.DefinitionID, members []storage.Member) error {
 	nodes := make(map[semdriver.NodeID]semdriver.NodeRef)
 	for _, member := range members {
 		node, ok := nodes[member.Key.Node]
 		if !ok {
 			var err error
 			node, err = registry.Node(semdriver.NodeSpec{
-				Kind: "native.growatt.bms.rs485.v202.observation", Local: member.Key.Node, Contract: "modbus.storage/v1",
+				Kind: kind, Local: member.Key.Node, Contract: "modbus.storage/v1",
 			})
 			if err != nil {
 				return err
