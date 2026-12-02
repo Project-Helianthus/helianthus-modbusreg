@@ -71,6 +71,11 @@ func TestManagedGrowattFactoryPublishesThroughSession(t *testing.T) {
 	if _, err := observation(ctx, []byte(`{"unexpected":true}`)); err == nil || rtu.reads != 7 {
 		t.Fatalf("invalid observation returned %v after %d reads", err, rtu.reads)
 	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := observation(cancelled, []byte(`{}`)); !errors.Is(err, context.Canceled) || rtu.reads != 7 {
+		t.Fatalf("cancelled observation returned %v after %d reads", err, rtu.reads)
+	}
 	session.committed = false
 	if value, err := observation(ctx, []byte(`{}`)); err != nil || !json.Valid(value) || rtu.reads != 14 || !session.committed {
 		t.Fatalf("explicit observation returned %s, %v after %d reads, committed=%t", value, err, rtu.reads, session.committed)

@@ -267,6 +267,9 @@ func (r *growattReader) ReadHolding(ctx context.Context, unit byte, request modb
 }
 
 func (i *growattInstance) observe(ctx context.Context, registry semdriver.NativeRegistry, publisher *storage.Publisher) (storage.NativeStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return storage.NativeStatus{}, err
+	}
 	native := growattReader{endpoint: i.endpoint}
 	reader := storage.GrowattReader{
 		Session: &native, Unit: i.config.options.UnitID,
