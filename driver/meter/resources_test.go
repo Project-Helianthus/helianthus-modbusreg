@@ -157,9 +157,10 @@ func TestUnimplementedPointsPublishNothingAndTheEventWordMapsToFault(t *testing.
 		for _, absent := range []struct {
 			el  string
 			dim string
-		}{{"infrastructure.ac.active_power", ".phase_b"}, {"infrastructure.ac.active_power", ".phase_c"}, {"infrastructure.ac.reactive_power", ".phase_a"}, {"infrastructure.energy.phase_import", ".phase_a"}} {
+		}{{"infrastructure.ac.active_power", "phase_b"}, {"infrastructure.ac.active_power", "phase_c"}, {"infrastructure.ac.reactive_power", "phase_a"}, {"infrastructure.energy.phase_import", "phase_a"}} {
+			component := meterComponent(t, pub, m, absent.dim)
 			for _, fact := range pub.Facts {
-				if string(fact.Candidate.Key.FactID) == absent.el && *fact.Candidate.Key.Dimensions[0].Value.Text == string(m.ID)+absent.dim {
+				if string(fact.Candidate.Key.FactID) == absent.el && fact.Node == component {
 					t.Fatalf("an unimplemented point was published: %s%s", absent.el, absent.dim)
 				}
 			}

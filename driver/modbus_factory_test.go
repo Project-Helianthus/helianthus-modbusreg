@@ -283,14 +283,7 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plans, err := factory.Plan(semdriver.Config{
-		Instance: "solar-east", Enabled: true, Transport: transport,
-		Options: json.RawMessage(`{"label":"east","family":"sunspec","units":[1],
-			"meter":{"site":"site-east","grid_connections":["grid-east"],"meters":[{"position":6,"role":"grid_connection","grid_connection":"grid-east"}],"freshness":{"policy_id":"test.meter","version":"1.0.0","fresh_for_ns":"10000000","retain_for_ns":"20000000","max_wall_uncertainty_ns":"0"}},
-			"pv":{"system":"solar-array","freshness":{"policy_id":"test.pv","version":"1.0.0","fresh_for_ns":"10000000","retain_for_ns":"20000000","max_wall_uncertainty_ns":"0"}},"storage":{
-			"battery":"battery-east","segments":[{"position":1,"pack":"pack-east"}],
-			"freshness":{"policy_id":"test.storage","version":"1.0.0","fresh_for_ns":"10000000","retain_for_ns":"20000000","max_wall_uncertainty_ns":"0"}}}`),
-	})
+	plans, err := factory.Plan(sunSpecTestConfig(transport))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,6 +331,17 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 	}
 }
 
+func sunSpecTestConfig(transport json.RawMessage) semdriver.Config {
+	return semdriver.Config{
+		Instance: "solar-east", Enabled: true, Transport: transport,
+		Options: json.RawMessage(`{"label":"east","family":"sunspec","units":[1],
+			"meter":{"site":"site-east","grid_connections":["grid-east"],"meters":[{"position":6,"role":"grid_connection","grid_connection":"grid-east"}],"freshness":{"policy_id":"test.meter","version":"1.0.0","fresh_for_ns":"10000000","retain_for_ns":"20000000","max_wall_uncertainty_ns":"0"}},
+			"pv":{"system":"solar-array","freshness":{"policy_id":"test.pv","version":"1.0.0","fresh_for_ns":"10000000","retain_for_ns":"20000000","max_wall_uncertainty_ns":"0"}},"storage":{
+			"battery":"battery-east","segments":[{"position":1,"pack":"pack-east"}],
+			"freshness":{"policy_id":"test.storage","version":"1.0.0","fresh_for_ns":"10000000","retain_for_ns":"20000000","max_wall_uncertainty_ns":"0"}}}`),
+	}
+}
+
 type recordingTCPTestSession struct {
 	growattTestSession
 	methods   map[semdriver.MemberID]semdriver.NativeMethod
@@ -381,7 +385,7 @@ func assertSunSpecStorage(t *testing.T, ctx context.Context, session *recordingT
 	if !soc {
 		t.Fatal("the qualified Model 124 observation did not publish state of charge")
 	}
-	if len(b.SourceUpserts) != 1 || b.SourceUpserts[0].ProfileID != "sunspec" {
+	if len(b.SourceUpserts) != 1 || b.SourceUpserts[0].ProfileID != "sunspec.endpoint" {
 		t.Fatalf("storage did not use the endpoint source: %+v", b.SourceUpserts)
 	}
 	for _, link := range b.IdentityLinkUpserts {

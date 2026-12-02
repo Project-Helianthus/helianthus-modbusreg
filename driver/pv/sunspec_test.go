@@ -86,13 +86,15 @@ func TestUnitsAndAbsence(t *testing.T) {
 	requireQuantity(t, pub, "pv.ac.power_factor", inv, "unit.ratio", "0.95")
 	requireQuantity(t, pub, "pv.ac.aggregate_apparent_power", inv, "unit.volt_ampere", "2600")
 	requireQuantity(t, pub, "pv.ac.aggregate_reactive_power", inv, "unit.volt_ampere_reactive", "-300")
-	requireQuantity(t, pub, "infrastructure.ac.voltage_line_line", inv+".line_ab", "unit.volt", "400")
+	requireQuantity(t, pub, "infrastructure.ac.voltage_line_line", string(pub.node(t, kindLinePair, "line_ab").ID), "unit.volt", "400")
 	requireQuantity(t, pub, "pv.dc.aggregate_current", inv, "unit.ampere", "7")
 	requireQuantity(t, pub, "pv.dc.aggregate_voltage", inv, "unit.volt", "600")
 	requireQuantity(t, pub, "pv.dc.aggregate_power", inv, "unit.watt", "1900")
 	// a point the device does not implement is absent, never zero
-	if _, ok := pub.find("infrastructure.ac.voltage_line_line", inv+".line_bc"); ok {
-		t.Fatal("an unimplemented line voltage was published")
+	for _, node := range pub.Nodes {
+		if node.Key.Kind == kindLinePair && node.Key.Anchor.Slot == "line_bc" {
+			t.Fatal("an unimplemented line voltage was published")
+		}
 	}
 	for _, f := range pub.Facts {
 		if f.Candidate.Key.FactID == "pv.ac.aggregate_active_power" && f.Native.Unit != "W" {

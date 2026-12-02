@@ -74,22 +74,18 @@ func TestReplayCasesPublishTheirExpectedFacts(t *testing.T) {
 			slot := map[string]string{"sunspec": "unit-" + string(rune('0'+c.Unit)) + ".position-2", "emma": "emma-meter"}[c.Kind]
 			for _, e := range c.Expect {
 				node := nodeOf(t, pub, kindMeter, slot)
-				dim := string(node.ID)
 				switch e.Node {
 				case "grid":
 					node = nodeOf(t, pub, kindGridConnection, "gc-1")
-					dim = string(node.ID)
 				case "load":
 					node = nodeOf(t, pub, kindLoad, "emma-site")
-					dim = string(node.ID)
 				case "site-meter":
 					node = nodeOf(t, pub, kindMeter, "emma-site")
-					dim = string(node.ID)
 				}
 				if e.Scope != "" {
-					dim += "." + e.Scope
+					node = meterComponent(t, pub, node, e.Scope)
 				}
-				requireFact(t, pub, node, dim, want{semreg.DefinitionID(e.Element), "", semreg.DefinitionID(e.Unit), e.Value})
+				requireFact(t, pub, node, string(node.ID), want{semreg.DefinitionID(e.Element), "", semreg.DefinitionID(e.Unit), e.Value})
 			}
 			for _, id := range c.Unknown {
 				unknownReason(t, pub, nodeOf(t, pub, kindGridConnection, "gc-1"), semreg.DefinitionID(id))

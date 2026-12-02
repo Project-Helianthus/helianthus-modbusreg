@@ -22,7 +22,7 @@ type tcpOptions struct {
 	Units         []uint8                `json:"units"`
 	Pacing        *tcpPacing             `json:"pacing"`
 	Storage       *sunSpecStorageOptions `json:"storage"`
-	PV            *sunSpecPVOptions      `json:"pv"`
+	PV            *pvOptions             `json:"pv"`
 	Meter         *sunSpecMeterOptions   `json:"meter"`
 	HuaweiStorage *huaweiStorageOptions  `json:"huawei_storage"`
 	HuaweiMeter   *huaweiMeterOptions    `json:"huawei_meter"`
@@ -60,7 +60,7 @@ type huaweiGridPointOption struct {
 	GridConnection string `json:"grid_connection"`
 }
 
-type sunSpecPVOptions struct {
+type pvOptions struct {
 	System    string                 `json:"system"`
 	Freshness semreg.FreshnessPolicy `json:"freshness"`
 }

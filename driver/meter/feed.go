@@ -63,19 +63,22 @@ func (f *feeder) feed(rd reading) error {
 	if !ok {
 		return nil
 	}
-	target, dim := f.node, string(f.node.ID)
+	target := f.node
 	switch row.scope {
 	case onGrid:
 		if f.grid == nil {
 			return nil
 		}
-		target, dim = *f.grid, string(f.grid.ID)
+		target = *f.grid
 	case onPhase:
-		dim = string(f.node.ID) + ".phase_" + row.suffix
+		target, err = f.r.node("resource.phase", "phase_"+row.suffix, &f.node)
 	case onLinePair:
-		dim = string(f.node.ID) + ".line_" + row.suffix
+		target, err = f.r.node("resource.line_pair", "line_"+row.suffix, &f.node)
 	}
-	return f.publish(target, row.el, dim, rd, conv)
+	if err != nil {
+		return err
+	}
+	return f.publish(target, row.el, string(target.ID), rd, conv)
 }
 
 func (f *feeder) publish(target driver.NodeRef, el element, dim string, rd reading, conv factor) error {

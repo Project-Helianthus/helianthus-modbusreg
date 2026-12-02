@@ -14,6 +14,7 @@ const (
 	kindSystem    semreg.DefinitionID = "resource.pv_system"
 	kindInverter  semreg.DefinitionID = "resource.inverter"
 	kindPhase     semreg.DefinitionID = "resource.phase"
+	kindLinePair  semreg.DefinitionID = "resource.line_pair"
 	kindInput     semreg.DefinitionID = "resource.dc_input"
 	kindEquipment semreg.DefinitionID = "resource.equipment"
 

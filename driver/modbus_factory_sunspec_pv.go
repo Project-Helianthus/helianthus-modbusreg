@@ -190,9 +190,9 @@ func (g tcpPublicationGraph) fillFacts(batch *semreg.PublicationBatch, stamp sem
 func tcpResource(namespace string, node tcpPublicationNode, origin semreg.OriginRef) semreg.Resource {
 	anchor := semreg.ResourceAnchor{Class: semreg.AnchorEquipment, Basis: semreg.AnchorNativeSlot, Slot: &node.Key.Anchor.Slot, Evidence: origin.Evidence}
 	switch node.Key.Kind {
-	case "resource.pv_system", "resource.site":
+	case "resource.pv_system", "resource.site", "resource.grid_connection", "resource.load":
 		anchor.Class = semreg.AnchorFunction
-	case "resource.phase", "resource.dc_input", "resource.grid_connection":
+	case "resource.phase", "resource.line_pair", "resource.dc_input":
 		anchor.Class, anchor.Parent = semreg.AnchorComponent, &node.Key.Anchor.Parent
 	}
 	bound := tcpBinding(namespace, *origin.SourceEpochID, node.Ref.ID)

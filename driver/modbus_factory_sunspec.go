@@ -42,7 +42,7 @@ func sunSpecSource(stamp semreg.PublicationBatch) semreg.SourceDescriptor {
 	revision := string(sunspec.ModelsRevisionV1)
 	return semreg.SourceDescriptor{
 		SourceID: stamp.SourceID, SourceEpochID: stamp.SourceEpochID,
-		ProtocolID: "modbus.sunspec", ProfileID: "sunspec", ProfileVersion: "1",
+		ProtocolID: "modbus.sunspec", ProfileID: "sunspec.endpoint", ProfileVersion: "1",
 		RegistryEvidence: semreg.EvidenceRef{
 			Owner: "helianthus-modbusreg", Kind: "registry.sunspec.models",
 			Digest:   semreg.Digest(fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(revision)))),
@@ -145,13 +145,15 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 			Unit: i.config.options.Units[0], Label: i.config.options.Label, Base: sunSpecBase,
 		}},
 	})
-	err = i.writer.Start(ctx, session)
-	if err == nil && sourceEpoch != "" {
-		err = i.observeSunSpec(ctx, session, storagePublisher, pvPublisher, meterPublisher, sourceEpoch)
-	}
-	if err != nil {
+	if err = i.writer.Start(ctx, session); err != nil {
 		i.FenceWithdrawal()
-		return errors.Join(err, i.close(ctx))
+		return errors.Join(fmt.Errorf("start SunSpec native settings: %w", err), i.close(ctx))
+	}
+	if sourceEpoch != "" {
+		if err = i.observeSunSpec(ctx, session, storagePublisher, pvPublisher, meterPublisher, sourceEpoch); err != nil {
+			i.FenceWithdrawal()
+			return errors.Join(err, i.close(ctx))
+		}
 	}
 	return nil
 }
@@ -179,25 +181,30 @@ func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session semdriver.
 	receipt := sunSpecReceipt(snapshot, sourceEpoch, received, i.access.connectedAt)
 	if store != nil {
 		if err := publishSunSpecStorage(ctx, session.Native(), store, snapshot, receipt); err != nil {
-			return err
+			return fmt.Errorf("publish SunSpec storage: %w", err)
 		}
 		if err := i.startStorageLimits(ctx, session, store); err != nil {
-			return err
+			return fmt.Errorf("start SunSpec storage limits: %w", err)
 		}
 	}
 	if meters != nil {
 		if err := publishSunSpecMeter(ctx, session, meters, unit, snapshot, receipt); err != nil {
-			return err
+			return fmt.Errorf("publish SunSpec meter: %w", err)
 		}
 	}
 	if solar != nil {
 		inverter, err := publishSunSpecPV(ctx, session, solar, unit, snapshot, receipt)
-		if err != nil || inverter.Resource == "" {
-			return err
+		if err != nil {
+			return fmt.Errorf("publish SunSpec PV: %w", err)
+		}
+		if inverter.Resource == "" {
+			return nil
 		}
 		inverter.Label = i.config.options.Label
 		i.pvLimits = limits.NewSunSpecPv(limits.Config{Inverters: []limits.Inverter{inverter}, Access: i.access})
-		return i.pvLimits.Start(ctx, session)
+		if err := i.pvLimits.Start(ctx, session); err != nil {
+			return fmt.Errorf("start SunSpec PV limits: %w", err)
+		}
 	}
 	return nil
 }

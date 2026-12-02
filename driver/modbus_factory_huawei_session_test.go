@@ -31,7 +31,7 @@ func TestHuaweiCyclePublishesOnOneSourceWithScopedDerivedInputs(t *testing.T) {
 		plan:   semdriver.InstancePlan{Instance: "site-east", Transports: []semdriver.TransportClaim{{}}},
 		access: &tcpRegisterAccess{connectedAt: started},
 		config: resolvedTCP{options: tcpOptions{
-			Family: "huawei.emma", Label: "east", PV: &sunSpecPVOptions{System: "solar-east", Freshness: freshness},
+			Family: "huawei.emma", Label: "east", PV: &pvOptions{System: "solar-east", Freshness: freshness},
 			HuaweiStorage: &huaweiStorageOptions{EMMASite: "battery-east", Freshness: freshness},
 			HuaweiMeter: &huaweiMeterOptions{Site: "site-east", GridConnections: []string{"grid-east"}, Freshness: freshness,
 				GridPoints: []huaweiGridPointOption{{Slot: "emma-east", GridConnection: "grid-east"}}},
@@ -158,7 +158,7 @@ func TestManagedEMMAPublishesQualifiedSiteFactsFromTCP(t *testing.T) {
 	freshness := semreg.FreshnessPolicy{PolicyID: "test.emma", Version: "1.0.0", FreshForNS: "10000000", RetainForNS: "20000000", MaxWallUncertaintyNS: "0"}
 	options, err := json.Marshal(tcpOptions{
 		Label: "emma-a", Family: "huawei.emma", Units: []uint8{3},
-		PV:            &sunSpecPVOptions{System: "solar-east", Freshness: freshness},
+		PV:            &pvOptions{System: "solar-east", Freshness: freshness},
 		HuaweiStorage: &huaweiStorageOptions{EMMASite: "battery-east", Freshness: freshness},
 	})
 	if err != nil {
