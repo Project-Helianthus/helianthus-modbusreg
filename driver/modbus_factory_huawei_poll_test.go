@@ -29,7 +29,7 @@ func TestManagedHuaweiRefreshesQualifiedObservations(t *testing.T) {
 			served <- err
 			return
 		}
-		defer peer.Close()
+		defer func() { _ = peer.Close() }()
 		served <- serveHuaweiExchanges(peer, []huaweiExchange{dongleWords(1, 40126, 0, 5000), dongleWords(1, 47416, 0, 5000)})
 	}()
 	factory := activeHuaweiFixture{
@@ -42,7 +42,7 @@ func TestManagedHuaweiRefreshesQualifiedObservations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer host.Close(context.Background())
+	defer func() { _ = host.Close(context.Background()) }()
 	if err := host.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

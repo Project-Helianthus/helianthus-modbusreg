@@ -125,5 +125,5 @@ func (a huaweiStorageRegisterImage) Write(ctx context.Context, command huawei.Co
 		}
 		return a.access.ReadHolding(ctx, command.Unit, command.Address, command.Quantity)
 	}
-	return nil, errors.New("Huawei storage setting row was not bound")
+	return nil, errors.New("storage setting row was not bound for Huawei")
 }

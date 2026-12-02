@@ -20,7 +20,7 @@ func TestManagedDonglePublishesQualifiedChildThroughTCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	transport, err := json.Marshal(tcpOperand{Endpoint: "tcp://" + listener.Addr().String(), DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestManagedDonglePublishesQualifiedChildThroughTCP(t *testing.T) {
 			served <- err
 			return
 		}
-		defer peer.Close()
+		defer func() { _ = peer.Close() }()
 		served <- serveHuaweiExchanges(peer, replay)
 	}()
 	session := &recordingTCPTestSession{growattTestSession: growattTestSession{instance: "dongle-east", members: map[string]semdriver.NativeReader{}}}

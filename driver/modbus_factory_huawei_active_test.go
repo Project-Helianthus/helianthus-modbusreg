@@ -22,7 +22,7 @@ func TestManagedHuaweiPowerSettingsReachTheIdentifiedNativeOwners(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	transport, err := json.Marshal(tcpOperand{Endpoint: "tcp://" + listener.Addr().String(), DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestManagedHuaweiPowerSettingsReachTheIdentifiedNativeOwners(t *testing.T) 
 			served <- err
 			return
 		}
-		defer peer.Close()
+		defer func() { _ = peer.Close() }()
 		served <- serveHuaweiExchanges(peer, []huaweiExchange{
 			dongleWords(1, 40126, 0, 5000),
 			dongleWords(1, 47416, 0, 5000),
@@ -57,7 +57,7 @@ func TestManagedHuaweiPowerSettingsReachTheIdentifiedNativeOwners(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer host.Close(context.Background())
+	defer func() { _ = host.Close(context.Background()) }()
 	if err := host.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

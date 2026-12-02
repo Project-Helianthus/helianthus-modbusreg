@@ -35,7 +35,7 @@ func TestManagedTCPRecoveryUsesTheTransportReadBackoff(t *testing.T) {
 			served <- err
 			return
 		}
-		defer next.Close()
+		defer func() { _ = next.Close() }()
 		// Recovery must not replay the earlier request on the new socket.
 		served <- serveHuaweiExchanges(next, []huaweiExchange{dongleWords(1, 200, 17)})
 	}()
@@ -44,7 +44,7 @@ func TestManagedTCPRecoveryUsesTheTransportReadBackoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer access.endpoint.Close()
+	defer func() { _ = access.endpoint.Close() }()
 	old := access.connection
 	before := access.connectedAt
 	if _, err := access.ReadHolding(ctx, 1, 100, 1); err == nil || !access.endpoint.Snapshot().ReconnectRequired {
@@ -93,7 +93,7 @@ func TestManagedTCPRecoversAfterAnUncertainWriteWithoutResending(t *testing.T) {
 			served <- err
 			return
 		}
-		defer next.Close()
+		defer func() { _ = next.Close() }()
 		served <- serveHuaweiExchanges(next, []huaweiExchange{dongleWords(1, 200, 17)})
 	}()
 	resolved := resolvedTCP{tcp: tcpOperand{Endpoint: "tcp://" + listener.Addr().String(), DialTimeout: time.Second}}
@@ -101,7 +101,7 @@ func TestManagedTCPRecoversAfterAnUncertainWriteWithoutResending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer access.endpoint.Close()
+	defer func() { _ = access.endpoint.Close() }()
 	_, err = access.WriteMultiple(ctx, 1, 120, []uint16{1}, func(modbus.RegisterWriteAdmissionRequest) bool { return true })
 	if !modbus.IsRegisterWriteIndeterminate(err) || !access.endpoint.Snapshot().ReconnectRequired {
 		t.Fatalf("no uncertain write or recovery after a lost response: %v", err)

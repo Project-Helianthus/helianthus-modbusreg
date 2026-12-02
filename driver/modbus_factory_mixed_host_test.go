@@ -38,7 +38,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 		if err != nil {
 			return
 		}
-		defer peer.Close()
+		defer func() { _ = peer.Close() }()
 		var count atomic.Int32
 		serveSunSpecRegisters(peer, sunImage, &count)
 	}()
@@ -50,7 +50,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 			emmaServed <- err
 			return
 		}
-		defer peer.Close()
+		defer func() { _ = peer.Close() }()
 		emmaServed <- serveHuaweiExchanges(peer, emmaScript)
 	}()
 	factory := mixedReplayFactory{Factory: new(Factory), battery: growattTestEndpoint(t), started: make(chan mixedStart, 4), charger: make(chan *gen3CurrentReplay, 1)}

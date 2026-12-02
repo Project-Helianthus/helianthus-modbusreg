@@ -35,7 +35,7 @@ func TestManagedSunSpecRefreshesEveryPublishedObservation(t *testing.T) {
 		if err != nil {
 			return
 		}
-		defer peer.Close()
+		defer func() { _ = peer.Close() }()
 		serveSunSpecRegisters(peer, image, &count)
 	}()
 	started := make(chan startObservation, 1)
@@ -45,7 +45,7 @@ func TestManagedSunSpecRefreshesEveryPublishedObservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer host.Close(context.Background())
+	defer func() { _ = host.Close(context.Background()) }()
 	if err := host.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

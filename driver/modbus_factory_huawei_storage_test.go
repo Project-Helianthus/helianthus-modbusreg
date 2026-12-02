@@ -37,7 +37,7 @@ func testManagedHuaweiBatterySettings(t *testing.T, name, family string, script 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	config := semdriver.Config{Instance: name, Enabled: true, Transport: mixedReplayTransport(t, listener), Options: json.RawMessage(fmt.Sprintf(`{
   "label":%q,"family":%q,"units":[3],
   "huawei_storage":{"system":"storage-east","batteries":[{"unit":3,"battery":"battery-east"}],
@@ -50,7 +50,7 @@ func testManagedHuaweiBatterySettings(t *testing.T, name, family string, script 
 			served <- err
 			return
 		}
-		defer peer.Close()
+		defer func() { _ = peer.Close() }()
 		served <- serveHuaweiExchanges(peer, script)
 	}()
 	factory := batteryReplayFactory{Factory: new(Factory), started: make(chan startObservation, 1), provider: make(chan batteryReplayProvider, 1), name: name}
@@ -60,7 +60,7 @@ func testManagedHuaweiBatterySettings(t *testing.T, name, family string, script 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer host.Close(context.Background())
+	defer func() { _ = host.Close(context.Background()) }()
 	if err := host.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
