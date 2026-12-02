@@ -3,6 +3,7 @@ package driver
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -184,7 +185,12 @@ func (s *growattTestSession) Allocate(key semdriver.NodeKey) (semreg.ResourceID,
 		return "", errors.New("allocation escaped its scope")
 	}
 	s.allocations++
-	return semreg.ResourceID("resource:" + string(key.Kind) + ":" + key.Anchor.Slot), nil
+	id := semreg.ResourceID("resource:" + string(key.Kind) + ":" + key.Anchor.Slot)
+	if id.Validate() == nil {
+		return id, nil
+	}
+	digest := sha256.Sum256([]byte(id))
+	return semreg.ResourceID(fmt.Sprintf("resource:%x", digest[:16])), nil
 }
 func (s *growattTestSession) Native() semdriver.NativeRegistry       { return s }
 func (s *growattTestSession) SemanticInput() semdriver.SemanticInput { return s }

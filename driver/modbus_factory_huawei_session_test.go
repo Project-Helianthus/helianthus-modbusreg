@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"slices"
@@ -338,20 +339,20 @@ func TestManagedSDongleRetainsARefusedQualificationWithoutPublishing(t *testing.
 
 func serveHuaweiExchanges(peer net.Conn, exchanges []huaweiExchange) error {
 	var header [7]byte
-	for _, exchange := range exchanges {
+	for index, exchange := range exchanges {
 		if _, err := io.ReadFull(peer, header[:]); err != nil {
 			return err
 		}
 		length := int(binary.BigEndian.Uint16(header[4:6])) - 1
 		if length != len(exchange.request) || header[6] != exchange.unit {
-			return errors.New("unexpected request header")
+			return fmt.Errorf("exchange %d: unexpected request unit or length %d/%d, expected %d/%d", index, header[6], length, exchange.unit, len(exchange.request))
 		}
 		pdu := make([]byte, length)
 		if _, err := io.ReadFull(peer, pdu); err != nil {
 			return err
 		}
 		if !slices.Equal(pdu, exchange.request) {
-			return errors.New("unexpected request PDU")
+			return fmt.Errorf("exchange %d: request %x, expected %x", index, pdu, exchange.request)
 		}
 		binary.BigEndian.PutUint16(header[4:6], uint16(1+len(exchange.response)))
 		if _, err := peer.Write(append(header[:], exchange.response...)); err != nil {
