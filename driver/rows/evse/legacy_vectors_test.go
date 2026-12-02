@@ -8,6 +8,7 @@ import (
 	"github.com/Project-Helianthus/helianthus-modbus/session"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
 	"math/big"
+	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -366,6 +367,9 @@ func TestLegacyResponseRequiresResolvedFreshSource(t *testing.T) {
 			t.Fatalf("resolved response: %+v %v", good, err)
 		}
 		assertNumber(t, good.Candidate.Value, "unit.ampere", big.NewRat(1825, 100))
+		if length == 11 && os.Getenv("MANIFEST_CASE") != "" {
+			recordLegacyAllocation(t, obs, a, good)
+		}
 		for _, change := range []struct {
 			name  string
 			alter func(*reader.LegacyObservation, *roweval.Acquired[LegacySelector])
@@ -398,6 +402,23 @@ func TestLegacyResponseRequiresResolvedFreshSource(t *testing.T) {
 			t.Fatalf("expected ambiguity, got %v", err)
 		}
 	}
+}
+
+func recordLegacyAllocation(t *testing.T, obs reader.LegacyObservation, input roweval.Acquired[LegacySelector], result LegacyEvaluation) {
+	t.Helper()
+	const caseID = "bb04-legacy-fde0-allocation"
+	const rowID = "legacy-fde0-allocated-current"
+	if os.Getenv("MANIFEST_CASE") != caseID || os.Getenv("MANIFEST_ROW") != rowID || os.Getenv("MANIFEST_ASSERTION") != "binding" {
+		t.Fatalf("unexpected legacy allocation comparison case %q", os.Getenv("MANIFEST_CASE"))
+	}
+	fact := result.Candidate
+	t.Logf("MANIFEST_RESULT case=%s row=%s assertion=binding", caseID, rowID)
+	t.Logf("MANIFEST_INPUT raw=%x qualifiers=%s clock=%s state=%s", obs.Wire, input.Template.Quality.Qualification, input.Template.Times.ReceivedAt.ClockID, input.Template.Quality.Assertion)
+	t.Logf("MANIFEST_META origin=%s quality=%s source=%s timing=%s:%s provenance=%s", fact.Origin.OriginID, fact.Quality.Validity, *fact.Origin.SourceID, fact.Times.EvaluateMonotonic.ClockEpochID, fact.Times.EvaluateMonotonic.Nanoseconds, fact.Evidence[0].Kind)
+	t.Logf("MANIFEST_FIELD field=native.allocated_current_centiamperes expected=1825 observed=%d", result.Native.Raw)
+	t.Logf("MANIFEST_FIELD field=binding.key expected=evse.limit.allocated_current observed=%s", fact.Key.FactID)
+	t.Logf("MANIFEST_FIELD field=binding.subject expected=resource:synthetic-connector observed=%s", *fact.Key.Dimensions[0].Value.Text)
+	t.Logf("MANIFEST_FIELD field=binding.value expected=18.25 observed=%s", rational(fact.Value.Quantity.Number).FloatString(2))
 }
 
 type heartbeatBus struct {
