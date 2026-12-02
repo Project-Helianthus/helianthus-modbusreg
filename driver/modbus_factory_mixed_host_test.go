@@ -97,7 +97,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(charger.Instance)], "evse.limit.allocated_current", "evse.limit.configured_current")
 	chargerEndpoint := <-factory.charger
 	assertManagedMixedOperations(t, ctx, sessions, sun, emma, charger, chargerEndpoint)
-	assertManagedGen3DetachedRead(t, ctx, host, sessions[semdriver.InstanceKey(charger.Instance)], chargerEndpoint)
+	assertDetachedChargerReadback(t, ctx, host, sessions[semdriver.InstanceKey(charger.Instance)], chargerEndpoint)
 	assertManagedGrowattRefresh(t, ctx, host, sessions[semdriver.InstanceKey(growatt.Instance)], factory.battery)
 	select {
 	case err := <-emmaServed:
@@ -338,7 +338,7 @@ func (i mixedStartObserver) Start(ctx context.Context, session semdriver.Session
 	return err
 }
 
-func assertManagedGen3DetachedRead(t *testing.T, ctx context.Context, host *runtime.Runtime, session semdriver.Session, endpoint *gen3CurrentReplay) {
+func assertDetachedChargerReadback(t *testing.T, ctx context.Context, host *runtime.Runtime, session semdriver.Session, endpoint *gen3CurrentReplay) {
 	t.Helper()
 	before := endpoint.requests.Load()
 	cut, err := host.Cut(ctx)
