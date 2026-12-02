@@ -280,7 +280,7 @@ func (p *Publisher) candidateID(st stamp, pl plan, binding semreg.NativeBindingI
 }
 
 func wall(t time.Time) semreg.TimePoint {
-	return semreg.TimePoint{UnixNanoseconds: semreg.Int64(strconv.FormatInt(t.UTC().UnixNano(), 10)), ClockID: "clock.utc", UncertaintyNS: "0"}
+	return semreg.TimePoint{UnixNanoseconds: semreg.Int64(strconv.FormatInt(t.UTC().UnixNano(), 10)), ClockID: "wall.utc", UncertaintyNS: "0"}
 }
 
 func factKey(dim semreg.DefinitionID, element semreg.DefinitionID, node allocated) semreg.FactKey {
@@ -308,6 +308,11 @@ func (p *Publisher) observedCandidate(st stamp, pl plan, binding semreg.NativeBi
 	family, h := p.candidateHash(st, pl, binding, n, f.element)
 	id := semreg.CandidateID("candidate:" + family + ":" + h)
 	mono := semreg.MonotonicPoint{ClockEpochID: semreg.ClockEpochID(pl.receipt.ClockEpoch), Nanoseconds: semreg.Uint64(strconv.FormatInt(pl.receipt.Mono.Nanoseconds(), 10))}
+	received := wall(pl.receipt.Wall)
+	// SunSpec polling and readback use the same local UTC clock as the host.
+	if pl.profile == sunspecProfile {
+		received.ClockID = "clock.utc"
+	}
 	value := f.value
 	source := st.source
 	epoch := st.epoch
@@ -317,7 +322,7 @@ func (p *Publisher) observedCandidate(st stamp, pl plan, binding semreg.NativeBi
 		CandidateID: id, Key: factKey(f.dim, f.element, n), Value: &value,
 		Quality: semreg.Quality{Assertion: semreg.AssertionObserved, Qualification: semreg.QualificationQualified, Promotion: semreg.PromotionPromoted,
 			Validity: semreg.ValidityGood, Availability: semreg.AvailabilityAvailable, Freshness: semreg.FreshnessFresh, Reasons: []semreg.DefinitionID{}},
-		Times:           semreg.Times{ReceivedAt: wall(pl.receipt.Wall), ReceiptMonotonic: mono, EvaluatedAt: wall(pl.receipt.Wall), EvaluateMonotonic: mono},
+		Times:           semreg.Times{ReceivedAt: received, ReceiptMonotonic: mono, EvaluatedAt: received, EvaluateMonotonic: mono},
 		FreshnessPolicy: p.cfg.Freshness, BindingID: &bound, SourceEpochID: &epoch, DriverGeneration: &generation,
 		Origin: semreg.OriginRef{OriginID: semreg.OriginID("origin:" + family + ":" + h), Kind: semreg.OriginNativeObservation,
 			SourceID: &source, SourceEpochID: &epoch, BindingID: &bound, Evidence: refs},
