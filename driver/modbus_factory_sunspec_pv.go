@@ -24,7 +24,7 @@ func publishSunSpecPV(ctx context.Context, session semdriver.Session, owner *pv.
 		return inverter, err
 	}
 	reading := sunSpecEvidence("evidence.sunspec.register_acquisition", strings.Join(receipt.Evidence, "\n"))
-	template := sunSpecFactTemplate(stamp, reading, receipt)
+	template := tcpFactTemplate(stamp, reading, receipt)
 	publication, err := owner.Publish(pv.Input{SunSpec: []pv.SunSpecUnit{{Unit: unit, Snapshot: snapshot}}, Template: template})
 	if err != nil {
 		return inverter, err
@@ -40,14 +40,14 @@ func publishSunSpecPV(ctx context.Context, session semdriver.Session, owner *pv.
 		return inverter, err
 	}
 	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
-		graph := sunSpecGraph{family: "pv", profile: "sunspec.inverter.monitoring"}
+		graph := tcpPublicationGraph{family: "pv", profile: "sunspec.inverter.monitoring"}
 		for _, node := range publication.Nodes {
-			graph.nodes = append(graph.nodes, sunSpecGraphNode(node))
+			graph.nodes = append(graph.nodes, tcpPublicationNode(node))
 		}
 		for _, fact := range publication.Facts {
-			graph.facts = append(graph.facts, sunSpecGraphFact{resource: fact.Node.ID, candidate: fact.Candidate})
+			graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
 		}
-		graph.fillBatch(batch, stamp, template.Origin, existingSunSpecResources(cut))
+		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
 	})
 	if err != nil {
 		return inverter, err
@@ -66,7 +66,7 @@ func publishSunSpecPV(ctx context.Context, session semdriver.Session, owner *pv.
 	if len(snapshot.ByModelID(1)) == 1 {
 		for _, node := range publication.Nodes {
 			if node.Key.Kind == "resource.inverter" {
-				inverter = limits.Inverter{Unit: unit, Base: sunSpecBase, Resource: node.Ref.ID, Binding: sunSpecBinding("pv", stamp.SourceEpochID, node.Ref.ID)}
+				inverter = limits.Inverter{Unit: unit, Base: sunSpecBase, Resource: node.Ref.ID, Binding: tcpBinding("sunspec-pv", stamp.SourceEpochID, node.Ref.ID)}
 				break
 			}
 		}
@@ -74,7 +74,7 @@ func publishSunSpecPV(ctx context.Context, session semdriver.Session, owner *pv.
 	return inverter, nil
 }
 
-func sunSpecFactTemplate(stamp semreg.PublicationBatch, reading semreg.EvidenceRef, receipt storage.Receipt) semreg.FactCandidate {
+func tcpFactTemplate(stamp semreg.PublicationBatch, reading semreg.EvidenceRef, receipt storage.Receipt) semreg.FactCandidate {
 	binding := semreg.NativeBindingID("binding:sunspec:acquisition")
 	wall := semreg.TimePoint{ClockID: "wall.utc", UnixNanoseconds: semreg.Int64(strconv.FormatInt(receipt.Wall.UnixNano(), 10)), UncertaintyNS: "0"}
 	mono := semreg.MonotonicPoint{ClockEpochID: semreg.ClockEpochID(receipt.ClockEpoch), Nanoseconds: semreg.Uint64(strconv.FormatInt(receipt.Mono.Nanoseconds(), 10))}
@@ -89,34 +89,50 @@ func sunSpecFactTemplate(stamp semreg.PublicationBatch, reading semreg.EvidenceR
 	}
 }
 
-type sunSpecGraph struct {
-	family  string
-	profile semreg.DefinitionID
-	nodes   []sunSpecGraphNode
-	facts   []sunSpecGraphFact
+type tcpPublicationGraph struct {
+	protocol string
+	registry semreg.EvidenceRef
+	family   string
+	profile  semreg.DefinitionID
+	nodes    []tcpPublicationNode
+	facts    []tcpPublicationFact
 }
 
-type sunSpecGraphNode struct {
+type tcpPublicationNode struct {
 	Key semdriver.NodeKey
 	Ref semdriver.NodeRef
 }
 
-type sunSpecGraphFact struct {
+type tcpPublicationFact struct {
 	resource  semreg.ResourceID
 	candidate semreg.FactCandidate
 }
 
-func (g sunSpecGraph) fillBatch(batch *semreg.PublicationBatch, stamp semreg.PublicationBatch, origin semreg.OriginRef, existing map[semreg.ResourceID]bool) {
+func (g tcpPublicationGraph) namespace() string {
+	if g.protocol == "" {
+		return "sunspec-" + g.family
+	}
+	return g.protocol + "-" + g.family
+}
+
+func (g tcpPublicationGraph) fillBatch(batch *semreg.PublicationBatch, stamp semreg.PublicationBatch, origin semreg.OriginRef, existing map[semreg.ResourceID]bool) {
 	source := sunSpecSource(stamp)
+	if g.protocol != "" {
+		source.ProtocolID = semreg.DefinitionID(g.protocol)
+	}
 	source.ProfileID = g.profile
-	source.RegistryEvidence = sunSpecEvidence(semreg.DefinitionID("registry."+g.profile), string(sunspec.ModelsRevisionV1))
+	source.RegistryEvidence = g.registry
+	if g.protocol == "" {
+		source.RegistryEvidence = sunSpecEvidence(semreg.DefinitionID("registry."+g.profile), string(sunspec.ModelsRevisionV1))
+	}
 	batch.SourceUpserts = append(batch.SourceUpserts, source)
 	for _, node := range g.nodes {
 		resource := node.Ref.ID
-		bound := sunSpecBinding(g.family, stamp.SourceEpochID, resource)
-		native := sunSpecEvidence("evidence.sunspec.native_binding", string(resource))
+		bound := tcpBinding(g.namespace(), stamp.SourceEpochID, resource)
+		native := sunSpecEvidence("evidence.modbus.native_binding", string(resource))
+		native.Contract = source.RegistryEvidence.Contract
 		if !existing[resource] {
-			batch.ResourceUpserts = append(batch.ResourceUpserts, sunSpecResource(g.family, node, origin))
+			batch.ResourceUpserts = append(batch.ResourceUpserts, tcpResource(g.namespace(), node, origin))
 		}
 		batch.BindingUpserts = append(batch.BindingUpserts, semreg.NativeBinding{
 			BindingID: bound, AssetID: stamp.AssetID, SourceID: stamp.SourceID, SourceEpochID: stamp.SourceEpochID,
@@ -137,19 +153,19 @@ func (g sunSpecGraph) fillBatch(batch *semreg.PublicationBatch, stamp semreg.Pub
 	})
 }
 
-func (g sunSpecGraph) fillFacts(batch *semreg.PublicationBatch, stamp semreg.PublicationBatch) {
+func (g tcpPublicationGraph) fillFacts(batch *semreg.PublicationBatch, stamp semreg.PublicationBatch) {
 	for _, fact := range g.facts {
 		candidate := fact.candidate
-		bound := sunSpecBinding(g.family, stamp.SourceEpochID, fact.resource)
+		bound := tcpBinding(g.namespace(), stamp.SourceEpochID, fact.resource)
 		digest := sha256.Sum256([]byte(string(stamp.SourceEpochID) + "\x00" + string(candidate.CandidateID)))
-		candidate.CandidateID = semreg.CandidateID(fmt.Sprintf("candidate:sunspec-%s:%x", g.family, digest))
+		candidate.CandidateID = semreg.CandidateID(fmt.Sprintf("candidate:%s:%x", g.namespace(), digest))
 		candidate.Origin.OriginID = semreg.OriginID(fmt.Sprintf("origin:sunspec-%s:%x", g.family, digest))
 		candidate.BindingID, candidate.Origin.BindingID = &bound, &bound
 		batch.FactUpserts = append(batch.FactUpserts, candidate)
 	}
 }
 
-func sunSpecResource(family string, node sunSpecGraphNode, origin semreg.OriginRef) semreg.Resource {
+func tcpResource(namespace string, node tcpPublicationNode, origin semreg.OriginRef) semreg.Resource {
 	anchor := semreg.ResourceAnchor{Class: semreg.AnchorEquipment, Basis: semreg.AnchorNativeSlot, Slot: &node.Key.Anchor.Slot, Evidence: origin.Evidence}
 	switch node.Key.Kind {
 	case "resource.pv_system", "resource.site":
@@ -157,9 +173,9 @@ func sunSpecResource(family string, node sunSpecGraphNode, origin semreg.OriginR
 	case "resource.phase", "resource.dc_input", "resource.grid_connection":
 		anchor.Class, anchor.Parent = semreg.AnchorComponent, &node.Key.Anchor.Parent
 	}
-	bound := sunSpecBinding(family, *origin.SourceEpochID, node.Ref.ID)
+	bound := tcpBinding(namespace, *origin.SourceEpochID, node.Ref.ID)
 	origin.BindingID = &bound
-	origin.OriginID = semreg.OriginID(fmt.Sprintf("origin:sunspec-%s:%x", family, sha256.Sum256([]byte(node.Ref.ID))))
+	origin.OriginID = semreg.OriginID(fmt.Sprintf("origin:%s:%x", namespace, sha256.Sum256([]byte(node.Ref.ID))))
 	if node.Key.Kind == "resource.site" || node.Key.Kind == "resource.grid_connection" {
 		evidence := sunSpecEvidence("evidence.operator.configuration", string(node.Key.Anchor.Parent)+"\x00"+node.Key.Anchor.Slot)
 		origin = semreg.OriginRef{OriginID: origin.OriginID, Kind: semreg.OriginOperator, Evidence: []semreg.EvidenceRef{evidence}}
@@ -168,8 +184,8 @@ func sunSpecResource(family string, node sunSpecGraphNode, origin semreg.OriginR
 	return semreg.Resource{ResourceID: node.Ref.ID, Kind: node.Key.Kind, Anchor: anchor, State: semreg.ResourceCurrent, Origin: origin, Revision: "1"}
 }
 
-func sunSpecBinding(family string, epoch semreg.SourceEpochID, resource semreg.ResourceID) semreg.NativeBindingID {
-	return semreg.NativeBindingID(fmt.Sprintf("binding:sunspec-%s:%x", family, sha256.Sum256([]byte(string(epoch)+"\x00"+string(resource)))))
+func tcpBinding(namespace string, epoch semreg.SourceEpochID, resource semreg.ResourceID) semreg.NativeBindingID {
+	return semreg.NativeBindingID(fmt.Sprintf("binding:%s:%x", namespace, sha256.Sum256([]byte(string(epoch)+"\x00"+string(resource)))))
 }
 
 func sunSpecEvidence(kind semreg.DefinitionID, value string) semreg.EvidenceRef {
@@ -177,7 +193,7 @@ func sunSpecEvidence(kind semreg.DefinitionID, value string) semreg.EvidenceRef 
 		Redaction: semreg.RedactionNone, Digest: semreg.Digest(fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(value))))}
 }
 
-func existingSunSpecResources(cut semdriver.SemanticCut) map[semreg.ResourceID]bool {
+func existingTCPResources(cut semdriver.SemanticCut) map[semreg.ResourceID]bool {
 	existing := map[semreg.ResourceID]bool{}
 	for _, snapshot := range cut.Snapshots {
 		for _, resource := range snapshot.Resources {

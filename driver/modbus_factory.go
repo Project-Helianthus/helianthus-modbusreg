@@ -89,8 +89,11 @@ func (f *Factory) Construct(_ context.Context, plan semdriver.InstancePlan) (sem
 	if record.growatt != nil {
 		return &growattInstance{instance: plan.Instance, config: *record.growatt, open: openGrowatt}, nil
 	}
-	if record.tcp.options.Family == "sunspec" {
+	switch record.tcp.options.Family {
+	case "sunspec":
 		return &sunSpecInstance{instance: plan.Instance, config: *record.tcp}, nil
+	case "huawei.smartlogger", "huawei.sdongle", "huawei.emma":
+		return newHuaweiInstance(plan, *record.tcp)
 	}
 	return nil, errors.New("the configured Modbus TCP family has no managed composition")
 }

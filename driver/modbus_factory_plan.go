@@ -30,9 +30,6 @@ func planModbus(config semdriver.Config, options tcpOptions) (semdriver.Instance
 		}
 	}
 	if options.PV != nil {
-		if options.Family != "sunspec" {
-			return semdriver.InstancePlan{}, resolvedTCP{}, errors.New("the configured PV publisher requires the SunSpec family")
-		}
 		if err := options.PV.Freshness.Validate(); err != nil {
 			return semdriver.InstancePlan{}, resolvedTCP{}, err
 		}

@@ -32,7 +32,7 @@ func publishSunSpecMeter(ctx context.Context, session semdriver.Session, owner *
 		return err
 	}
 	reading := sunSpecEvidence("evidence.sunspec.register_acquisition", strings.Join(receipt.Evidence, "\n"))
-	template := sunSpecFactTemplate(stamp, reading, receipt)
+	template := tcpFactTemplate(stamp, reading, receipt)
 	publication, err := owner.Publish(meter.Input{SunSpec: []meter.SunSpecUnit{{Unit: unit, Snapshot: snapshot}}, Template: template})
 	if err != nil {
 		return err
@@ -48,14 +48,14 @@ func publishSunSpecMeter(ctx context.Context, session semdriver.Session, owner *
 		return err
 	}
 	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
-		graph := sunSpecGraph{family: "meter", profile: "sunspec.meter.monitoring"}
+		graph := tcpPublicationGraph{family: "meter", profile: "sunspec.meter.monitoring"}
 		for _, node := range publication.Nodes {
-			graph.nodes = append(graph.nodes, sunSpecGraphNode(node))
+			graph.nodes = append(graph.nodes, tcpPublicationNode(node))
 		}
 		for _, fact := range publication.Facts {
-			graph.facts = append(graph.facts, sunSpecGraphFact{resource: fact.Node.ID, candidate: fact.Candidate})
+			graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
 		}
-		graph.fillBatch(batch, stamp, template.Origin, existingSunSpecResources(cut))
+		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
 	})
 	if err != nil {
 		return err
