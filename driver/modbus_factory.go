@@ -91,7 +91,7 @@ func (f *Factory) Construct(_ context.Context, plan semdriver.InstancePlan) (sem
 		return &growattInstance{instance: plan.Instance, config: *record.growatt, open: openGrowatt}, nil
 	}
 	if record.gen3 != nil {
-		return &gen3Instance{options: *record.gen3}, nil
+		return &gen3Instance{instance: plan.Instance, options: *record.gen3}, nil
 	}
 	switch record.tcp.options.Family {
 	case "sunspec":

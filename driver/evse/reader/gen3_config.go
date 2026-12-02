@@ -11,6 +11,7 @@ import (
 	modbusreg "github.com/Project-Helianthus/helianthus-modbusreg"
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
 // ChargerBaud is the serial rate of the Gen3 charger; its format is 8N1 and none
@@ -295,6 +296,8 @@ func (c ChargerConfig) acquisitionConfig(deps ChargerDeps) (tesla.Gen3ReadAcquis
 // ChargerDeps are the collaborators the host supplies: the activation driver, the
 // endpoint opener (nil opens the production endpoint) and the clock.
 type ChargerDeps struct {
+	// Identity allocates the configured graph in a managed session.
+	Identity   driver.ResourceIdentity
 	Activation tesla.HSCActivationDriver
 	Open       tesla.Gen3ReadEndpointOpener
 	Now        func() time.Time

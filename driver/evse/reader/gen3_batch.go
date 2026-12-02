@@ -33,7 +33,14 @@ func (r *ChargerReader) batch(view View, at At) (semreg.PublicationBatch, map[se
 		GenerationFences: []semreg.GenerationFence{},
 	}
 	if r.seq == 0 {
-		b.BindingUpserts = append(b.BindingUpserts, p.binding(r.cfg.Version, r.cfg.Node, r.cfg.Endpoint))
+		binding := p.binding(r.cfg.Version, r.cfg.Node, r.cfg.Endpoint)
+		b.BindingUpserts = append(b.BindingUpserts, binding)
+		if p.SourceStartedAt.ClockID != "" {
+			b.SourceUpserts = append(b.SourceUpserts, p.sourceDescriptor(binding, r.cfg.Version))
+		}
+		if p.evseResource != "" {
+			b.IdentityLinkUpserts = append(b.IdentityLinkUpserts, semreg.IdentityLink{AssetID: p.Asset, BindingID: binding.BindingID, State: semreg.LinkQualified, Revision: "1", Resource: &p.evseResource, Basis: p.graphOrigin("binding", string(p.evseResource)).Evidence})
+		}
 		if !r.graph.empty() {
 			b.ResourceUpserts = append(b.ResourceUpserts, r.graph.resources...)
 			b.RelationUpserts = append(b.RelationUpserts, r.graph.relations...)

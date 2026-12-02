@@ -4,6 +4,7 @@ import (
 	"sort"
 
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
 const evidenceGraph semreg.DefinitionID = "operator.configuration.charger_graph"
@@ -23,6 +24,8 @@ func (p ChargerPublication) graphOrigin(parts ...string) semreg.OriginRef {
 type graphRecords struct {
 	resources []semreg.Resource
 	relations []semreg.RelationInstance
+	evse      semreg.ResourceID
+	connector semreg.ResourceID
 }
 
 func (g graphRecords) empty() bool { return len(g.resources) == 0 && len(g.relations) == 0 }
@@ -32,9 +35,9 @@ func (g graphRecords) empty() bool { return len(g.resources) == 0 && len(g.relat
 // EVSE and the meter, and the configured slot for a connector. No native
 // identity is proven for any of them. A graph that was not configured states
 // nothing.
-func (p ChargerPublication) graphRecords(plan GraphPlan) graphRecords {
+func (p ChargerPublication) graphRecords(plan GraphPlan, identity driver.ResourceIdentity) (graphRecords, error) {
 	if len(plan.Resources) == 0 {
-		return graphRecords{}
+		return graphRecords{}, nil
 	}
 	type endKey struct{ kind, label string }
 	ids := map[endKey]semreg.ResourceID{}
@@ -58,7 +61,10 @@ func (p ChargerPublication) graphRecords(plan GraphPlan) graphRecords {
 			copied := *parent
 			parent, parentID = &copied, copied
 		}
-		id := p.graphID(r.Kind, parentID, slot)
+		id, err := p.resourceID(identity, r.Kind, parentID, slot)
+		if err != nil {
+			return graphRecords{}, err
+		}
 		origin := p.graphOrigin(r.Kind, string(parentID), slot)
 		text := slot
 		anchor = semreg.ResourceAnchor{Class: class, Basis: semreg.AnchorOperatorSlot, Parent: parent, Slot: &text, Evidence: origin.Evidence}
@@ -70,6 +76,11 @@ func (p ChargerPublication) graphRecords(plan GraphPlan) graphRecords {
 			station = id
 		case KindEVSE:
 			evse = id
+			out.evse = id
+		case KindConn:
+			if r.Label == p.Connector {
+				out.connector = id
+			}
 		}
 	}
 	for _, r := range plan.Relations {
@@ -84,7 +95,15 @@ func (p ChargerPublication) graphRecords(plan GraphPlan) graphRecords {
 		keys[i] = relationSortKey(r)
 	}
 	sort.Sort(relationOrder{out.relations, keys})
-	return out
+	return out, nil
+}
+
+func (p ChargerPublication) resourceID(identity driver.ResourceIdentity, kind string, parent semreg.ResourceID, slot string) (semreg.ResourceID, error) {
+	if identity == nil {
+		return p.graphID(kind, parent, slot), nil
+	}
+	scope := identity.Scope()
+	return identity.Allocate(driver.NodeKey{Installation: scope.Installation, Driver: scope.Driver, Instance: scope.Instance, Kind: semreg.DefinitionID(kind), Anchor: driver.AnchorKey{Parent: parent, Slot: slot}})
 }
 
 func relationSortKey(r semreg.RelationInstance) string {

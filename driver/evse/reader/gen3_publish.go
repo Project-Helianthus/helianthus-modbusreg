@@ -41,6 +41,10 @@ type ChargerPublication struct {
 	// the origin from the candidate. A successor incarnation leaves it unset and
 	// scopes every identifier by its epoch and generation.
 	FirstIncarnation bool
+	// SourceStartedAt is the managed session stamp on the first source publication.
+	SourceStartedAt   semreg.TimePoint
+	evseResource      semreg.ResourceID
+	connectorResource semreg.ResourceID
 }
 
 // Capability binds one read or setter capability to the service the pack names.
@@ -126,7 +130,13 @@ func (p ChargerPublication) receiptEpoch(r Receipt) semreg.ClockEpochID {
 
 func (p ChargerPublication) subject(role Role) (semreg.DefinitionID, string) {
 	if role == RoleConnector {
+		if p.connectorResource != "" {
+			return "evse.dimension.connector", string(p.connectorResource)
+		}
 		return "evse.dimension.connector", p.Connector
+	}
+	if p.evseResource != "" {
+		return "evse.dimension.evse", string(p.evseResource)
 	}
 	return "evse.dimension.evse", p.EVSE
 }
@@ -230,8 +240,25 @@ func (p ChargerPublication) binding(version string, node byte, endpoint string) 
 		State:            semreg.BindingCurrent, Revision: "1"}
 }
 
+func (p ChargerPublication) sourceDescriptor(binding semreg.NativeBinding, version string) semreg.SourceDescriptor {
+	return semreg.SourceDescriptor{
+		SourceID: p.Source, SourceEpochID: p.Epoch,
+		ProtocolID: "modbus_fc100", ProfileID: semreg.DefinitionID("tesla.wc3." + versionToken(version) + ".current_limit"), ProfileVersion: semreg.VersionLabel(version),
+		RegistryEvidence: binding.NativeResource, StartedAt: p.SourceStartedAt, State: semreg.SourceCurrent, Revision: "1",
+	}
+}
+
 func (p ChargerPublication) service(c Capability) semreg.ServiceInstance {
+	resource := p.evseResource
+	if c.Service == ReadConnector.Service {
+		resource = p.connectorResource
+	}
+	var target *semreg.ResourceID
+	if resource != "" {
+		target = &resource
+	}
 	return semreg.ServiceInstance{
+		Resource:   target,
 		InstanceID: semreg.ServiceInstanceID(opaque("service:tesla-wc3", p.scoped(c.Service)...)),
 		AssetID:    p.Asset, Definition: defRef(c.Service), BindingID: p.bindingID(), SourceEpochID: p.Epoch,
 		DriverGeneration: p.uint64(p.Generation), Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable, Revision: "1",

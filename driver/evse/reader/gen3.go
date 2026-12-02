@@ -97,7 +97,14 @@ func NewChargerReader(cfg ChargerConfig, pub ChargerPublication, deps ChargerDep
 			return nil, &ConfigError{"publication.graph", err.Error()}
 		}
 		plan = pub.Graph.Plan()
-		graph = pub.graphRecords(plan)
+		records, err := pub.graphRecords(plan, deps.Identity)
+		if err != nil {
+			return nil, &ConfigError{"publication.graph", err.Error()}
+		}
+		graph = records
+		if deps.Identity != nil {
+			pub.evseResource, pub.connectorResource = records.evse, records.connector
+		}
 		for _, resource := range graph.resources {
 			if err := resource.Validate(); err != nil {
 				return nil, &ConfigError{"publication.graph", err.Error()}

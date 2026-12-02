@@ -60,10 +60,11 @@ func planCharger(config semdriver.Config, options *gen3Options) (semdriver.Insta
 }
 
 type gen3Instance struct {
-	options gen3Options
-	open    tesla.Gen3ReadEndpointOpener
-	fenced  atomic.Bool
-	reader  atomic.Pointer[reader.ChargerReader]
+	instance semdriver.InstanceKey
+	options  gen3Options
+	open     tesla.Gen3ReadEndpointOpener
+	fenced   atomic.Bool
+	reader   atomic.Pointer[reader.ChargerReader]
 }
 
 func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) error {
@@ -79,12 +80,19 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 		return err
 	}
 	options := i.options
+	var identity semdriver.ResourceIdentity
+	if !options.Graph.IsZero() {
+		identity, err = resourceIdentity(session, i.instance)
+		if err != nil {
+			return err
+		}
+	}
 	activation := gen3ActivationDriver{endpoint: options.Charger.Endpoint, window: options.Charger.ActivationTimeout, bounds: options.Activation, fenced: &i.fenced}
 	charger, err := reader.NewChargerReader(options.Charger, reader.ChargerPublication{
-		Asset: stamp.AssetID, Source: stamp.SourceID, Epoch: stamp.SourceEpochID, Generation: generation,
+		Asset: stamp.AssetID, Source: stamp.SourceID, Epoch: stamp.SourceEpochID, Generation: generation, SourceStartedAt: stamp.ObservedAt,
 		ClockEpoch: semreg.ClockEpochID(fmt.Sprintf("clock:tesla-gen3:%x", sha256.Sum256([]byte(stamp.SourceEpochID)))),
 		EVSE:       options.EVSE, Connector: options.Connector, Policy: options.Freshness, Graph: options.Graph, FirstIncarnation: generation == 1,
-	}, reader.ChargerDeps{Activation: activation, Open: i.open})
+	}, reader.ChargerDeps{Activation: activation, Open: i.open, Identity: identity})
 	if err != nil {
 		return err
 	}
