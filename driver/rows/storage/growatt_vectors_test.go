@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
@@ -56,8 +57,8 @@ func TestGrowattUsesAcquiredDiagnosticSlicesAndRawStatus(t *testing.T) {
 		{Offset: 0x0022, Bit: 0, Name: "cell_overvoltage_warning", Set: false},
 		{Offset: 0x0108, Bit: 9, Name: "mosfet_overtemperature_protection", Set: false},
 	}
-	if !reflect.DeepEqual(status.Conditions, wantConditions) {
-		t.Fatalf("undefined status bits became named conditions: %+v", status.Conditions)
+	if !slices.Equal(growattIndependentConditions(status.Conditions), wantConditions) {
+		t.Fatalf("independent status conditions differ: %+v", status.Conditions)
 	}
 	if !reflect.DeepEqual(status, s.Status.StatusWords) {
 		t.Fatalf("row changed the producer's status words: got %+v, want %+v", status, s.Status.StatusWords)
@@ -188,7 +189,7 @@ func TestGrowattWarningAndProtectionCandidates(t *testing.T) {
 				wantConditions = append(wantConditions, growatt.BMSNamedBit{Offset: 0x0022, Bit: 0, Name: "cell_overvoltage_warning", Set: tc.warning == "present"})
 			}
 			wantConditions = append(wantConditions, growatt.BMSNamedBit{Offset: 0x0108, Bit: 9, Name: "mosfet_overtemperature_protection", Set: tc.protection == "active"})
-			if !reflect.DeepEqual(view.Conditions, wantConditions) || !reflect.DeepEqual(view, status.Status.StatusWords) {
+			if !slices.Equal(growattIndependentConditions(view.Conditions), wantConditions) || !reflect.DeepEqual(view, status.Status.StatusWords) {
 				t.Fatalf("native conditions expected=%+v observed=%+v", wantConditions, view.Conditions)
 			}
 			for _, row := range []struct {
@@ -324,4 +325,15 @@ func assertGrowattCondition(t *testing.T, status producer.NativeStatus, offset, 
 		t.Fatalf("caller metadata expected=%s observed=%s", wantMetadata, gotMetadata)
 	}
 	t.Logf("caller metadata expected=%s observed=%s", wantMetadata, gotMetadata)
+}
+
+func growattIndependentConditions(conditions []growatt.BMSNamedBit) []growatt.BMSNamedBit {
+	var independent []growatt.BMSNamedBit
+	for _, condition := range conditions {
+		switch condition.Name {
+		case "cell_overvoltage_warning", "mosfet_overtemperature_protection":
+			independent = append(independent, condition)
+		}
+	}
+	return independent
 }

@@ -1,30 +1,34 @@
 package growatt
 
 import (
+	"maps"
 	"reflect"
+	"slices"
 	"testing"
 )
 
 func TestGrowattBMSStatusWordsNamedConditions(t *testing.T) {
-	for _, row := range growattBMSConditionRows {
-		input := validGrowattBMSTypedReadOnlyInput()
-		word := uint16(1) << row.Bit
-		growattBMSSetWord(&input, row.Offset, word)
-		status, err := DecodeGrowattBMSTypedReadOnlyStatus(input)
-		if err != nil {
-			t.Fatalf("bit %s: %v", row.Name, err)
-		}
-		found := false
-		for _, condition := range status.StatusWords.Conditions {
-			if condition.Offset == row.Offset && condition.Bit == row.Bit && condition.Name == row.Name && condition.Set {
-				found = true
-			}
-			if condition.Set && (condition.Offset != row.Offset || condition.Bit != row.Bit) {
-				t.Fatalf("bit %s also set %#v", row.Name, condition)
-			}
-		}
-		if !found {
-			t.Fatalf("bit %s was not named", row.Name)
+	for _, entry := range growattBMSConditionWords {
+		for index, name := range entry.names {
+			t.Run(name, func(t *testing.T) {
+				input := validGrowattBMSTypedReadOnlyInput()
+				bit := uint8(index)
+				growattBMSSetWord(&input, entry.offset, uint16(1)<<bit)
+				status, err := DecodeGrowattBMSTypedReadOnlyStatus(input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var set []BMSNamedBit
+				for _, condition := range status.StatusWords.Conditions {
+					if condition.Set {
+						set = append(set, condition)
+					}
+				}
+				want := []BMSNamedBit{{entry.offset, bit, name, true}}
+				if !slices.Equal(set, want) {
+					t.Fatalf("set conditions = %+v, want %+v", set, want)
+				}
+			})
 		}
 	}
 }
@@ -76,7 +80,7 @@ func TestGrowattBMSStatusWordsFlagsExtensionAndRawBit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(status.StatusWords.Conditions) != len(growattBMSConditionRows) {
+	if len(status.StatusWords.Conditions) != 14+16+11 {
 		t.Fatal("undefined bit became a condition")
 	}
 	raw, ok := bmsRawWord(status.StatusWords.RawWords, 0x0012)
@@ -160,7 +164,7 @@ func TestGrowattBMSStatusWordsQualifiedWarningAndProtection(t *testing.T) {
 			growattBMSSetWord(&input, 0x0022, tc.base)
 			growattBMSSetWord(&input, 0x0108, tc.extension)
 			status, err := DecodeGrowattBMSTypedReadOnlyStatus(input)
-			if err != nil || !reflect.DeepEqual(status.StatusWords.Conditions, tc.want) {
+			if err != nil || !slices.Equal(growattIndependentConditions(status.StatusWords.Conditions), tc.want) {
 				t.Fatalf("conditions expected=%+v observed=%+v error=%v", tc.want, status.StatusWords.Conditions, err)
 			}
 			for offset, want := range map[uint16]uint16{0x0022: tc.base, 0x0108: tc.extension} {
@@ -188,7 +192,7 @@ func TestGrowattBMSStatusWordsRequireObservedConditionWord(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			words := map[uint16][]uint16{0x000d: make([]uint16, tc.base), 0x0100: make([]uint16, tc.extension)}
-			if got := growattBMSStatusWords(words).Conditions; !reflect.DeepEqual(got, tc.want) {
+			if got := growattIndependentConditions(growattBMSStatusWords(words).Conditions); !slices.Equal(got, tc.want) {
 				t.Fatalf("conditions expected=%+v observed=%+v", tc.want, got)
 			}
 		})
@@ -217,14 +221,15 @@ func TestGrowattBMSStatusWordsRejectMissingOrInvalidSlices(t *testing.T) {
 
 func TestGrowattStatusConditionsRetainUndecodedSetBits(t *testing.T) {
 	input := validGrowattBMSTypedReadOnlyInput()
-	growattBMSSetWord(&input, 0x0022, 0x0005)
+	growattBMSSetWord(&input, 0x0022, 0x8005)
 	growattBMSSetWord(&input, 0x0108, 0x8200)
 	status, err := DecodeGrowattBMSTypedReadOnlyStatus(input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []BMSRawBit{
-		{Offset: 0x0022, Bit: 2, Word: 0x0005},
+		{Offset: 0x0022, Bit: 0, Word: 0x8005},
+		{Offset: 0x0022, Bit: 2, Word: 0x8005},
 		{Offset: 0x0108, Bit: 15, Word: 0x8200},
 	}
 	var got []BMSRawBit
@@ -236,4 +241,74 @@ func TestGrowattStatusConditionsRetainUndecodedSetBits(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("raw condition bits = %+v, want %+v", got, want)
 	}
+}
+
+func TestGrowattBMSStatusWordsDocumentedWarningAndFaultCoverage(t *testing.T) {
+	input := validGrowattBMSTypedReadOnlyInput()
+	growattBMSSetWord(&input, 0x0022, 0x4000|1<<1|1<<5|1<<13)
+	growattBMSSetWord(&input, 0x0107, 1<<15)
+	growattBMSSetWord(&input, 0x0108, 1<<8|1<<10|1<<15)
+	growattBMSSetWord(&input, 0x0013, 0x0006)
+	growattBMSSetWord(&input, 0x0014, 0x8101)
+	growattBMSSetWord(&input, 0x0024, 0x8001)
+	status, err := DecodeGrowattBMSTypedReadOnlyStatus(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []BMSNamedBit{
+		{0x0022, 1, "cell_undervoltage_warning", true},
+		{0x0022, 2, "pack_overvoltage_warning", false},
+		{0x0022, 5, "charge_overcurrent_warning", true},
+		{0x0022, 13, "low_pack_voltage_shutdown_warning", true},
+		{0x0107, 0, "external_can_communication_fault", false},
+		{0x0107, 15, "temperature_sample_missing_fault", true},
+		{0x0108, 8, "discharge_mosfet_open_fault", true},
+		{0x0108, 9, "mosfet_overtemperature_protection", false},
+		{0x0108, 10, "mosfet_overtemperature_warning", true},
+	} {
+		if !slices.Contains(status.StatusWords.Conditions, want) {
+			t.Errorf("missing condition %+v", want)
+		}
+	}
+	if status.OperatingState != BMSStateCharging || !bmsFlagSet(status.StatusWords.Flags, 0x0013, 2, "error_byte_valid") {
+		t.Errorf("valid error byte changed the charging observation: %s %+v", status.OperatingState, status.StatusWords.Flags)
+	}
+	counts := make(map[uint16]int)
+	for _, condition := range status.StatusWords.Conditions {
+		counts[condition.Offset]++
+	}
+	if want := map[uint16]int{0x0022: 14, 0x0107: 16, 0x0108: 11}; !maps.Equal(counts, want) {
+		t.Errorf("conditions by offset = %#v, want %#v", counts, want)
+	}
+	for offset, expected := range map[uint16]uint16{0x0014: 0x8101, 0x0024: 0x8001} {
+		word, ok := bmsRawWord(status.StatusWords.RawWords, offset)
+		if !ok || word.Word != expected {
+			t.Errorf("raw error at %#04x = %#04x, want %#04x", offset, word.Word, expected)
+		}
+	}
+}
+
+func TestGrowattBMSStatusWordsKeepsUnqualifiedVoltageBitsNative(t *testing.T) {
+	for _, chemistry := range []uint16{0x8000, 0xc000} {
+		words := make([]uint16, 0x0022-0x000d+1)
+		words[len(words)-1] = chemistry | 1<<1 | 1<<10
+		status := growattBMSStatusWords(map[uint16][]uint16{0x000d: words})
+		if len(status.Conditions) != 10 || !slices.Contains(status.Conditions, BMSNamedBit{0x0022, 10, "mosfet_overtemperature_warning", true}) {
+			t.Errorf("chemistry %#04x gave conditions %+v", chemistry, status.Conditions)
+		}
+		if !slices.Contains(status.RawBits, BMSRawBit{0x0022, 1, chemistry | 1<<1 | 1<<10}) {
+			t.Errorf("chemistry %#04x lost the unqualified voltage bit %+v", chemistry, status.RawBits)
+		}
+	}
+}
+
+func growattIndependentConditions(conditions []BMSNamedBit) []BMSNamedBit {
+	var independent []BMSNamedBit
+	for _, condition := range conditions {
+		switch condition.Name {
+		case "cell_overvoltage_warning", "mosfet_overtemperature_protection":
+			independent = append(independent, condition)
+		}
+	}
+	return independent
 }

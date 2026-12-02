@@ -223,7 +223,7 @@
  ],
  "unresolved": {
   "key": "unresolved_native_state",
-  "raw_0x0013": 9,
+  "raw_0x0013": 32769,
   "outcome": "decoder_rejects_no_publication"
  },
  "expected_cell": {

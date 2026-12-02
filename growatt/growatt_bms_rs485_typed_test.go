@@ -1,7 +1,6 @@
 package growatt
 
 import (
-	"reflect"
 	"testing"
 )
 
@@ -42,7 +41,7 @@ func TestDecodeGrowattBMSTypedReadOnlyStatusRejectsInvalidTypedEncoding(t *testi
 	}
 }
 
-func TestDecodeGrowattBMSTypedReadOnlyStatusRejectsUnlistedOperatingState(t *testing.T) {
+func TestDecodeGrowattBMSTypedReadOnlyStatusSeparatesStateAndFlags(t *testing.T) {
 	states := []struct {
 		low  uint16
 		want BMSOperatingState
@@ -90,12 +89,12 @@ func TestDecodeGrowattBMSTypedReadOnlyStatusRejectsUnlistedOperatingState(t *tes
 		t.Fatal("native capacity observation was replaced")
 	}
 
-	for _, word := range []uint16{4, 5, 6, 7, 0x0100} {
-		rejected := validGrowattBMSTypedReadOnlyInput()
-		rejected.Slices[1].Words[6] = word
-		got, err := DecodeGrowattBMSTypedReadOnlyStatus(rejected)
-		if err == nil || !reflect.DeepEqual(got, BMSTypedReadOnlyStatus{}) {
-			t.Fatalf("word %#x status=%#v err=%v", word, got, err)
+	for _, state := range states {
+		withFlags := validGrowattBMSTypedReadOnlyInput()
+		withFlags.Slices[1].Words[6] = state.low | 0xfc
+		got, err := DecodeGrowattBMSTypedReadOnlyStatus(withFlags)
+		if err != nil || got.OperatingState != state.want || !bmsFlagSet(got.StatusWords.Flags, 0x0013, 2, "error_byte_valid") {
+			t.Fatalf("word %#x status=%#v err=%v", withFlags.Slices[1].Words[6], got, err)
 		}
 	}
 }
