@@ -4,6 +4,8 @@ github.com/Project-Helianthus/helianthus-modbus v0.3.1-0.20261202140705-0e2fb732
 github.com/Project-Helianthus/helianthus-modbus v0.3.1-0.20261202140705-0e2fb73262c0/go.mod h1:S+G2EijV7WCm9HBYUVhK5T0FsfU6qDFU3EKvrHMr/Ek=
 github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261202112336-bf38b4a671c5 h1:bX3ZvTeKPPadS3zJo0AUILvJbABxUHrW03t6Q/Cq5/I=
 github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261202112336-bf38b4a671c5/go.mod h1:Nk9VAXLA7iJBXbWPRL6s5+DWqc2OJkUzg8zdlDdUdes=
+github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261202141445-5b6dfe651133 h1:PppkbfcQ0F42b8bf+TYPgg8w+vJ8d1LuyHVM05z9Sgc=
+github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261202141445-5b6dfe651133/go.mod h1:Nk9VAXLA7iJBXbWPRL6s5+DWqc2OJkUzg8zdlDdUdes=
 golang.org/x/sys v0.30.0 h1:QjkSwP/36a20jFYWkSue1YwXzLmsV5Gfq7Eiy72C1uc=
 golang.org/x/sys v0.30.0/go.mod h1:/VUhepiaJMQUp4+oa/7Zr1D23ma6VTLIYjOOTFZPUcA=
 golang.org/x/text v0.22.0 h1:bofq7m3/HAFvbF51jz3Q9wLg3jkvSPuiZu/pD1XwgtM=
