@@ -62,7 +62,7 @@ func makeHuaweiMeter(identity semdriver.ResourceIdentity, path meter.Path, optio
 	}, identity)
 }
 
-func publishHuaweiMeter(ctx context.Context, session semdriver.Session, owner *meter.Publisher, family string, cycle huawei.ProviderCycle, receipt storage.Receipt) error {
+func publishHuaweiMeter(ctx context.Context, session *endpointPublicationSession, owner *meter.Publisher, family string, cycle huawei.ProviderCycle, receipt storage.Receipt) error {
 	stamp, err := session.Prepare(nil)
 	if err != nil {
 		return err
@@ -80,7 +80,7 @@ func publishHuaweiMeter(ctx context.Context, session semdriver.Session, owner *m
 	if len(publication.Nodes) == 0 {
 		return nil
 	}
-	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
+	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
 	if err != nil {
 		return err
 	}
@@ -95,6 +95,7 @@ func publishHuaweiMeter(ctx context.Context, session semdriver.Session, owner *m
 			graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
 		}
 		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
+		session.updateGraph(batch)
 	})
 	if err != nil {
 		return err
@@ -111,5 +112,9 @@ func publishHuaweiMeter(ctx context.Context, session semdriver.Session, owner *m
 	if err := tx.Stage(batch); err != nil {
 		return errors.Join(err, tx.Abort(ctx))
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	session.rememberGraph(batch)
+	return nil
 }

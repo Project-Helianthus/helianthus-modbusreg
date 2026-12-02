@@ -30,12 +30,15 @@ type sunSpecInstance struct {
 	writer        *limits.SunSpecByHand
 	pvLimits      *limits.SunSpecPv
 	storageLimits *limits.SunSpecStorage
+	poll          *tcpPoll
 	closeErr      error
 }
 
 type endpointPublicationSession struct {
 	semdriver.Session
-	source semreg.SourceDescriptor
+	source   semreg.SourceDescriptor
+	bindings map[semreg.NativeBindingID]bool
+	facts    map[semreg.CandidateID]semreg.Uint64
 }
 
 func sunSpecSource(stamp semreg.PublicationBatch) semreg.SourceDescriptor {
@@ -98,6 +101,7 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 	var storagePublisher *storage.Publisher
 	var pvPublisher *pv.Publisher
 	var meterPublisher *meter.Publisher
+	var publication *endpointPublicationSession
 	var sourceEpoch string
 	if i.config.options.Storage != nil || i.config.options.PV != nil || i.config.options.Meter != nil {
 		identity, err := resourceIdentity(session, i.instance)
@@ -108,7 +112,11 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 		if err != nil {
 			return err
 		}
-		session = &endpointPublicationSession{Session: session, source: sunSpecSource(stamp)}
+		if i.config.options.Pacing != nil && i.config.options.Pacing.Cycle > 0 {
+			session = newRetainedNativeSession(session)
+		}
+		publication = &endpointPublicationSession{Session: session, source: sunSpecSource(stamp)}
+		session = publication
 		if options := i.config.options.Storage; options != nil {
 			storagePublisher, err = makeSunSpecStoragePublisher(session, identity, stamp, options)
 			if err != nil {
@@ -150,9 +158,15 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 		return errors.Join(fmt.Errorf("start SunSpec native settings: %w", err), i.close(ctx))
 	}
 	if sourceEpoch != "" {
-		if err = i.observeSunSpec(ctx, session, storagePublisher, pvPublisher, meterPublisher, sourceEpoch); err != nil {
+		first := time.Now()
+		if err = i.observeSunSpec(ctx, publication, storagePublisher, pvPublisher, meterPublisher, sourceEpoch); err != nil {
 			i.FenceWithdrawal()
 			return errors.Join(err, i.close(ctx))
+		}
+		if pacing := i.config.options.Pacing; pacing != nil {
+			i.poll = startTCPPoll(pacing.Cycle, first, &i.fenced, func(ctx context.Context) {
+				_ = i.observeSunSpec(ctx, publication, storagePublisher, pvPublisher, meterPublisher, sourceEpoch)
+			})
 		}
 	}
 	return nil
@@ -171,7 +185,7 @@ func makeSunSpecStoragePublisher(session semdriver.Session, identity semdriver.R
 	}, identity, session)
 }
 
-func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session semdriver.Session, store *storage.Publisher, solar *pv.Publisher, meters *meter.Publisher, sourceEpoch string) error {
+func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session *endpointPublicationSession, store *storage.Publisher, solar *pv.Publisher, meters *meter.Publisher, sourceEpoch string) error {
 	unit := i.config.options.Units[0]
 	snapshot, err := i.access.sunSpecChain(ctx, unit, 1)
 	if err != nil {
@@ -183,8 +197,10 @@ func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session semdriver.
 		if err := publishSunSpecStorage(ctx, session.Native(), store, snapshot, receipt); err != nil {
 			return fmt.Errorf("publish SunSpec storage: %w", err)
 		}
-		if err := i.startStorageLimits(ctx, session, store); err != nil {
-			return fmt.Errorf("start SunSpec storage limits: %w", err)
+		if i.storageLimits == nil {
+			if err := i.startStorageLimits(ctx, session, store); err != nil {
+				return fmt.Errorf("start SunSpec storage limits: %w", err)
+			}
 		}
 	}
 	if meters != nil {
@@ -197,7 +213,7 @@ func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session semdriver.
 		if err != nil {
 			return fmt.Errorf("publish SunSpec PV: %w", err)
 		}
-		if inverter.Resource == "" {
+		if inverter.Resource == "" || i.pvLimits != nil {
 			return nil
 		}
 		inverter.Label = i.config.options.Label
@@ -255,6 +271,9 @@ func (i *sunSpecInstance) Stop(ctx context.Context) semdriver.CloseReport {
 	i.FenceWithdrawal()
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	if err := i.poll.stop(ctx); err != nil {
+		return semdriver.CloseReport{Err: err}
+	}
 	err := i.close(ctx)
 	return semdriver.CloseReport{Confirmed: err == nil, Err: err}
 }

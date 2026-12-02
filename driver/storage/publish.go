@@ -46,7 +46,7 @@ type Publisher struct {
 	relations         map[string]relState
 	held              held
 	seeded            bool
-	published         map[semreg.CandidateID]semreg.DefinitionID
+	published         map[semreg.CandidateID]semreg.FactCandidate
 	members           map[driver.MemberKey]Native
 	unknown           map[string]Unknown
 	sunSpecInterfaces []SunSpecInterface
@@ -69,7 +69,7 @@ func New(cfg Config, alloc Allocator, session driver.Session) (*Publisher, error
 	return &Publisher{cfg: cfg, alloc: alloc, session: session,
 		epochs: map[string]bool{}, bindings: map[semreg.NativeBindingID]bool{}, services: map[semreg.ServiceInstanceID]bool{},
 		resources: map[semreg.ResourceID]string{}, resRev: map[semreg.ResourceID]uint64{},
-		relations: map[string]relState{}, published: map[semreg.CandidateID]semreg.DefinitionID{}, members: map[driver.MemberKey]Native{}, unknown: map[string]Unknown{}}, nil
+		relations: map[string]relState{}, published: map[semreg.CandidateID]semreg.FactCandidate{}, members: map[driver.MemberKey]Native{}, unknown: map[string]Unknown{}}, nil
 }
 
 type relState struct {
@@ -106,7 +106,7 @@ type outcome struct {
 	resources         map[semreg.ResourceID]string
 	resRev            map[semreg.ResourceID]uint64
 	relations         map[string]relState
-	upserted          map[semreg.CandidateID]semreg.DefinitionID
+	upserted          map[semreg.CandidateID]semreg.FactCandidate
 	withdrawn         []semreg.CandidateID
 	sunSpecInterfaces []SunSpecInterface
 }
@@ -184,8 +184,8 @@ func (p *Publisher) remember(out outcome, nodes []allocated, pl plan) {
 	for key, state := range out.relations {
 		p.relations[key] = state
 	}
-	for id, element := range out.upserted {
-		p.published[id] = element
+	for id, candidate := range out.upserted {
+		p.published[id] = candidate
 	}
 	for _, id := range out.withdrawn {
 		delete(p.published, id)
@@ -383,7 +383,7 @@ func ownerOf(all []allocated, i, primary int) int {
 
 func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransaction, pl plan) ([]allocated, []driver.LinkClaim, outcome, error) {
 	st := stampOf(*b)
-	out := outcome{epoch: string(st.source) + "\x00" + string(st.epoch), resources: map[semreg.ResourceID]string{}, resRev: map[semreg.ResourceID]uint64{}, relations: map[string]relState{}, upserted: map[semreg.CandidateID]semreg.DefinitionID{}}
+	out := outcome{epoch: string(st.source) + "\x00" + string(st.epoch), resources: map[semreg.ResourceID]string{}, resRev: map[semreg.ResourceID]uint64{}, relations: map[string]relState{}, upserted: map[semreg.CandidateID]semreg.FactCandidate{}}
 	all, err := p.allocate(st, pl)
 	if err != nil {
 		return nil, nil, out, err
@@ -498,9 +498,9 @@ func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransa
 	}
 	upserted := map[semreg.CandidateID]bool{}
 	for _, f := range pl.facts {
-		c := p.candidate(st, pl, bindingOf(f.node), all[f.node], f)
+		c := p.reviseFact(p.candidate(st, pl, bindingOf(f.node), all[f.node], f))
 		b.FactUpserts = append(b.FactUpserts, c)
-		out.upserted[c.CandidateID] = f.element
+		out.upserted[c.CandidateID] = c
 		out.recordSunSpecObservation(all[f.node].ref.ID, f.element, c.CandidateID)
 		upserted[c.CandidateID] = true
 	}
@@ -513,9 +513,9 @@ func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransa
 			withdrawn[id] = true
 		}
 	}
-	for id, element := range p.published {
+	for id, candidate := range p.published {
 		for _, replaced := range pl.supersede {
-			if element == replaced && !upserted[id] && !withdrawn[id] {
+			if candidate.Key.FactID == replaced && !upserted[id] && !withdrawn[id] {
 				b.FactWithdrawals = append(b.FactWithdrawals, id)
 				out.withdrawn = append(out.withdrawn, id)
 				withdrawn[id] = true
@@ -532,6 +532,18 @@ func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransa
 
 // sortBatch orders the batch's records and the claims so that a replay of the
 // same cut yields the same bytes.
+// reviseFact advances just this candidate, independently of other publications
+// that may have consumed the session's intervening sequence numbers.
+func (p *Publisher) reviseFact(candidate semreg.FactCandidate) semreg.FactCandidate {
+	if prior, ok := p.published[candidate.CandidateID]; ok {
+		candidate.Revision = prior.Revision
+		if !sameRecord(prior, candidate) {
+			candidate.Revision = semreg.Uint64(strconv.FormatUint(revisionOf(prior.Revision)+1, 10))
+		}
+	}
+	return candidate
+}
+
 func sortBatch(b *semreg.PublicationBatch, claims []driver.LinkClaim) {
 	sort.Slice(b.FactUpserts, func(i, j int) bool { return b.FactUpserts[i].CandidateID < b.FactUpserts[j].CandidateID })
 	sort.Slice(b.FactWithdrawals, func(i, j int) bool { return b.FactWithdrawals[i] < b.FactWithdrawals[j] })

@@ -17,7 +17,7 @@ import (
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
-func publishSunSpecPV(ctx context.Context, session semdriver.Session, owner *pv.Publisher, unit uint8, snapshot sunspec.ChainSnapshot, receipt storage.Receipt) (limits.Inverter, error) {
+func publishSunSpecPV(ctx context.Context, session *endpointPublicationSession, owner *pv.Publisher, unit uint8, snapshot sunspec.ChainSnapshot, receipt storage.Receipt) (limits.Inverter, error) {
 	var inverter limits.Inverter
 	stamp, err := session.Prepare(nil)
 	if err != nil {
@@ -35,7 +35,7 @@ func publishSunSpecPV(ctx context.Context, session semdriver.Session, owner *pv.
 	if len(publication.Nodes) == 0 {
 		return inverter, nil
 	}
-	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
+	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
 	if err != nil {
 		return inverter, err
 	}
@@ -48,6 +48,7 @@ func publishSunSpecPV(ctx context.Context, session semdriver.Session, owner *pv.
 			graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
 		}
 		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
+		session.updateGraph(batch)
 	})
 	if err != nil {
 		return inverter, err
@@ -62,6 +63,7 @@ func publishSunSpecPV(ctx context.Context, session semdriver.Session, owner *pv.
 	if err := tx.Commit(ctx); err != nil {
 		return inverter, err
 	}
+	session.rememberGraph(batch)
 	// The native limits owner requires a single Common segment.
 	if len(snapshot.ByModelID(1)) == 1 {
 		for _, node := range publication.Nodes {
@@ -223,4 +225,47 @@ func existingTCPResources(cut semdriver.SemanticCut) map[semreg.ResourceID]bool 
 		}
 	}
 	return existing
+}
+
+// updateGraph reuses graph bindings and advances each existing observation
+// by its own revision. Other publishers may commit between two observations.
+func (s *endpointPublicationSession) updateGraph(batch *semreg.PublicationBatch) {
+	batch.BindingUpserts = slices.DeleteFunc(batch.BindingUpserts, func(item semreg.NativeBinding) bool {
+		return s.bindings[item.BindingID]
+	})
+	batch.IdentityLinkUpserts = slices.DeleteFunc(batch.IdentityLinkUpserts, func(item semreg.IdentityLink) bool {
+		return s.bindings[item.BindingID]
+	})
+	revisions := make(map[semreg.CandidateID]semreg.Uint64, len(batch.FactUpserts))
+	for idx := range batch.FactUpserts {
+		fact := &batch.FactUpserts[idx]
+		if previous, ok := s.facts[fact.CandidateID]; ok {
+			revision, _ := strconv.ParseUint(string(previous), 10, 64)
+			fact.Revision = semreg.Uint64(strconv.FormatUint(revision+1, 10))
+		}
+		revisions[fact.CandidateID] = fact.Revision
+	}
+	for idx := range batch.FactUpserts {
+		if derivation := batch.FactUpserts[idx].Derivation; derivation != nil {
+			for input := range derivation.Inputs {
+				source := &derivation.Inputs[input]
+				if revision, ok := revisions[source.CandidateID]; ok {
+					source.CandidateRevision = revision
+				}
+			}
+		}
+	}
+}
+
+func (s *endpointPublicationSession) rememberGraph(batch semreg.PublicationBatch) {
+	if s.bindings == nil {
+		s.bindings = make(map[semreg.NativeBindingID]bool)
+		s.facts = make(map[semreg.CandidateID]semreg.Uint64)
+	}
+	for _, binding := range batch.BindingUpserts {
+		s.bindings[binding.BindingID] = true
+	}
+	for _, fact := range batch.FactUpserts {
+		s.facts[fact.CandidateID] = fact.Revision
+	}
 }

@@ -43,7 +43,7 @@ type huaweiPublishers struct {
 	pv       *pv.Publisher
 	meter    *meter.Publisher
 	storage  *storage.Publisher
-	session  semdriver.Session
+	session  *endpointPublicationSession
 	identity semdriver.ResourceIdentity
 	stamp    semreg.PublicationBatch
 }
@@ -232,7 +232,7 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 	return nil
 }
 
-func publishHuaweiPV(ctx context.Context, session semdriver.Session, owner *pv.Publisher, family string, cycle huawei.ProviderCycle, receipt storage.Receipt) ([]pv.Node, error) {
+func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, owner *pv.Publisher, family string, cycle huawei.ProviderCycle, receipt storage.Receipt) ([]pv.Node, error) {
 	stamp, err := session.Prepare(nil)
 	if err != nil {
 		return nil, err
@@ -250,7 +250,7 @@ func publishHuaweiPV(ctx context.Context, session semdriver.Session, owner *pv.P
 	if len(publication.Nodes) == 0 {
 		return nil, nil
 	}
-	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
+	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
 	if err != nil {
 		return nil, err
 	}
@@ -269,6 +269,7 @@ func publishHuaweiPV(ctx context.Context, session semdriver.Session, owner *pv.P
 			graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
 		}
 		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
+		session.updateGraph(batch)
 	})
 	if err != nil {
 		return nil, err
@@ -280,5 +281,9 @@ func publishHuaweiPV(ctx context.Context, session semdriver.Session, owner *pv.P
 	if err := owner.StageDongle(ctx, tx, batch, publication); err != nil {
 		return nil, errors.Join(err, tx.Abort(ctx))
 	}
-	return publication.Nodes, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	session.rememberGraph(batch)
+	return publication.Nodes, nil
 }
