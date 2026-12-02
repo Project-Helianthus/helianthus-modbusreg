@@ -93,7 +93,7 @@ type gen3CurrentReplay struct {
 }
 
 func openChargerCurrentReplay(config modbus.RTUProductionConfig) (tesla.Gen3ReadEndpoint, error) {
-	replay := &gen3CurrentReplay{gen3LifecycleEndpoint: &gen3LifecycleEndpoint{}, transport: config, opened: time.Now()}
+	replay := &gen3CurrentReplay{gen3LifecycleEndpoint: &gen3LifecycleEndpoint{endpoint: config.Endpoint}, transport: config, opened: time.Now()}
 	replay.allocated.Store(12)
 	return replay, nil
 }

@@ -45,9 +45,10 @@ type SunSpecObservation struct {
 // SunSpecInterface identifies one published storage control interface in the
 // driver session, before the host scopes the binding and service identifiers.
 type SunSpecInterface struct {
-	Resource semreg.ResourceID
-	Binding  semreg.NativeBindingID
-	Service  semreg.ServiceInstanceID
+	Resource                                semreg.ResourceID
+	Binding                                 semreg.NativeBindingID
+	Service                                 semreg.ServiceInstanceID
+	ChargeObservation, DischargeObservation semreg.CandidateID
 }
 
 // SunSpecInterfaces returns the interfaces of the last committed SunSpec observation.
@@ -55,6 +56,21 @@ func (p *Publisher) SunSpecInterfaces() []SunSpecInterface {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]SunSpecInterface(nil), p.sunSpecInterfaces...)
+}
+
+func (out *outcome) recordSunSpecObservation(resource semreg.ResourceID, element semreg.DefinitionID, candidate semreg.CandidateID) {
+	for index := range out.sunSpecInterfaces {
+		iface := &out.sunSpecInterfaces[index]
+		if iface.Resource != resource {
+			continue
+		}
+		switch element {
+		case "storage.limit.charge_power":
+			iface.ChargeObservation = candidate
+		case "storage.limit.discharge_power":
+			iface.DischargeObservation = candidate
+		}
+	}
 }
 
 type sunRow struct {

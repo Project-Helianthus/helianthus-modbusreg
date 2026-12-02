@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/limits"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/meter"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
@@ -26,21 +27,25 @@ type huaweiReadProvider interface {
 }
 
 type huaweiInstance struct {
-	config   resolvedTCP
-	plan     semdriver.InstancePlan
-	provider huaweiReadProvider
-	fenced   atomic.Bool
-	mu       sync.Mutex
-	access   *tcpRegisterAccess
-	closeErr error
+	config        resolvedTCP
+	plan          semdriver.InstancePlan
+	provider      huaweiReadProvider
+	active        *limits.HuaweiActive
+	export        *limits.HuaweiExport
+	storageLimits []*limits.Family
+	fenced        atomic.Bool
+	mu            sync.Mutex
+	access        *tcpRegisterAccess
+	closeErr      error
 }
 
 type huaweiPublishers struct {
-	pv      *pv.Publisher
-	meter   *meter.Publisher
-	storage *storage.Publisher
-	session semdriver.Session
-	stamp   semreg.PublicationBatch
+	pv       *pv.Publisher
+	meter    *meter.Publisher
+	storage  *storage.Publisher
+	session  semdriver.Session
+	identity semdriver.ResourceIdentity
+	stamp    semreg.PublicationBatch
 }
 
 func newHuaweiInstance(plan semdriver.InstancePlan, config resolvedTCP) (*huaweiInstance, error) {
@@ -93,17 +98,17 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 	i.access = access
 	read := &huaweiProviderSession{access: access}
 	if err := i.provider.Start(read); err != nil {
-		return errors.Join(err, i.close())
+		return errors.Join(err, i.close(ctx))
 	}
 	cycle, err := i.provider.Refresh(ctx)
 	if err != nil {
-		return errors.Join(err, i.close())
+		return errors.Join(err, i.close(ctx))
 	}
 	if err := registerHuaweiCycle(session.Native(), cycle); err != nil {
-		return errors.Join(err, i.close())
+		return errors.Join(err, i.close(ctx))
 	}
 	if err := i.publishCycle(ctx, publishers, cycle, read.evidence); err != nil {
-		return errors.Join(err, i.close())
+		return errors.Join(err, i.close(ctx))
 	}
 	return nil
 }
@@ -125,6 +130,7 @@ func (i *huaweiInstance) makePublishers(session semdriver.Session) (huaweiPublis
 	path := huaweiMeterPath(options.Family)
 	source := huaweiSource(stamp, options.Family)
 	publishers.stamp = stamp
+	publishers.identity = identity
 	publishers.session = &endpointPublicationSession{Session: session, source: source}
 	scope := identity.Scope()
 	if options.PV != nil {
@@ -150,18 +156,30 @@ func (i *huaweiInstance) makePublishers(session semdriver.Session) (huaweiPublis
 
 func (i *huaweiInstance) FenceWithdrawal() { i.fenced.Store(true) }
 
-func (i *huaweiInstance) Stop(_ context.Context) semdriver.CloseReport {
+func (i *huaweiInstance) Stop(ctx context.Context) semdriver.CloseReport {
 	i.FenceWithdrawal()
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	err := i.close()
+	err := i.close(ctx)
 	return semdriver.CloseReport{Confirmed: err == nil, Err: err}
 }
 
-func (i *huaweiInstance) close() error {
+func (i *huaweiInstance) close(ctx context.Context) error {
 	if i.access != nil {
 		i.FenceWithdrawal()
-		i.closeErr = errors.Join(i.provider.Close(), i.access.endpoint.Close())
+		if i.active != nil {
+			i.closeErr = errors.Join(i.closeErr, i.active.Stop(ctx).Err)
+			i.active = nil
+		}
+		if i.export != nil {
+			i.closeErr = errors.Join(i.closeErr, i.export.Stop(ctx).Err)
+			i.export = nil
+		}
+		for _, owner := range i.storageLimits {
+			i.closeErr = errors.Join(i.closeErr, owner.Stop(ctx).Err)
+		}
+		i.storageLimits = nil
+		i.closeErr = errors.Join(i.closeErr, i.provider.Close(), i.access.endpoint.Close())
 		i.access = nil
 	}
 	return i.closeErr
@@ -193,6 +211,9 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 		if err := registerStorageMembers(out.session.Native(), "native.huawei.storage.observation", out.storage.Members()); err != nil {
 			return err
 		}
+		if err := i.startHuaweiStorageLimits(ctx, out, cycle); err != nil {
+			return fmt.Errorf("start Huawei storage setting owners: %w", err)
+		}
 	}
 	if out.meter != nil {
 		if err := publishHuaweiMeter(ctx, out.session, out.meter, i.config.options.Family, cycle, receipt); err != nil {
@@ -200,38 +221,48 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 		}
 	}
 	if out.pv != nil {
-		return publishHuaweiPV(ctx, out.session, out.pv, i.config.options.Family, cycle, receipt)
+		nodes, err := publishHuaweiPV(ctx, out.session, out.pv, i.config.options.Family, cycle, receipt)
+		if err != nil {
+			return fmt.Errorf("publish Huawei PV: %w", err)
+		}
+		if err := i.startHuaweiLimits(ctx, out.session, cycle, nodes); err != nil {
+			return fmt.Errorf("start Huawei setting owners: %w", err)
+		}
 	}
 	return nil
 }
 
-func publishHuaweiPV(ctx context.Context, session semdriver.Session, owner *pv.Publisher, family string, cycle huawei.ProviderCycle, receipt storage.Receipt) error {
+func publishHuaweiPV(ctx context.Context, session semdriver.Session, owner *pv.Publisher, family string, cycle huawei.ProviderCycle, receipt storage.Receipt) ([]pv.Node, error) {
 	stamp, err := session.Prepare(nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	reading := sunSpecEvidence("evidence.huawei.register_acquisition", strings.Join(receipt.Evidence, "\n"))
 	reading.Contract = "modbus.huawei/v1"
 	template := tcpFactTemplate(stamp, reading, receipt)
 	publication, err := owner.Publish(pv.Input{Huawei: []huawei.ProviderCycle{cycle}, Template: template})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := owner.Register(session.Native(), publication); err != nil {
-		return err
+		return nil, err
 	}
 	if len(publication.Nodes) == 0 {
-		return nil
+		return nil, nil
 	}
 	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
 		registry := sunSpecEvidence("registry.huawei.readonly-provider", cycle.ProviderID)
 		registry.Contract = "modbus.huawei/v1"
 		graph := tcpPublicationGraph{protocol: "modbus.huawei", family: "pv", profile: semreg.DefinitionID(family), registry: registry}
 		for _, node := range publication.Nodes {
+			// The installation already owns the configured logger link node.
+			if cycle.Path == huawei.ProviderPathSmartLogger && node.Key.Kind == "resource.equipment" {
+				continue
+			}
 			graph.nodes = append(graph.nodes, tcpPublicationNode(node))
 		}
 		for _, fact := range publication.Facts {
@@ -240,14 +271,14 @@ func publishHuaweiPV(ctx context.Context, session semdriver.Session, owner *pv.P
 		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	tx, err := session.Publisher().Begin(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := owner.StageDongle(ctx, tx, batch, publication); err != nil {
-		return errors.Join(err, tx.Abort(ctx))
+		return nil, errors.Join(err, tx.Abort(ctx))
 	}
-	return tx.Commit(ctx)
+	return publication.Nodes, tx.Commit(ctx)
 }

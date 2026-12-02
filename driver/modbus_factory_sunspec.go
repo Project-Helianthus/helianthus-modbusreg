@@ -218,7 +218,8 @@ func (i *sunSpecInstance) startStorageLimits(ctx context.Context, session semdri
 	i.storageLimits = limits.NewSunSpecStorage(limits.StorageConfig{
 		Access: i.access,
 		Batteries: []limits.Battery{{Unit: i.config.options.Units[0], Base: sunSpecBase, Label: i.config.options.Label,
-			Interface: selected.Resource, Binding: selected.Binding, Service: selected.Service}},
+			Interface: selected.Resource, Binding: selected.Binding, Service: selected.Service,
+			InitialCharge: selected.ChargeObservation, InitialDischarge: selected.DischargeObservation}},
 	})
 	return i.storageLimits.Start(ctx, session)
 }

@@ -501,6 +501,7 @@ func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransa
 		c := p.candidate(st, pl, bindingOf(f.node), all[f.node], f)
 		b.FactUpserts = append(b.FactUpserts, c)
 		out.upserted[c.CandidateID] = f.element
+		out.recordSunSpecObservation(all[f.node].ref.ID, f.element, c.CandidateID)
 		upserted[c.CandidateID] = true
 	}
 	withdrawn := map[semreg.CandidateID]bool{}

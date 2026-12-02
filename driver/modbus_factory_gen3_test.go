@@ -97,12 +97,17 @@ func TestChargerFactoryStartsOwnerAndPollsOnTheActivatedEndpoint(t *testing.T) {
 type gen3LifecycleEndpoint struct {
 	tesla.Gen3ReadEndpoint
 	polled    chan byte
+	endpoint  string
 	activated atomic.Bool
 	closed    atomic.Bool
 }
 
 func (e *gen3LifecycleEndpoint) ExchangeActivationEcho(_ context.Context, config modbus.RTUActivationEchoConfig) (modbus.RTUActivationEchoEvidence, error) {
-	if config.Admission.AdmitRTUActivationEcho(modbus.RTUActivationEchoAdmissionRequest{Endpoint: "charger-east", Generation: 1, Greeting: config.Greeting}) {
+	endpoint := e.endpoint
+	if endpoint == "" {
+		endpoint = "charger-east"
+	}
+	if config.Admission.AdmitRTUActivationEcho(modbus.RTUActivationEchoAdmissionRequest{Endpoint: endpoint, Generation: 1, Greeting: config.Greeting}) {
 		e.activated.Store(true)
 	}
 	return modbus.RTUActivationEchoEvidence{Current: e.activated.Load(), ClockEpoch: "clock:test", Events: []modbus.RTUActivationEchoEvent{

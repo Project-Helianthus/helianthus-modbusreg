@@ -271,7 +271,7 @@ func fillPublication(b *semreg.PublicationBatch, ready []prepared, stamp batchSt
 		b.CapabilityUpserts = append(b.CapabilityUpserts, semreg.CapabilityInstance{
 			InstanceID: semreg.CapabilityInstanceID(capability), AssetID: stamp.asset, ServiceInstance: semreg.ServiceInstanceID(service), Definition: pvDefinition(capDef), BindingID: semreg.NativeBindingID(binding),
 			SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
-			Constraints: []semreg.TypedField{{ID: argID, Value: pvWattsValue(item.constraint)}}, ActivationEvidence: anchor, Revision: "1",
+			Constraints: pvSettingConstraints(item.owner.inv.Resource, argID, item.constraint), ActivationEvidence: anchor, Revision: "1",
 		})
 	}
 }

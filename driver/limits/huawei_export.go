@@ -27,12 +27,14 @@ const (
 	exportMono    = "clock:huawei-export-limit"
 )
 
-// ExportSystem is one dongle-family PV system whose card may bind the feed-in limit.
+// ExportSystem is one Huawei PV system whose card may bind the feed-in limit.
 type ExportSystem struct {
 	Unit  uint8
 	Label string
 	Card  string
 	Path  string
+	// Resource identifies the PV system allocated by the managed monitoring graph.
+	Resource semreg.ResourceID
 }
 
 // HuaweiExport is the setting owner of pv.operation.set_export_limit while the family runs.
@@ -130,7 +132,10 @@ func (f *HuaweiExport) collect(ctx context.Context, session driver.Session) ([]e
 		if err != nil {
 			return nil, err
 		}
-		resource := exportResourceID(sys.Label)
+		resource := sys.Resource
+		if resource == "" {
+			resource = exportResourceID(sys.Label)
+		}
 		element := driver.Element{Subject: root, Key: exportFactKey(string(resource))}
 		binding, service, capability := exportIDs(sys.Label)
 		route := driver.SettingRoute{
@@ -620,11 +625,13 @@ func fillExport(b *semreg.PublicationBatch, ready []exportPrepared, stamp batchS
 		resource := item.owner.resource
 		anchor := ordered(Evidence(semreg.ContractKernelV1, kindRequest, "anchor:"+slot))
 		recorded := Evidence(semreg.ContractKernelV1, semreg.DefinitionID(VerificationLevel), "verification:"+slot)
-		b.ResourceUpserts = append(b.ResourceUpserts, semreg.Resource{
-			ResourceID: resource, Kind: exportKind, Revision: "1", State: semreg.ResourceCurrent,
-			Anchor: semreg.ResourceAnchor{Class: semreg.AnchorFunction, Basis: semreg.AnchorOperatorSlot, Slot: &slot, Evidence: anchor},
-			Origin: semreg.OriginRef{OriginID: semreg.OriginID("origin:operator:" + slot), Kind: semreg.OriginOperator, Evidence: anchor},
-		})
+		if item.owner.sys.Resource == "" {
+			b.ResourceUpserts = append(b.ResourceUpserts, semreg.Resource{
+				ResourceID: resource, Kind: exportKind, Revision: "1", State: semreg.ResourceCurrent,
+				Anchor: semreg.ResourceAnchor{Class: semreg.AnchorFunction, Basis: semreg.AnchorOperatorSlot, Slot: &slot, Evidence: anchor},
+				Origin: semreg.OriginRef{OriginID: semreg.OriginID("origin:operator:" + slot), Kind: semreg.OriginOperator, Evidence: anchor},
+			})
+		}
 		b.BindingUpserts = append(b.BindingUpserts, semreg.NativeBinding{
 			BindingID: semreg.NativeBindingID(binding), AssetID: stamp.asset, SourceID: stamp.source, SourceEpochID: stamp.epoch,
 			DriverGeneration: stamp.generation, NativeResource: anchor[0], State: semreg.BindingCurrent, Revision: "1",
@@ -639,7 +646,7 @@ func fillExport(b *semreg.PublicationBatch, ready []exportPrepared, stamp batchS
 		b.CapabilityUpserts = append(b.CapabilityUpserts, semreg.CapabilityInstance{
 			InstanceID: semreg.CapabilityInstanceID(capability), AssetID: stamp.asset, ServiceInstance: semreg.ServiceInstanceID(service), Definition: pvDefinition(exportCap), BindingID: semreg.NativeBindingID(binding),
 			SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
-			Constraints: []semreg.TypedField{{ID: exportArg, Value: pvWattsValue(item.constraint)}}, ActivationEvidence: ordered(anchor[0], recorded), Revision: "1",
+			Constraints: pvSettingConstraints(item.owner.sys.Resource, exportArg, item.constraint), ActivationEvidence: ordered(anchor[0], recorded), Revision: "1",
 		})
 	}
 }

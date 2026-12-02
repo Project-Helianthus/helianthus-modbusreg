@@ -59,8 +59,8 @@ type owner struct {
 }
 
 // SunSpecPv is the setting owner of pv.operation.set_active_power_limit while it runs.
-// The pack admits a watts request only when it equals the published capability constraint,
-// so a limited inverter publishes the applied watts and any other inverter publishes WMax.
+// A managed inverter admits watts against its documented current WMax.
+// Standalone fixed-value capabilities use the existing scalar constraint.
 type SunSpecPv struct {
 	cfg     Config
 	mu      sync.Mutex

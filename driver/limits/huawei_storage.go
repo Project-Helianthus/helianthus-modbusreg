@@ -51,6 +51,14 @@ type RegisterImage interface {
 	Write(context.Context, huawei.ControlWrite, []uint16) ([]uint16, error)
 }
 
+// HuaweiStorageAttachment uses the durable interface and system of a managed installation.
+type HuaweiStorageAttachment struct {
+	Interface semreg.ResourceID
+	System    semreg.ResourceID
+	Slot      string
+	Freshness semreg.FreshnessPolicy
+}
+
 // Family is the dongle-family battery charge and discharge limit owner.
 // It registers one executor per operation the identified card binds, while it runs.
 type Family struct {
@@ -60,6 +68,7 @@ type Family struct {
 	ChargeConstraint    string
 	DischargeConstraint string
 	Image               RegisterImage
+	Managed             *HuaweiStorageAttachment
 
 	mu         sync.Mutex
 	idle       sync.Cond
@@ -73,6 +82,8 @@ type Family struct {
 	unregister []func()
 	execs      []*storageExecutor
 	seq        atomic.Uint64
+	managedMu  sync.Mutex
+	latest     map[string]semreg.CandidateID
 }
 
 type storageExecutor struct {
@@ -133,18 +144,28 @@ func (f *Family) Start(ctx context.Context, session driver.Session) (err error) 
 	var capabilities []semreg.CapabilityInstance
 	var executors []*storageExecutor
 	for _, row := range rows {
-		constraint, ok := f.constraint(row.Operation)
-		if !ok {
-			return errors.New("limits: a bound operation has no watt constraint")
-		}
-		number, err := canonicalDecimal(constraint)
-		if err != nil {
-			return err
+		var number semreg.Decimal
+		if f.Managed == nil {
+			constraint, ok := f.constraint(row.Operation)
+			if !ok {
+				return errors.New("limits: a bound operation has no watt constraint")
+			}
+			var err error
+			number, err = canonicalDecimal(constraint)
+			if err != nil {
+				return err
+			}
 		}
 		route := f.route(producer, row)
 		routes = append(routes, route)
 		capabilities = append(capabilities, f.capability(row, number))
 		executors = append(executors, &storageExecutor{family: f, row: row, route: route})
+	}
+	if f.Managed != nil {
+		f.latest = make(map[string]semreg.CandidateID)
+		if err := f.commit(ctx, f.batch(capabilities), routes); err != nil {
+			return err
+		}
 	}
 	for _, exec := range executors {
 		unregister, err := session.RegisterExecutor(exec.route, exec)
@@ -155,8 +176,10 @@ func (f *Family) Start(ctx context.Context, session driver.Session) (err error) 
 		f.unregister = append(f.unregister, unregister)
 		f.mu.Unlock()
 	}
-	if err := f.commit(ctx, f.batch(capabilities), routes); err != nil {
-		return err
+	if f.Managed == nil {
+		if err := f.commit(ctx, f.batch(capabilities), routes); err != nil {
+			return err
+		}
 	}
 	return f.bindOwners(ctx, executors)
 }
@@ -280,7 +303,10 @@ func (f *Family) batch(capabilities []semreg.CapabilityInstance) semreg.Publicat
 	binding := semreg.NativeBindingID(bindingName)
 	interfaceID := semreg.ResourceID(interfaceResource)
 	systemID := semreg.ResourceID(systemResource)
-	return semreg.PublicationBatch{
+	if f.Managed != nil {
+		binding, interfaceID, systemID = f.storageBinding(), f.Managed.Interface, f.Managed.System
+	}
+	batch := semreg.PublicationBatch{
 		SourceUpserts: []semreg.SourceDescriptor{{
 			ProtocolID: "protocol.modbus", ProfileID: "profile.dongle-storage", ProfileVersion: "1",
 			RegistryEvidence: evidence("evidence.catalogue", "dongle-storage-source"),
@@ -309,12 +335,40 @@ func (f *Family) batch(capabilities []semreg.CapabilityInstance) semreg.Publicat
 		ServiceUpserts:    []semreg.ServiceInstance{f.service()},
 		CapabilityUpserts: capabilities,
 	}
+	if f.Managed != nil {
+		batch.SourceUpserts = nil
+		batch.ResourceUpserts = batch.ResourceUpserts[:1]
+		batch.ResourceUpserts[0].Anchor.Slot = slot(f.Managed.Slot)
+	}
+	return batch
+}
+
+func (f *Family) storageBinding() semreg.NativeBindingID {
+	return semreg.NativeBindingID(f.localName(bindingName))
+}
+
+func (f *Family) localName(base string) string {
+	if f.Managed == nil {
+		return base
+	}
+	return base + ":" + f.Managed.Slot
+}
+
+func (f *Family) storageService() semreg.ServiceInstanceID {
+	return semreg.ServiceInstanceID(f.localName(serviceName))
+}
+
+func (f *Family) storageCapability(operation string) semreg.CapabilityInstanceID {
+	return semreg.CapabilityInstanceID(f.localName("capability:" + operation))
 }
 
 func (f *Family) service() semreg.ServiceInstance {
 	interfaceID := semreg.ResourceID(interfaceResource)
+	if f.Managed != nil {
+		interfaceID = f.Managed.Interface
+	}
 	return semreg.ServiceInstance{
-		InstanceID: serviceName, Definition: definition(serviceID), BindingID: bindingName,
+		InstanceID: f.storageService(), Definition: definition(serviceID), BindingID: f.storageBinding(),
 		Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
 		Revision: "1", Resource: &interfaceID,
 	}
@@ -322,11 +376,15 @@ func (f *Family) service() semreg.ServiceInstance {
 
 func (f *Family) capability(row huawei.StorageRow, number semreg.Decimal) semreg.CapabilityInstance {
 	argument := semreg.DefinitionID(argumentID(row.Operation))
+	constraints := []semreg.TypedField{{ID: argument, Value: wattsValue(number)}}
+	if f.Managed != nil {
+		constraints = []semreg.TypedField{}
+	}
 	return semreg.CapabilityInstance{
-		InstanceID: semreg.CapabilityInstanceID("capability:" + row.Operation), ServiceInstance: serviceName,
-		Definition: definition(semreg.DefinitionID(capabilityID(row.Operation))), BindingID: bindingName,
+		InstanceID: f.storageCapability(row.Operation), ServiceInstance: f.storageService(),
+		Definition: definition(semreg.DefinitionID(capabilityID(row.Operation))), BindingID: f.storageBinding(),
 		Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
-		Constraints:        []semreg.TypedField{{ID: argument, Value: wattsValue(number)}},
+		Constraints:        constraints,
 		ActivationEvidence: []semreg.EvidenceRef{evidence(verificationEvidence, row.Operation)},
 		Revision:           "1",
 	}
@@ -339,12 +397,17 @@ func (f *Family) route(producer driver.NodeRef, row huawei.StorageRow) driver.Se
 		Origin:   driver.LimitSpecification,
 		Evidence: []semreg.EvidenceRef{evidence("evidence.specification", row.Operation+"-lower")},
 	}
+	if f.Managed != nil && row.UpperKnown {
+		if upper, err := canonicalDecimal(row.UpperWatts); err == nil {
+			limits.Max = &semreg.Quantity{Number: upper, Unit: unitWatt}
+		}
+	}
 	return driver.SettingRoute{
 		For: element, Operation: definition(semreg.DefinitionID(row.Operation)),
-		Owner: driver.SourceRef{For: element, Producer: producer, PathKey: "dongle-" + row.Operation},
+		Owner: driver.SourceRef{For: element, Producer: producer, PathKey: f.localName("dongle-" + row.Operation)},
 		Route: operation.Route{
-			CapabilityInstance: semreg.CapabilityInstanceID("capability:" + row.Operation),
-			ServiceInstance:    serviceName, BindingID: bindingName,
+			CapabilityInstance: f.storageCapability(row.Operation),
+			ServiceInstance:    f.storageService(), BindingID: f.storageBinding(),
 		},
 		Limits: limits,
 	}
@@ -352,6 +415,9 @@ func (f *Family) route(producer driver.NodeRef, row huawei.StorageRow) driver.Se
 
 func (f *Family) element(producer driver.NodeRef, operation string) driver.Element {
 	text := interfaceResource
+	if f.Managed != nil {
+		text = string(f.Managed.Interface)
+	}
 	return driver.Element{Subject: producer, Key: semreg.FactKey{
 		PackID: packID, PackVersion: packVersion, FactID: semreg.DefinitionID(argumentID(operation)),
 		Dimensions: []semreg.Dimension{{ID: dimensionID, Value: semreg.Value{Kind: semreg.ValueText, Text: &text}}},
@@ -362,6 +428,10 @@ func (f *Family) element(producer driver.NodeRef, operation string) driver.Eleme
 // where the card documents a read. The register comparison is native evidence.
 // SS08 decides the pack outcome from the completion.
 func (e *storageExecutor) Execute(ctx context.Context, dispatch driver.Dispatch) (driver.Completion, error) {
+	if e.family.Managed != nil {
+		e.family.managedMu.Lock()
+		defer e.family.managedMu.Unlock()
+	}
 	if ctx.Err() != nil {
 		return driver.Completion{}, ctx.Err()
 	}
@@ -547,16 +617,30 @@ func (e *storageExecutor) publish(ctx context.Context, dispatch driver.Dispatch,
 	if err != nil {
 		return semreg.Snapshot{}, semreg.FactCandidate{}, err
 	}
-	if err := tx.Stage(semreg.PublicationBatch{FactUpserts: []semreg.FactCandidate{fact}}); err != nil {
+	batch := semreg.PublicationBatch{FactUpserts: []semreg.FactCandidate{fact}}
+	if prior := e.family.latest[e.row.Operation]; prior != "" {
+		batch.FactWithdrawals = []semreg.CandidateID{prior}
+	}
+	if err := tx.Stage(batch); err != nil {
 		_ = tx.Abort(ctx)
 		return semreg.Snapshot{}, semreg.FactCandidate{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return semreg.Snapshot{}, semreg.FactCandidate{}, err
 	}
+	if e.family.Managed != nil {
+		e.family.latest[e.row.Operation] = fact.CandidateID
+	}
 	cut, err := e.family.session.SemanticInput().Capture(ctx, driver.Filter{})
 	if err != nil || len(cut.Snapshots) == 0 {
 		return semreg.Snapshot{}, semreg.FactCandidate{}, errors.New("limits: the later snapshot is absent")
+	}
+	if e.family.Managed != nil {
+		snapshot, candidate, ok := findFact(cut, string(fact.CandidateID), dispatch.ExpectedEffect.Fact)
+		if ok {
+			return snapshot, candidate, nil
+		}
+		return semreg.Snapshot{}, semreg.FactCandidate{}, errors.New("limits: the later effect candidate is absent")
 	}
 	for _, snap := range cut.Snapshots {
 		candidate, ok := findEffect(snap, dispatch.ExpectedEffect.Fact)
@@ -568,20 +652,17 @@ func (e *storageExecutor) publish(ctx context.Context, dispatch driver.Dispatch,
 }
 
 func (e *storageExecutor) effect(watts huawei.Watts) semreg.FactCandidate {
-	text := interfaceResource
-	binding := semreg.NativeBindingID(bindingName)
+	binding := e.family.storageBinding()
 	epoch := semreg.SourceEpochID("epoch:placeholder")
 	generation := semreg.Uint64("1")
 	source := semreg.SourceID("source:placeholder")
 	now := timePoint(time.Now().UTC())
 	value := wattsValue(semreg.Decimal{Coefficient: watts.Coefficient, Exponent10: watts.Exponent10})
-	return semreg.FactCandidate{
-		CandidateID: semreg.CandidateID("candidate:dongle-limit-" + strconv.FormatUint(e.family.seq.Add(1), 10)),
-		Key: semreg.FactKey{
-			PackID: packID, PackVersion: packVersion, FactID: semreg.DefinitionID(argumentID(e.row.Operation)),
-			Dimensions: []semreg.Dimension{{ID: dimensionID, Value: semreg.Value{Kind: semreg.ValueText, Text: &text}}},
-		},
-		Value: &value,
+	identifier := e.family.localName("candidate:dongle-limit-" + strconv.FormatUint(e.family.seq.Add(1), 10))
+	candidate := semreg.FactCandidate{
+		CandidateID: semreg.CandidateID(identifier),
+		Key:         e.route.For.Key,
+		Value:       &value,
 		Quality: semreg.Quality{
 			Assertion: semreg.AssertionObserved, Qualification: semreg.QualificationQualified,
 			Promotion: semreg.PromotionPromoted, Validity: semreg.ValidityGood,
@@ -602,6 +683,10 @@ func (e *storageExecutor) effect(watts huawei.Watts) semreg.FactCandidate {
 		Evidence: []semreg.EvidenceRef{evidence("evidence.fact", "dongle-limit-fact")},
 		Revision: "1",
 	}
+	if e.family.Managed != nil {
+		candidate.FreshnessPolicy = e.family.Managed.Freshness
+	}
+	return candidate
 }
 
 func confirming(dispatch driver.Dispatch, snap semreg.Snapshot, candidate semreg.FactCandidate) driver.Completion {
