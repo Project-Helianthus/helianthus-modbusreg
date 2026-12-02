@@ -95,7 +95,7 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 		Asset: stamp.AssetID, Source: stamp.SourceID, Epoch: stamp.SourceEpochID, Generation: generation, SourceStartedAt: stamp.ObservedAt,
 		ClockEpoch: semreg.ClockEpochID(fmt.Sprintf("clock:tesla-gen3:%x", sha256.Sum256([]byte(stamp.SourceEpochID)))),
 		EVSE:       options.EVSE, Connector: options.Connector, Policy: options.Freshness, Graph: options.Graph, FirstIncarnation: generation == 1,
-	}, reader.ChargerDeps{Activation: activation, Open: i.open, Identity: identity})
+	}, reader.ChargerDeps{Activation: activation, Open: i.openEndpoint, Identity: identity})
 	if err != nil {
 		return err
 	}
@@ -127,6 +127,27 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 		return err
 	}
 	return i.registerPersistentCurrent(ctx, session, charger)
+}
+
+type gen3PrivateAdmission struct {
+	fenced *atomic.Bool
+	inner  modbus.RTUPrivateFunctionAdmission
+}
+
+func (a gen3PrivateAdmission) AdmitRTUPrivateFunction(request modbus.RTUPrivateFunctionAdmissionRequest) bool {
+	return !a.fenced.Load() && a.inner.AdmitRTUPrivateFunction(request)
+}
+
+func (i *gen3Instance) openEndpoint(config modbus.RTUProductionConfig) (tesla.Gen3ReadEndpoint, error) {
+	if i.fenced.Load() {
+		return nil, reader.ErrChargerFenced
+	}
+	config.PrivateFunction.Admission = gen3PrivateAdmission{fenced: &i.fenced, inner: config.PrivateFunction.Admission}
+	open := i.open
+	if open == nil {
+		open = tesla.OpenTeslaGen3ReadProductionEndpoint
+	}
+	return open(config)
 }
 
 type persistentCurrentInput struct {
