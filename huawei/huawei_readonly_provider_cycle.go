@@ -700,8 +700,12 @@ func (r *huaweiCycleRun) bindChildSelection(child *huaweiChildState, selection S
 		decision = &taken
 	}
 	profile, ok := selection.Profile()
-	if selection.Outcome() == SUN2000ProfileSelected && ok && decision != nil && decision.Outcome() == SUN2000CatalogSelected {
+	if ok && decision != nil {
 		profile.battery = huaweiBatteryPlanFor(decision)
+	} else if !ok && r.core.path == ProviderPathSmartLogger && selection.Reason() == SUN2000ReasonCatalogRowNoProfile {
+		profile, ok = smartLoggerCatalogProfile(decision)
+	}
+	if ok && decision != nil && decision.Outcome() == SUN2000CatalogSelected {
 		identity := &huaweiChildIdentity{profile: profile, model: profile.Model()}
 		if child.identity != nil && child.identity.key() != identity.key() {
 			child.fence()
@@ -847,6 +851,12 @@ func (r *huaweiCycleRun) childObservation(child *huaweiChildState, state Provide
 		out.IdentifiedGeneration = child.identifiedGeneration
 	}
 	if state != ProviderEvidenceWithheld && child.reading.ProfileID() != "" && child.identity != nil {
+		if r.core.path == ProviderPathSmartLogger {
+			for _, loss := range huaweiChildProfileLoss(child.identity.profile) {
+				loss.HasUnit, loss.UnitID = true, child.unit
+				r.out.Loss = append(r.out.Loss, loss)
+			}
+		}
 		if current == nil && r.core.path == ProviderPathSDongle {
 			r.readSDongleMeter(child, false)
 		}
@@ -888,21 +898,6 @@ func huaweiRuntimeRefusalDetail(code uint8) string {
 		return "refused with exception 3 at runtime; not sent again"
 	}
 	return "refused with exception " + strconv.Itoa(int(code)) + " at runtime"
-}
-
-// CatalogProfileLosses is what a catalogue profile still does not publish.
-// The hand profiles keep their own holes; a catalogue profile consumes the
-// status, string, power and energy words its card documents, and it does not
-// list decoded words as unconsumed.
-func CatalogProfileLosses(profile CatalogMonitoringProfile) []ProviderLoss {
-	if profile.ID() == "" {
-		return nil
-	}
-	loss := []ProviderLoss{{Kind: ProviderLossMeter, Detail: "meter values are not part of the inverter catalogue profile"}}
-	if len(profile.battery.fields) == 0 {
-		loss = append(loss, ProviderLoss{Kind: ProviderLossBattery, Detail: "no documented inverter-side battery decoder"})
-	}
-	return loss
 }
 
 // huaweiWithheldDetail names why a child is withheld. A catalog withhold
@@ -959,28 +954,6 @@ func (r *huaweiCycleRun) staleChildren(reason ProviderReason, withheld bool) {
 		}
 		r.out.Children = append(r.out.Children, r.childObservation(child, state, why, nil))
 	}
-}
-
-// huaweiChildProfileLoss names what a child profile never publishes.
-func huaweiChildProfileLoss(profile SUN2000MonitoringProfile) []ProviderLoss {
-	var loss []ProviderLoss
-	for _, refused := range profile.RefusedGroups() {
-		loss = append(loss, ProviderLoss{Kind: ProviderLossRefusedGroup, Offset: refused.Offset, Quantity: refused.Quantity,
-			Detail: profile.Family() + ": refused with exception " + strconv.Itoa(int(refused.ExceptionCode)) + "; never read"})
-	}
-	loss = append(loss,
-		ProviderLoss{Kind: ProviderLossUnconsumedWords, Offset: huaweiSUN2000StatusGroup.offset, Quantity: huaweiSUN2000StatusGroup.quantity,
-			Detail: "status group retained as native evidence; no state is published from it"},
-		ProviderLoss{Kind: ProviderLossUnconsumedWords, Offset: 32032, Quantity: 8, Detail: "string words past string 8"},
-		ProviderLoss{Kind: ProviderLossUnconsumedWords, Offset: 32108, Quantity: 4, Detail: "no numeric source field detected in interval"},
-	)
-	if profile.ID() == SUN2000M1MonitoringProfileID {
-		loss = append(loss, ProviderLoss{Kind: ProviderLossUnconsumedWords, Offset: huaweiSUN2000PowerGroup.offset, Quantity: huaweiSUN2000PowerGroup.quantity,
-			Detail: "power group words other than input power, active power and the observed status code"})
-	} else if profile.ID() == SUN2000M3MonitoringProfileID {
-		loss = append(loss, ProviderLoss{Kind: ProviderLossBattery, Detail: "no documented inverter-side battery decoder"})
-	}
-	return loss
 }
 
 func huaweiProfileByID(id string) (SUN2000MonitoringProfile, bool) {

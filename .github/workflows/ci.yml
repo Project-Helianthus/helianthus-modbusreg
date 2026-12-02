@@ -14,9 +14,8 @@ concurrency:
 
 jobs:
   checks:
-    # fork pull requests never run on the persistent runners
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || 'synology' }}
-    timeout-minutes: 20
+    # Pull-request checks use the hosted runner for both contributor paths.
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'synology' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -132,7 +131,7 @@ jobs:
           fi
           echo "main=$RUNNER_TEMP/qq06-selftest/acceptance/tools/manifest/main.py" >> "$GITHUB_OUTPUT"
       - if: always()
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.11.4
           install-only: true
@@ -144,8 +143,8 @@ jobs:
           GOFLAGS: "-mod=mod"
 
   lint:
-    # fork pull requests never run on the persistent runners
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || 'synology' }}
+    # Pull-request checks use the hosted runner for both contributor paths.
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'synology' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -159,3 +158,5 @@ jobs:
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.11.4
+          # The job deadline also covers cold package loading.
+          args: --timeout=0

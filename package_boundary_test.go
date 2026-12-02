@@ -30,6 +30,7 @@ import (
 var packageImportRules = map[string][]string{
 	".":                              {},
 	"driverdata/certification":       {},
+	"driverdata/families":            {},
 	"detection":                      {"."},
 	"fronius":                        {".", "sunspec"},
 	"growatt":                        {"."},

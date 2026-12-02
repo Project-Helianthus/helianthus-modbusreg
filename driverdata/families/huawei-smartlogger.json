@@ -5,7 +5,7 @@
   "semantic_pack": "helianthus.pack.pv@1.0.0",
   "state": "candidate",
   "composition": "not_composed",
-  "reason": "qualification_test_ready_offline",
+  "reason": "semantic_mapping_unknown",
   "evidence": [
     {
       "owner": "Project-Helianthus/helianthus-modbusreg@1d92f28",
@@ -20,5 +20,6 @@
       "statement": "older disposition record NO_ADMISSIBLE_PROFILE with missing offline fixtures; superseded for readiness by the qualification card, support_claim=false"
     }
   ],
-  "composition_verified": false
+  "composition_verified": false,
+  "verification": "not_tested_on_hardware"
 }
