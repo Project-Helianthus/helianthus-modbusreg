@@ -73,11 +73,13 @@ func (result PersistentSettingsResult) reject(err error) (PersistentSettingsResu
 // the current-only operation. Each invocation also checks the active lifecycle,
 // deadline, and retained operation identities before sending.
 func (acquisition *Gen3ReadAcquisition) PersistentCurrentQualified() bool {
-	gen3 := acquisition.config.Gen3
 	_, hasWindow := acquisition.windows[FC100OperationWCConfigureSettings]
-	return hasWindow && acquisition.config.PersistentIdentityCapacity > 0 &&
-		gen3.documentedCurrentLimitLayout() && gen3.config.PersistentSettingsOperationVersion == HSCFC100OperationCompatibilityV1 &&
-		gen3.config.PersistentCurrentOnlyQualified
+	return hasWindow && acquisition.config.PersistentIdentityCapacity > 0 && acquisition.config.Gen3.persistentCurrentQualified()
+}
+
+func (profile Gen3HSCProfile) persistentCurrentQualified() bool {
+	return profile.documentedCurrentLimitLayout() && profile.config.PersistentSettingsOperationVersion == HSCFC100OperationCompatibilityV1 &&
+		profile.config.PersistentCurrentOnlyQualified
 }
 
 // ConfigurePersistentCurrent sends a current-only t7 once and retains the
@@ -117,8 +119,7 @@ func (acquisition *Gen3ReadAcquisition) ConfigurePersistentCurrent(parent contex
 	if acquisition.State() != Gen3ReadLifecycleReady {
 		return result.reject(ErrTeslaGen3ReadAcquisitionUnavailable)
 	}
-	gen3 := acquisition.config.Gen3
-	if !gen3.documentedCurrentLimitLayout() || gen3.config.PersistentSettingsOperationVersion != HSCFC100OperationCompatibilityV1 || !gen3.config.PersistentCurrentOnlyQualified {
+	if !acquisition.config.Gen3.persistentCurrentQualified() {
 		return noSend("t7/t8 schema or current-only scope not qualified for this build")
 	}
 	if !hasWindow || len(acquisition.persistentAttempts) >= acquisition.config.PersistentIdentityCapacity {
