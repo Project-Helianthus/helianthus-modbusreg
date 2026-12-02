@@ -719,6 +719,14 @@
       "status": "native_identity_unchanged"
     }
   ],
+    "managed_native_methods": [
+      {
+        "name": "observe-growatt-storage",
+        "schema": "modbus.storage.growatt.observe/v1",
+        "owning_file": "driver/modbus_factory.go",
+        "status": "instance_scoped_diagnostic"
+      }
+    ],
   "remaining_exports": {
     "status": "unchanged_provisional",
     "open_question": "Complete classification and enumeration tracked by issue 393."

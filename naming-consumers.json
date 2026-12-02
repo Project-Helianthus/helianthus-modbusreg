@@ -5023,6 +5023,14 @@
     "contract": "https://github.com/Project-Helianthus/helianthus-docs-modbus/blob/main/architecture/naming-contract.md",
     "parity": "Preserve eBUS MCP compatibility and GraphQL parity; downstream re-pin and verification are required before shipping."
   },
+    "managed_native_methods": [
+      {
+        "name": "observe-growatt-storage",
+        "contract": "https://github.com/Project-Helianthus/helianthus-docs-modbus/pull/330",
+        "gateway_composition": "https://github.com/Project-Helianthus/helianthus-gateway/issues/1750",
+        "status": "standalone_host_replay_verified"
+      }
+    ],
   "reviewed_consumers": [
     {
       "repository": "gateway",
