@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
@@ -93,7 +95,9 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(emma.Instance)], "storage.state.soc", "pv.system.active_power")
 	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(growatt.Instance)], "storage.state.soc")
 	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(charger.Instance)], "evse.limit.allocated_current", "evse.limit.configured_current")
-	assertManagedMixedOperations(t, ctx, sessions, sun, emma, charger, <-factory.charger)
+	chargerEndpoint := <-factory.charger
+	assertManagedMixedOperations(t, ctx, sessions, sun, emma, charger, chargerEndpoint)
+	assertManagedGen3DetachedRead(t, ctx, host, sessions[semdriver.InstanceKey(charger.Instance)], chargerEndpoint)
 	assertManagedGrowattRefresh(t, ctx, host, sessions[semdriver.InstanceKey(growatt.Instance)], factory.battery)
 	select {
 	case err := <-emmaServed:
@@ -332,4 +336,51 @@ func (i mixedStartObserver) Start(ctx context.Context, session semdriver.Session
 	err := i.Instance.Start(ctx, session)
 	i.started <- mixedStart{name: i.name, session: session, err: err}
 	return err
+}
+
+func assertManagedGen3DetachedRead(t *testing.T, ctx context.Context, host *runtime.Runtime, session semdriver.Session, endpoint *gen3CurrentReplay) {
+	t.Helper()
+	before := endpoint.requests.Load()
+	cut, err := host.Cut(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := cut.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	root := session.Native().Root()
+	nodes, err := cut.List(ctx, root, tree.Page{Size: 64, Filter: tree.Filter{Kind: tree.EntryNode, Contract: "modbus.evse.charger/v1"}})
+	if err != nil || len(nodes.Entries) != 1 {
+		t.Fatalf("Gen3 native roots = %+v, %v", nodes, err)
+	}
+	path, err := tree.ParseNodePath(string(nodes.Entries[0].Ref))
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := semdriver.NodeRef{Bridge: root.Bridge, ID: path.NodeID()}
+	members, err := cut.List(ctx, node, tree.Page{Size: 64, Filter: tree.Filter{Schema: "modbus.evse.charger.payload/v1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range members.Entries {
+		if entry.Local != string(reader.SlotProvisionalReadback) {
+			continue
+		}
+		got, err := cut.Read(ctx, entry.Ref, tree.ReadOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var payload reader.NamespaceMember
+		if err := json.Unmarshal(got.Encoded, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if !payload.Present || payload.Payload == nil || payload.Receipt == nil ||
+			!bytes.Equal(*payload.Payload, provisionalReadbackPayload(8)) || endpoint.requests.Load() != before {
+			t.Fatalf("Gen3 retained readback = %+v, request count %d (want %d)", payload, endpoint.requests.Load(), before)
+		}
+		return
+	}
+	t.Fatal("Gen3 provisional readback was absent from the instance namespace")
 }
