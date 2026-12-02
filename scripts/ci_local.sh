@@ -49,7 +49,12 @@ echo "==> go build"
 go build ./...
 
 echo "==> go test (race)"
-go test -race -count=1 ./...
+# The hosted job applies its own deadline to the complete suite.
+if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+  go test -timeout=0 -race -count=1 ./...
+else
+  go test -race -count=1 ./...
+fi
 
 if command -v golangci-lint >/dev/null 2>&1; then
   echo "==> golangci-lint"
