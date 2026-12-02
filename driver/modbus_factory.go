@@ -9,15 +9,10 @@ import (
 	"io/fs"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
-	modbussession "github.com/Project-Helianthus/helianthus-modbus/session"
-	modbusreg "github.com/Project-Helianthus/helianthus-modbusreg"
-	"github.com/Project-Helianthus/helianthus-modbusreg/driver/limits"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/growatt"
-	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
@@ -33,6 +28,7 @@ type factoryPlan struct {
 	enabled bool
 	growatt *resolvedGrowatt
 	tcp     *resolvedTCP
+	gen3    *gen3Options
 }
 
 var _ semdriver.Factory = (*Factory)(nil)
@@ -50,13 +46,18 @@ func (f *Factory) Plan(config semdriver.Config) ([]semdriver.InstancePlan, error
 	}
 	var record factoryPlan
 	var err error
-	if options.Growatt != nil {
-		if options.Label != "" || options.Family != "" || options.Units != nil || options.Pacing != nil || options.Storage != nil || options.PV != nil || options.Meter != nil {
+	if options.Growatt != nil || options.Gen3 != nil {
+		if options.hasTCP() || options.Growatt != nil && options.Gen3 != nil {
 			return nil, errors.New("select one configured Modbus family")
 		}
-		var resolved resolvedGrowatt
-		record.plan, resolved, err = planGrowatt(config, *options.Growatt)
-		record.growatt = &resolved
+		if options.Gen3 != nil {
+			record.plan, err = planGen3(config, options.Gen3)
+			record.gen3 = options.Gen3
+		} else {
+			var resolved resolvedGrowatt
+			record.plan, resolved, err = planGrowatt(config, *options.Growatt)
+			record.growatt = &resolved
+		}
 	} else {
 		var resolved resolvedTCP
 		record.plan, resolved, err = planModbus(config, options.tcpOptions)
@@ -88,6 +89,9 @@ func (f *Factory) Construct(_ context.Context, plan semdriver.InstancePlan) (sem
 	}
 	if record.growatt != nil {
 		return &growattInstance{instance: plan.Instance, config: *record.growatt, open: openGrowatt}, nil
+	}
+	if record.gen3 != nil {
+		return &gen3Instance{options: *record.gen3}, nil
 	}
 	switch record.tcp.options.Family {
 	case "sunspec":
@@ -281,213 +285,4 @@ func registerStorageMembers(registry semdriver.NativeRegistry, kind semreg.Defin
 		}
 	}
 	return nil
-}
-
-type tcpRegisterAccess struct {
-	endpoint   *modbus.TCPEndpoint
-	connection modbus.TCPConnectionHandle
-	scope      string
-	pacing     *tcpPacing
-
-	run           chan struct{}
-	fenced        atomic.Bool
-	instanceFence *atomic.Bool
-	connectedAt   time.Time
-	completedAt   time.Time
-	logicalID     uint64
-}
-
-var _ limits.Registers = (*tcpRegisterAccess)(nil)
-
-func (a *tcpRegisterAccess) isFenced() bool {
-	return a.fenced.Load() || a.instanceFence != nil && a.instanceFence.Load()
-}
-
-func openTCPRegisterAccess(ctx context.Context, resolved resolvedTCP, scope string) (*tcpRegisterAccess, error) {
-	config, err := resolved.endpointConfig()
-	if err != nil {
-		return nil, err
-	}
-	endpoint, err := modbus.NewTCPEndpoint(config)
-	if err != nil {
-		return nil, err
-	}
-	connection, err := endpoint.DialConnection(ctx, resolved.tcp.DialTimeout)
-	if err != nil {
-		return nil, errors.Join(err, endpoint.Close())
-	}
-	return &tcpRegisterAccess{
-		endpoint: endpoint, connection: connection, scope: scope, pacing: resolved.options.Pacing,
-		run: make(chan struct{}, 1), connectedAt: time.Now(),
-	}, nil
-}
-
-func (a *tcpRegisterAccess) acquire(ctx context.Context) error {
-	select {
-	case a.run <- struct{}{}:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	if err := a.waitPacing(ctx); err != nil {
-		<-a.run
-		return err
-	}
-	return nil
-}
-
-func (a *tcpRegisterAccess) release() {
-	a.completedAt = time.Now()
-	<-a.run
-}
-
-func (a *tcpRegisterAccess) waitPacing(ctx context.Context) error {
-	if a.pacing == nil {
-		return ctx.Err()
-	}
-	ready := a.connectedAt.Add(a.pacing.Settle)
-	if next := a.completedAt.Add(a.pacing.Gap); !a.completedAt.IsZero() && next.After(ready) {
-		ready = next
-	}
-	delay := time.Until(ready)
-	if delay <= 0 {
-		return ctx.Err()
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return ctx.Err()
-	}
-}
-
-func (a *tcpRegisterAccess) ReadHolding(ctx context.Context, unit byte, offset, quantity uint16) ([]uint16, error) {
-	req, err := modbus.NewReadRegistersRequest(modbus.FunctionReadHoldingRegisters, offset, quantity)
-	if err != nil {
-		return nil, err
-	}
-	view, err := a.read(ctx, unit, req, 0, modbussession.SessionTimeout(ctx))
-	if err != nil {
-		return nil, err
-	}
-	return view.Record().Words, nil
-}
-
-func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.ReadRegistersRequest, cycle uint64, timeout time.Duration) (modbusreg.LogicalViewSnapshot, error) {
-	if err := a.acquire(ctx); err != nil {
-		return modbusreg.LogicalViewSnapshot{}, err
-	}
-	defer a.release()
-	if a.isFenced() {
-		return modbusreg.LogicalViewSnapshot{}, errors.New("the Modbus TCP instance is fenced")
-	}
-	a.logicalID++
-	if cycle == 0 {
-		cycle = a.logicalID
-	}
-	handle, err := a.endpoint.EnqueueRead(modbus.TCPReadPlan{
-		Connection: a.connection, UnitID: unit, AuthorizationScope: a.scope,
-		PollGeneration: cycle, DeadlineIdentity: cycle, Timeout: timeout,
-		Reads: []modbus.TCPLogicalRead{{LogicalViewID: a.logicalID, Request: req}},
-	})
-	if err != nil {
-		return modbusreg.LogicalViewSnapshot{}, err
-	}
-	dispatch, ok := a.endpoint.Dispatch()
-	if !ok || dispatch.RequestID() != handle.RequestID() || a.isFenced() {
-		_ = a.endpoint.Cancel(handle)
-		return modbusreg.LogicalViewSnapshot{}, errors.New("the Modbus TCP read did not dispatch")
-	}
-	if _, err := a.endpoint.Write(ctx, dispatch); err != nil {
-		return modbusreg.LogicalViewSnapshot{}, err
-	}
-	batch, err := a.endpoint.Read(ctx, a.connection)
-	if err != nil {
-		return modbusreg.LogicalViewSnapshot{}, err
-	}
-	return tcpLogicalView(batch, a.logicalID, req.Quantity())
-}
-
-func tcpLogicalView(batch modbus.TCPReadBatch, logicalID uint64, quantity uint16) (modbusreg.LogicalViewSnapshot, error) {
-	for _, view := range batch.Views {
-		if view.LogicalViewID() != logicalID || len(view.Words()) != int(quantity) {
-			continue
-		}
-		for _, response := range batch.Responses {
-			if response.WireResponseID() == view.WireResponseID() {
-				return tcpViewRecord(view, response.Bytes())
-			}
-		}
-	}
-	return modbusreg.LogicalViewSnapshot{}, errors.New("the Modbus TCP read did not return its exact view and wire evidence")
-}
-
-func tcpViewRecord(view modbus.LogicalReadView, wire []byte) (modbusreg.LogicalViewSnapshot, error) {
-	provenance := view.Provenance()
-	return modbusreg.NewLogicalViewSnapshot(modbusreg.LogicalViewRecord{
-		LogicalViewID: view.LogicalViewID(), WireResponseID: view.WireResponseID(),
-		PhysicalRequestID: provenance.PhysicalRequestID, Endpoint: provenance.Wire.Endpoint,
-		ConnectionID: provenance.Wire.ConnectionID, Transport: provenance.Wire.Transport,
-		TransportGeneration: provenance.Wire.TransportGeneration, UnitID: provenance.Wire.UnitID,
-		RequestedFunction: provenance.Wire.RequestedFunction, ReceivedFunction: provenance.Wire.ReceivedFunction,
-		Table: provenance.Wire.Table, PhysicalOffset: provenance.Wire.Offset,
-		PhysicalWordCount: provenance.Wire.Quantity, AuthorizationScope: provenance.AuthorizationScope,
-		PollGeneration: provenance.PollGeneration, DeadlineIdentity: provenance.DeadlineIdentity,
-		LogicalOffset: provenance.LogicalOffset, LogicalWordCount: provenance.LogicalWordCount,
-		SliceOffset: provenance.SliceOffset, SliceWordCount: provenance.SliceWordCount,
-		Words: view.Words(), WireResponseBytes: wire,
-	})
-}
-
-func (a *tcpRegisterAccess) WriteMultiple(ctx context.Context, unit byte, address uint16, registers []uint16, admit modbus.RegisterWriteAdmission) (modbus.WriteMultipleRegistersAcknowledgement, error) {
-	if err := a.acquire(ctx); err != nil {
-		return modbus.WriteMultipleRegistersAcknowledgement{}, err
-	}
-	defer a.release()
-	return a.endpoint.WriteMultipleRegisters(ctx, a.connection, unit, address, registers, func(request modbus.RegisterWriteAdmissionRequest) bool {
-		return !a.isFenced() && admit != nil && admit(request)
-	})
-}
-
-const sunSpecBase uint16 = 40000
-
-func (a *tcpRegisterAccess) sunSpecChain(ctx context.Context, unit byte, cycle uint64) (sunspec.ChainSnapshot, error) {
-	registry, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV1)
-	if err != nil {
-		return sunspec.ChainSnapshot{}, err
-	}
-	plan, err := sunspec.NewChainPlan(sunspec.ChainPlanSpec{
-		SchemaRevision: sunspec.ModelsRevisionV1,
-		BaseCandidates: []uint16{sunSpecBase},
-		Limits:         sunspec.ChainLimits{MaxTotalWords: 1024, MaxOccurrences: 32},
-		DecoderKeys:    registry.DecoderKeys(),
-	})
-	if err != nil {
-		return sunspec.ChainSnapshot{}, err
-	}
-	chain := sunspec.NewChain(plan)
-	for {
-		requests := chain.NextRequests()
-		if len(requests) == 0 {
-			return sunspec.ChainSnapshot{}, errors.New("the SunSpec chain ended before its terminal observation")
-		}
-		for _, request := range requests {
-			req, err := modbus.NewReadRegistersRequest(modbus.FunctionReadHoldingRegisters, request.Address(), request.WordCount())
-			if err != nil {
-				return sunspec.ChainSnapshot{}, err
-			}
-			view, err := a.read(ctx, unit, req, cycle, 2*time.Second)
-			if err != nil {
-				return sunspec.ChainSnapshot{}, err
-			}
-			snapshot, err := chain.AdmitReplay(request, view)
-			if err != nil {
-				return sunspec.ChainSnapshot{}, err
-			}
-			if len(snapshot.RawWords()) != 0 {
-				return snapshot, nil
-			}
-		}
-	}
 }
