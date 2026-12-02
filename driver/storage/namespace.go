@@ -1,6 +1,10 @@
 package storage
 
-import "sort"
+import (
+	"sort"
+
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
+)
 
 // Members lists every native value the producer retained for the driver
 // namespace, in key order: the values that have no element of the pack, and
@@ -20,4 +24,15 @@ func (p *Publisher) Members() []Member {
 		return a.Local < b.Local
 	})
 	return out
+}
+
+// CurrentGrowattMember reads a value from the latest published Growatt acquisition.
+// Previously retained values remain available through Members.
+func (p *Publisher) CurrentGrowattMember(key driver.MemberKey) (Native, bool) {
+	current := p.growattCurrent.Load()
+	if current == nil {
+		return Native{}, false
+	}
+	native, ok := (*current)[key]
+	return native, ok
 }

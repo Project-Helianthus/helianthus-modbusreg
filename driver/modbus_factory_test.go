@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -34,7 +35,8 @@ func TestManagedGrowattFactoryPublishesThroughSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	rtu := growattTestEndpoint(t)
-	rtu.windows = append(rtu.windows, rtu.windows...)
+	first := rtu.windows
+	rtu.windows = append(append(rtu.windows, first...), first[:4]...)
 	instance.(*growattInstance).open = func(config modbus.RTUProductionConfig) (growattEndpoint, error) {
 		rtu.admission = config.Admission
 		if config.Serial.Path != "/dev/synthetic-rs485" || config.Serial.Baud != 9600 || config.Endpoint != "battery-east" {
@@ -73,8 +75,31 @@ func TestManagedGrowattFactoryPublishesThroughSession(t *testing.T) {
 	if value, err := observation(ctx, []byte(`{}`)); err != nil || !json.Valid(value) || rtu.reads != 14 || !session.committed {
 		t.Fatalf("explicit observation returned %s, %v after %d reads, committed=%t", value, err, rtu.reads, session.committed)
 	}
+	for name, read := range session.members {
+		if strings.Contains(name, "cell_balance_state_") {
+			if _, err := read(ctx); err != nil {
+				t.Fatalf("diagnostic %q unavailable before partial sample: %v", name, err)
+			}
+			break
+		}
+	}
+	if value, err := observation(ctx, []byte(`{}`)); err != nil || !json.Valid(value) || rtu.reads != 18 {
+		t.Fatalf("partial observation returned %s, %v after %d reads", value, err, rtu.reads)
+	}
+	for name, read := range session.members {
+		switch {
+		case strings.Contains(name, "cell_balance_state_"), strings.Contains(name, "cell_voltage_millivolts_"):
+			if _, err := read(ctx); err == nil {
+				t.Fatalf("diagnostic %q served an older cycle as current", name)
+			}
+		case strings.Contains(name, "pack_voltage_volts"):
+			if _, err := read(ctx); err != nil {
+				t.Fatalf("base observation %q unavailable after partial sample: %v", name, err)
+			}
+		}
+	}
 	instance.FenceWithdrawal()
-	if _, err := observation(ctx, []byte(`{}`)); err == nil || rtu.reads != 14 {
+	if _, err := observation(ctx, []byte(`{}`)); err == nil || rtu.reads != 18 {
 		t.Fatalf("fenced observation returned %v after %d reads", err, rtu.reads)
 	}
 	if rtu.admission.AdmitRTURead(modbus.RTUReadAdmissionRequest{

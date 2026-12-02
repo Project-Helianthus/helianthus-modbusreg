@@ -13,6 +13,7 @@ import (
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/tree"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/operation"
@@ -51,6 +52,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 		emmaServed <- serveHuaweiExchanges(peer, emmaScript)
 	}()
 	factory := mixedReplayFactory{Factory: new(Factory), battery: growattTestEndpoint(t), started: make(chan mixedStart, 4), charger: make(chan *gen3CurrentReplay, 1)}
+	factory.battery.windows = append(factory.battery.windows, factory.battery.windows...)
 	configs := []life.InstanceConfig{}
 	for _, config := range []semdriver.Config{sun, emma, charger, growatt} {
 		configs = append(configs, life.InstanceConfig{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config})
@@ -92,6 +94,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(growatt.Instance)], "storage.state.soc")
 	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(charger.Instance)], "evse.limit.allocated_current", "evse.limit.configured_current")
 	assertManagedMixedOperations(t, ctx, sessions, sun, emma, charger, <-factory.charger)
+	assertManagedGrowattRefresh(t, ctx, host, sessions[semdriver.InstanceKey(growatt.Instance)], factory.battery)
 	select {
 	case err := <-emmaServed:
 		if err != nil {
@@ -99,6 +102,46 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
+	}
+}
+
+func assertManagedGrowattRefresh(t *testing.T, ctx context.Context, host *runtime.Runtime, session semdriver.Session, endpoint *recordedGrowattEndpoint) {
+	t.Helper()
+	cut, err := host.Cut(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := cut.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	entries, err := cut.List(ctx, session.Native().Root(), tree.Page{Size: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var method tree.MethodRef
+	for _, entry := range entries.Entries {
+		key, err := tree.ParseKey(string(entry.Ref))
+		if err != nil || key.Facet != tree.KeywordMethods || key.Domain != tree.KeywordNative {
+			continue
+		}
+		if _, local, err := tree.ParseNativeSegment(key.Segment); err == nil && local == "observe-growatt-storage" {
+			method = entry.Ref
+			break
+		}
+	}
+	prepared, err := host.Prepare(ctx, cut.ID(), method, tree.Input{Encoded: []byte("{}")})
+	if err != nil || endpoint.reads != 7 {
+		t.Fatalf("prepare=%+v err=%v reads=%d", prepared, err, endpoint.reads)
+	}
+	receipt, err := host.Invoke(ctx, prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := host.Outcome(ctx, receipt.ID)
+	if err != nil || outcome.Error != "" || !json.Valid(outcome.Native) || endpoint.reads != 14 {
+		t.Fatalf("outcome=%+v err=%v reads=%d", outcome, err, endpoint.reads)
 	}
 }
 

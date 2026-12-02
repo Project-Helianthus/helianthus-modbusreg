@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -48,6 +49,7 @@ type Publisher struct {
 	seeded            bool
 	published         map[semreg.CandidateID]semreg.FactCandidate
 	members           map[driver.MemberKey]Native
+	growattCurrent    atomic.Pointer[map[driver.MemberKey]Native]
 	unknown           map[string]Unknown
 	sunSpecInterfaces []SunSpecInterface
 }
@@ -190,9 +192,19 @@ func (p *Publisher) remember(out outcome, nodes []allocated, pl plan) {
 	for _, id := range out.withdrawn {
 		delete(p.published, id)
 	}
+	var growattCurrent map[driver.MemberKey]Native
+	if pl.profile == growattProfile {
+		growattCurrent = make(map[driver.MemberKey]Native, len(pl.members))
+	}
 	for _, m := range pl.members {
 		key := p.memberKey(nodes[m.node], m.local)
 		p.members[key] = m.native
+		if growattCurrent != nil {
+			growattCurrent[key] = m.native
+		}
+	}
+	if growattCurrent != nil {
+		p.growattCurrent.Store(&growattCurrent)
 	}
 	for _, u := range pl.unknown {
 		key := factKey(u.dim, u.element, nodes[u.node])

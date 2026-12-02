@@ -274,6 +274,12 @@ func (i *growattInstance) observe(ctx context.Context, registry semdriver.Native
 	if err != nil {
 		return storage.NativeStatus{}, err
 	}
+	if i.fenced.Load() {
+		return storage.NativeStatus{}, errors.New("the Growatt RS-485 instance is fenced")
+	}
+	if err := ctx.Err(); err != nil {
+		return storage.NativeStatus{}, err
+	}
 	observation := storage.GrowattObservation{Status: status.Status, Receipt: status.Receipt}
 	if status.Diagnostic != nil {
 		observation.Diagnostic = &status.Diagnostic.Typed
@@ -281,7 +287,7 @@ func (i *growattInstance) observe(ctx context.Context, registry semdriver.Native
 	if err := publisher.PublishGrowatt(ctx, observation); err != nil {
 		return storage.NativeStatus{}, err
 	}
-	if err := registerStorageMembers(registry, "native.growatt.bms.rs485.v202.observation", publisher.Members()); err != nil {
+	if err := registerStorageMembers(registry, growattStorageKind, publisher); err != nil {
 		return storage.NativeStatus{}, err
 	}
 	return status, nil
@@ -318,9 +324,11 @@ func (i *growattInstance) registerGrowattObservation(registry semdriver.NativeRe
 	})
 }
 
-func registerStorageMembers(registry semdriver.NativeRegistry, kind semreg.DefinitionID, members []storage.Member) error {
+const growattStorageKind semreg.DefinitionID = "native.growatt.bms.rs485.v202.observation"
+
+func registerStorageMembers(registry semdriver.NativeRegistry, kind semreg.DefinitionID, publisher *storage.Publisher) error {
 	nodes := make(map[semdriver.NodeID]semdriver.NodeRef)
-	for _, member := range members {
+	for _, member := range publisher.Members() {
 		node, ok := nodes[member.Key.Node]
 		if !ok {
 			var err error
@@ -333,7 +341,17 @@ func registerStorageMembers(registry semdriver.NativeRegistry, kind semreg.Defin
 			nodes[member.Key.Node] = node
 		}
 		spec := semdriver.MemberSpec{Local: member.Key.Local, Schema: "modbus.storage.native/v1", Mode: "read", Scope: "diagnostic"}
-		if err := registry.ReadMember(node, spec, func(context.Context) ([]byte, error) { return json.Marshal(member.Native) }); err != nil {
+		if err := registry.ReadMember(node, spec, func(context.Context) ([]byte, error) {
+			native := member.Native
+			if kind == growattStorageKind {
+				var ok bool
+				native, ok = publisher.CurrentGrowattMember(member.Key)
+				if !ok {
+					return nil, errors.New("this diagnostic is absent from the latest Growatt observation")
+				}
+			}
+			return json.Marshal(native)
+		}); err != nil {
 			return err
 		}
 	}

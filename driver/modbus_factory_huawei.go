@@ -260,7 +260,7 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 		if err := out.storage.PublishHuawei(ctx, storage.HuaweiFromCycle(cycle, receipt)); err != nil {
 			return err
 		}
-		if err := registerStorageMembers(out.session.Native(), "native.huawei.storage.observation", out.storage.Members()); err != nil {
+		if err := registerStorageMembers(out.session.Native(), "native.huawei.storage.observation", out.storage); err != nil {
 			return err
 		}
 		if start {

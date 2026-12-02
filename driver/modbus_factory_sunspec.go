@@ -265,7 +265,7 @@ func publishSunSpecStorage(ctx context.Context, registry semdriver.NativeRegistr
 	if err := publisher.PublishSunSpec(ctx, storage.SunSpecObservation{Decisions: decisions, Receipt: receipt}); err != nil {
 		return err
 	}
-	return registerStorageMembers(registry, "native.sunspec.storage.observation", publisher.Members())
+	return registerStorageMembers(registry, "native.sunspec.storage.observation", publisher)
 }
 
 func (i *sunSpecInstance) FenceWithdrawal() { i.fenced.Store(true) }
