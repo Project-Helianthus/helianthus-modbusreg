@@ -78,6 +78,11 @@ type prepared struct {
 	constraint semreg.Decimal
 }
 
+// NewSunSpecPv constructs the family on the configured register access.
+func NewSunSpecPv(cfg Config) *SunSpecPv {
+	return &SunSpecPv{cfg: cfg}
+}
+
 // FenceWithdrawal ends later sends without blocking.
 func (f *SunSpecPv) FenceWithdrawal() { f.fenced.Store(true) }
 

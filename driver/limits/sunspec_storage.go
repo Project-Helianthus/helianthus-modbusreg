@@ -95,6 +95,11 @@ type SunSpecStorage struct {
 	seq     uint64
 }
 
+// NewSunSpecStorage constructs the family on the configured register access.
+func NewSunSpecStorage(cfg StorageConfig) *SunSpecStorage {
+	return &SunSpecStorage{cfg: cfg}
+}
+
 // FenceWithdrawal ends later sends without blocking.
 func (f *SunSpecStorage) FenceWithdrawal() { f.fenced.Store(true) }
 
