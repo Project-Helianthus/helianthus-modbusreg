@@ -51,7 +51,7 @@ func (f *Factory) Plan(config semdriver.Config) ([]semdriver.InstancePlan, error
 	var record factoryPlan
 	var err error
 	if options.Growatt != nil {
-		if options.Label != "" || options.Family != "" || options.Units != nil || options.Pacing != nil || options.Storage != nil {
+		if options.Label != "" || options.Family != "" || options.Units != nil || options.Pacing != nil || options.Storage != nil || options.PV != nil {
 			return nil, errors.New("select one configured Modbus family")
 		}
 		var resolved resolvedGrowatt

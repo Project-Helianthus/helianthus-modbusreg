@@ -22,6 +22,12 @@ type tcpOptions struct {
 	Units   []uint8                `json:"units"`
 	Pacing  *tcpPacing             `json:"pacing"`
 	Storage *sunSpecStorageOptions `json:"storage"`
+	PV      *sunSpecPVOptions      `json:"pv"`
+}
+
+type sunSpecPVOptions struct {
+	System    string                 `json:"system"`
+	Freshness semreg.FreshnessPolicy `json:"freshness"`
 }
 
 type sunSpecStorageOptions struct {

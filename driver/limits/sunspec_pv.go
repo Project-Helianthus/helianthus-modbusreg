@@ -38,9 +38,11 @@ type Registers interface {
 
 // Inverter is one SunSpec chain the family may limit.
 type Inverter struct {
-	Unit  uint8
-	Label string
-	Base  uint16
+	Unit     uint8
+	Label    string
+	Base     uint16
+	Resource semreg.ResourceID
+	Binding  semreg.NativeBindingID
 }
 
 // Config is the inverters and the register access of one family.
@@ -137,13 +139,20 @@ func (f *SunSpecPv) collect(ctx context.Context, session driver.Session) ([]prep
 		if err != nil {
 			return nil, err
 		}
-		_, _, wmax, applied, ok := f.eligibility(snap)
+		_, _, wmax, applied, ok := f.eligibility(snap, inv)
 		if !ok {
 			continue
 		}
 		resource := resourceID(inv.Label)
-		element := driver.Element{Subject: root, Key: factKey(string(resource))}
 		binding, service, capability := localIDs(inv.Label)
+		if inv.Resource != "" || inv.Binding != "" {
+			if err := errors.Join(inv.Resource.Validate(), inv.Binding.Validate()); err != nil {
+				return nil, err
+			}
+			resource, binding = inv.Resource, string(inv.Binding)
+			_, service, capability = localIDs(managedLimitSlot(inv.Binding))
+		}
+		element := driver.Element{Subject: root, Key: factKey(string(resource))}
 		route := driver.SettingRoute{
 			For: element, Operation: pvDefinition(opID),
 			Owner:  driver.SourceRef{For: element, Producer: root, PathKey: pathKey(inv.Label)},
@@ -267,7 +276,7 @@ func (f *SunSpecPv) dispatch(ctx context.Context, d driver.Dispatch, own owner, 
 	if err != nil {
 		return NotSent(f.attempt(), f.tick(d), point, "model_absent"), nil
 	}
-	settings, controls, _, _, ok := f.eligibility(snap)
+	settings, controls, _, _, ok := f.eligibility(snap, own.inv)
 	if !ok {
 		return NotSent(f.attempt(), f.tick(d), point, "model_absent"), nil
 	}
@@ -349,7 +358,7 @@ func (f *SunSpecPv) confirm(ctx context.Context, d driver.Dispatch, own owner, s
 	if err != nil {
 		return completed, nil
 	}
-	_, controls, wmax, _, ok := f.eligibility(snap)
+	_, controls, wmax, _, ok := f.eligibility(snap, own.inv)
 	if !ok {
 		return completed, nil
 	}
@@ -373,7 +382,11 @@ func (f *SunSpecPv) confirm(ctx context.Context, d driver.Dispatch, own owner, s
 	if sameDecimal(got, watts) {
 		relation = operation.ReadbackConfirms
 	}
-	id := "candidate:sunspec-limit:" + own.inv.Label + ":" + strconv.FormatUint(f.seq+1, 10)
+	label := own.inv.Label
+	if own.inv.Binding != "" {
+		label = managedLimitSlot(own.inv.Binding)
+	}
+	id := "candidate:sunspec-limit:" + label + ":" + strconv.FormatUint(f.seq+1, 10)
 	if err = f.publishFact(ctx, own, id, got, f.tick(d)); err != nil {
 		return completed, nil
 	}
@@ -389,8 +402,12 @@ func (f *SunSpecPv) confirm(ctx context.Context, d driver.Dispatch, own owner, s
 }
 
 func (f *SunSpecPv) publishFact(ctx context.Context, own owner, id string, watts semreg.Decimal, at Moment) error {
-	binding := semreg.NativeBindingID(localBinding(own.inv.Label))
+	binding, _, _ := localIDs(own.inv.Label)
+	bound := semreg.NativeBindingID(binding)
 	gen, epoch, source := semreg.Uint64("1"), semreg.SourceEpochID("epoch:local"), semreg.SourceID("source:local")
+	if own.inv.Binding != "" {
+		bound = own.inv.Binding
+	}
 	value := pvWattsValue(watts)
 	ev := Evidence(semreg.ContractKernelV1, kindRead, id)
 	fact := semreg.FactCandidate{
@@ -398,8 +415,8 @@ func (f *SunSpecPv) publishFact(ctx context.Context, own owner, id string, watts
 		Quality:         semreg.Quality{Assertion: semreg.AssertionObserved, Qualification: semreg.QualificationQualified, Promotion: semreg.PromotionPromoted, Validity: semreg.ValidityGood, Availability: semreg.AvailabilityAvailable, Freshness: semreg.FreshnessFresh, Reasons: []semreg.DefinitionID{}},
 		Times:           semreg.Times{ReceivedAt: at.Wall, ReceiptMonotonic: at.Mono, EvaluatedAt: at.Wall, EvaluateMonotonic: at.Mono},
 		FreshnessPolicy: semreg.FreshnessPolicy{PolicyID: "policy:sunspec-limit", Version: "1.0.0", FreshForNS: "3600000000000", RetainForNS: "7200000000000", MaxWallUncertaintyNS: "0"},
-		BindingID:       &binding, SourceEpochID: &epoch, DriverGeneration: &gen,
-		Origin:   semreg.OriginRef{OriginID: semreg.OriginID("origin:sunspec-limit:" + own.inv.Label), Kind: semreg.OriginNativeObservation, SourceID: &source, SourceEpochID: &epoch, BindingID: &binding, Evidence: ordered(ev)},
+		BindingID:       &bound, SourceEpochID: &epoch, DriverGeneration: &gen,
+		Origin:   semreg.OriginRef{OriginID: semreg.OriginID("origin:sunspec-limit:" + own.inv.Label), Kind: semreg.OriginNativeObservation, SourceID: &source, SourceEpochID: &epoch, BindingID: &bound, Evidence: ordered(ev)},
 		Evidence: ordered(ev),
 	}
 	batch, err := f.session.Prepare(func(b *semreg.PublicationBatch) { b.FactUpserts = []semreg.FactCandidate{fact} })
@@ -416,7 +433,10 @@ func (f *SunSpecPv) publishFact(ctx context.Context, own owner, id string, watts
 	return tx.Commit(ctx)
 }
 
-func (f *SunSpecPv) eligibility(snap sunspec.ChainSnapshot) (settings, controls uint32, wmax sunspec.Decimal, applied semreg.Decimal, ok bool) {
+func (f *SunSpecPv) eligibility(snap sunspec.ChainSnapshot, inv Inverter) (settings, controls uint32, wmax sunspec.Decimal, applied semreg.Decimal, ok bool) {
+	if inv.Resource != "" && len(snap.ByModelID(1)) != 1 {
+		return 0, 0, sunspec.Decimal{}, semreg.Decimal{}, false
+	}
 	var controlsModel sunspec.DecodedModel
 	var haveControls bool
 	for _, occ := range snap.Occurrences() {

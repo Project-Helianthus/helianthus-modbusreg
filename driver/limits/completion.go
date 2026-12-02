@@ -247,21 +247,23 @@ func fillPublication(b *semreg.PublicationBatch, ready []prepared, stamp batchSt
 		RegistryEvidence: ev, StartedAt: b.ObservedAt, State: semreg.SourceCurrent, Revision: "1",
 	}}
 	for _, item := range ready {
-		binding, service, capability := localIDs(item.owner.inv.Label)
+		binding, service, capability := item.local.Route.BindingID, item.local.Route.ServiceInstance, item.local.Route.CapabilityInstance
 		slot, resource := item.owner.inv.Label, item.owner.resource
 		anchor := ordered(Evidence(semreg.ContractKernelV1, kindRequest, "anchor:"+slot))
-		b.ResourceUpserts = append(b.ResourceUpserts, semreg.Resource{
-			ResourceID: resource, Kind: kindInverter, Revision: "1", State: semreg.ResourceCurrent,
-			Anchor: semreg.ResourceAnchor{Class: semreg.AnchorEquipment, Basis: semreg.AnchorOperatorSlot, Slot: &slot, Evidence: anchor},
-			Origin: semreg.OriginRef{OriginID: semreg.OriginID("origin:operator:" + slot), Kind: semreg.OriginOperator, Evidence: anchor},
-		})
-		b.BindingUpserts = append(b.BindingUpserts, semreg.NativeBinding{
-			BindingID: semreg.NativeBindingID(binding), AssetID: stamp.asset, SourceID: stamp.source, SourceEpochID: stamp.epoch,
-			DriverGeneration: stamp.generation, NativeResource: anchor[0], State: semreg.BindingCurrent, Revision: "1",
-		})
-		b.IdentityLinkUpserts = append(b.IdentityLinkUpserts, semreg.IdentityLink{
-			AssetID: stamp.asset, BindingID: semreg.NativeBindingID(binding), State: semreg.LinkQualified, Basis: anchor, Revision: "1", Resource: &resource,
-		})
+		if item.owner.inv.Resource == "" {
+			b.ResourceUpserts = append(b.ResourceUpserts, semreg.Resource{
+				ResourceID: resource, Kind: kindInverter, Revision: "1", State: semreg.ResourceCurrent,
+				Anchor: semreg.ResourceAnchor{Class: semreg.AnchorEquipment, Basis: semreg.AnchorOperatorSlot, Slot: &slot, Evidence: anchor},
+				Origin: semreg.OriginRef{OriginID: semreg.OriginID("origin:operator:" + slot), Kind: semreg.OriginOperator, Evidence: anchor},
+			})
+			b.BindingUpserts = append(b.BindingUpserts, semreg.NativeBinding{
+				BindingID: semreg.NativeBindingID(binding), AssetID: stamp.asset, SourceID: stamp.source, SourceEpochID: stamp.epoch,
+				DriverGeneration: stamp.generation, NativeResource: anchor[0], State: semreg.BindingCurrent, Revision: "1",
+			})
+			b.IdentityLinkUpserts = append(b.IdentityLinkUpserts, semreg.IdentityLink{
+				AssetID: stamp.asset, BindingID: semreg.NativeBindingID(binding), State: semreg.LinkQualified, Basis: anchor, Revision: "1", Resource: &resource,
+			})
+		}
 		b.ServiceUpserts = append(b.ServiceUpserts, semreg.ServiceInstance{
 			InstanceID: semreg.ServiceInstanceID(service), AssetID: stamp.asset, Definition: pvDefinition(serviceDef), BindingID: semreg.NativeBindingID(binding),
 			SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable, Revision: "1", Resource: &resource,
@@ -293,7 +295,10 @@ func localIDs(label string) (binding, service, capability string) {
 	return "binding:sunspec-limit:" + label, "service:sunspec-inverter:" + label, "capability:sunspec-limit:" + label
 }
 
-func localBinding(label string) string { return "binding:sunspec-limit:" + label }
+func managedLimitSlot(binding semreg.NativeBindingID) string {
+	sum := sha256.Sum256([]byte(binding))
+	return hex.EncodeToString(sum[:16])
+}
 
 func resourceID(label string) semreg.ResourceID {
 	sum := sha256.Sum256([]byte("sunspec-inverter:" + label))

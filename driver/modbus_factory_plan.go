@@ -29,6 +29,14 @@ func planModbus(config semdriver.Config, options tcpOptions) (semdriver.Instance
 			return semdriver.InstancePlan{}, resolvedTCP{}, err
 		}
 	}
+	if options.PV != nil {
+		if options.Family != "sunspec" {
+			return semdriver.InstancePlan{}, resolvedTCP{}, errors.New("the configured PV publisher requires the SunSpec family")
+		}
+		if err := options.PV.Freshness.Validate(); err != nil {
+			return semdriver.InstancePlan{}, resolvedTCP{}, err
+		}
+	}
 	claim := semdriver.TransportClaim{
 		Provider: "helianthus-modbus", ConfigKey: resolved.tcp.Endpoint,
 		AccessDomain: "tcp", Share: semdriver.ShareExclusive,

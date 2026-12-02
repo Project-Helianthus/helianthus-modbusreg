@@ -5,13 +5,17 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/limits"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
@@ -23,7 +27,64 @@ type sunSpecInstance struct {
 	mu       sync.Mutex
 	access   *tcpRegisterAccess
 	writer   *limits.SunSpecByHand
+	pvLimits *limits.SunSpecPv
 	closeErr error
+}
+
+type sunSpecSession struct {
+	semdriver.Session
+	source semreg.SourceDescriptor
+}
+
+func sunSpecSource(stamp semreg.PublicationBatch) semreg.SourceDescriptor {
+	revision := string(sunspec.ModelsRevisionV1)
+	return semreg.SourceDescriptor{
+		SourceID: stamp.SourceID, SourceEpochID: stamp.SourceEpochID,
+		ProtocolID: "modbus.sunspec", ProfileID: "sunspec", ProfileVersion: "1",
+		RegistryEvidence: semreg.EvidenceRef{
+			Owner: "helianthus-modbusreg", Kind: "registry.sunspec.models",
+			Digest:   semreg.Digest(fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(revision)))),
+			Contract: "modbus.sunspec/v1", Access: semreg.EvidenceAccessPublic, Redaction: semreg.RedactionNone,
+		},
+		StartedAt: stamp.ObservedAt, State: semreg.SourceCurrent, Revision: "1",
+	}
+}
+
+func (s *sunSpecSession) Prepare(mutate func(*semreg.PublicationBatch)) (semreg.PublicationBatch, error) {
+	if mutate == nil {
+		return s.Session.Prepare(nil)
+	}
+	return s.Session.Prepare(func(batch *semreg.PublicationBatch) {
+		mutate(batch)
+		if len(batch.SourceUpserts) != 1 {
+			return
+		}
+		ownerEvidence := batch.SourceUpserts[0].RegistryEvidence
+		batch.SourceUpserts[0] = s.source
+		for index := range batch.IdentityLinkUpserts {
+			link := &batch.IdentityLinkUpserts[index]
+			link.Basis = withOwnerEvidence(link.Basis, ownerEvidence)
+		}
+		for index := range batch.CapabilityUpserts {
+			capability := &batch.CapabilityUpserts[index]
+			capability.ActivationEvidence = withOwnerEvidence(capability.ActivationEvidence, ownerEvidence)
+		}
+	})
+}
+
+func withOwnerEvidence(base []semreg.EvidenceRef, owner semreg.EvidenceRef) []semreg.EvidenceRef {
+	if slices.Contains(base, owner) {
+		return base
+	}
+	result := append(slices.Clone(base), owner)
+	slices.SortFunc(result, func(a, b semreg.EvidenceRef) int {
+		return strings.Compare(evidenceOrder(a), evidenceOrder(b))
+	})
+	return result
+}
+
+func evidenceOrder(e semreg.EvidenceRef) string {
+	return string(e.Owner) + "\x00" + string(e.Kind) + "\x00" + string(e.Contract) + "\x00" + string(e.Digest)
 }
 
 func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) error {
@@ -33,13 +94,35 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 		return errors.New("the SunSpec instance has started or been fenced")
 	}
 	var storagePublisher *storage.Publisher
+	var pvPublisher *pv.Publisher
 	var sourceEpoch string
-	if options := i.config.options.Storage; options != nil {
-		var err error
-		storagePublisher, sourceEpoch, err = i.storagePublisher(session, options)
+	if i.config.options.Storage != nil || i.config.options.PV != nil {
+		identity, err := resourceIdentity(session, i.instance)
 		if err != nil {
 			return err
 		}
+		stamp, err := session.Prepare(nil)
+		if err != nil {
+			return err
+		}
+		session = &sunSpecSession{Session: session, source: sunSpecSource(stamp)}
+		if options := i.config.options.Storage; options != nil {
+			storagePublisher, err = makeSunSpecStoragePublisher(session, identity, stamp, options)
+			if err != nil {
+				return err
+			}
+		}
+		if options := i.config.options.PV; options != nil {
+			scope := identity.Scope()
+			pvPublisher, err = pv.New(pv.Config{
+				Installation: scope.Installation, Driver: scope.Driver, Instance: scope.Instance, Bridge: scope.Bridge,
+				System: options.System, Endpoint: i.config.options.Label, Freshness: options.Freshness,
+			}, identity)
+			if err != nil {
+				return err
+			}
+		}
+		sourceEpoch = string(stamp.SourceEpochID)
 	}
 	access, err := openTCPRegisterAccess(ctx, i.config, string(i.instance))
 	if err != nil {
@@ -54,8 +137,8 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 		}},
 	})
 	err = i.writer.Start(ctx, session)
-	if err == nil && storagePublisher != nil {
-		err = i.observeStorage(ctx, session.Native(), storagePublisher, sourceEpoch)
+	if err == nil && (storagePublisher != nil || pvPublisher != nil) {
+		err = i.observeSunSpec(ctx, session, storagePublisher, pvPublisher, sourceEpoch)
 	}
 	if err != nil {
 		i.FenceWithdrawal()
@@ -64,49 +147,62 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 	return nil
 }
 
-func (i *sunSpecInstance) storagePublisher(session semdriver.Session, options *sunSpecStorageOptions) (*storage.Publisher, string, error) {
-	identity, err := resourceIdentity(session, i.instance)
-	if err != nil {
-		return nil, "", err
-	}
-	stamp, err := session.Prepare(nil)
-	if err != nil {
-		return nil, "", err
-	}
+func makeSunSpecStoragePublisher(session semdriver.Session, identity semdriver.ResourceIdentity, stamp semreg.PublicationBatch, options *sunSpecStorageOptions) (*storage.Publisher, error) {
 	scope := identity.Scope()
 	segments := make([]storage.SunSpecStorage, len(options.Segments))
 	for index, segment := range options.Segments {
 		segments[index] = storage.SunSpecStorage{Position: segment.Position, Pack: segment.Pack}
 	}
-	publisher, err := storage.New(storage.Config{
+	return storage.New(storage.Config{
 		Installation: scope.Installation, Driver: scope.Driver, Instance: scope.Instance, Bridge: scope.Bridge,
 		System: options.System, Battery: options.Battery, SunSpec: segments, Freshness: options.Freshness,
 		First: stamp.DriverGeneration == "1",
 	}, identity, session)
-	return publisher, string(stamp.SourceEpochID), err
 }
 
-func (i *sunSpecInstance) observeStorage(ctx context.Context, registry semdriver.NativeRegistry, publisher *storage.Publisher, sourceEpoch string) error {
+func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session semdriver.Session, store *storage.Publisher, solar *pv.Publisher, sourceEpoch string) error {
 	unit := i.config.options.Units[0]
 	snapshot, err := i.access.sunSpecChain(ctx, unit, 1)
 	if err != nil {
 		return err
 	}
 	received := time.Now()
-	decisions, err := sunspec.EvaluateCapabilities(snapshot)
-	if err != nil {
-		return err
+	receipt := sunSpecReceipt(snapshot, sourceEpoch, received, i.access.connectedAt)
+	if store != nil {
+		if err := publishSunSpecStorage(ctx, session.Native(), store, snapshot, receipt); err != nil {
+			return err
+		}
 	}
+	if solar != nil {
+		inverter, err := publishSunSpecPV(ctx, session, solar, unit, snapshot, receipt)
+		if err != nil || inverter.Resource == "" {
+			return err
+		}
+		inverter.Label = i.config.options.Label
+		i.pvLimits = limits.NewSunSpecPv(limits.Config{Inverters: []limits.Inverter{inverter}, Access: i.access})
+		return i.pvLimits.Start(ctx, session)
+	}
+	return nil
+}
+
+func sunSpecReceipt(snapshot sunspec.ChainSnapshot, sourceEpoch string, received, connected time.Time) storage.Receipt {
 	views := snapshot.SourceViews()
 	evidence := make([]string, len(views))
 	for index, source := range views {
 		evidence[index] = fmt.Sprintf("sha256:%x", sha256.Sum256(source.Record().WireResponseBytes))
 	}
 	last := views[len(views)-1].Record()
-	receipt := storage.Receipt{
+	return storage.Receipt{
 		ObservationID: fmt.Sprintf("%s:%d:%d", sourceEpoch, last.TransportGeneration, last.WireResponseID),
-		Wall:          received, Mono: received.Sub(i.access.connectedAt),
+		Wall:          received, Mono: received.Sub(connected),
 		ClockEpoch: fmt.Sprintf("clock:sunspec:%x", sha256.Sum256([]byte(sourceEpoch))), Evidence: evidence,
+	}
+}
+
+func publishSunSpecStorage(ctx context.Context, registry semdriver.NativeRegistry, publisher *storage.Publisher, snapshot sunspec.ChainSnapshot, receipt storage.Receipt) error {
+	decisions, err := sunspec.EvaluateCapabilities(snapshot)
+	if err != nil {
+		return err
 	}
 	if err := publisher.PublishSunSpec(ctx, storage.SunSpecObservation{Decisions: decisions, Receipt: receipt}); err != nil {
 		return err
@@ -125,6 +221,10 @@ func (i *sunSpecInstance) Stop(ctx context.Context) semdriver.CloseReport {
 }
 
 func (i *sunSpecInstance) close(ctx context.Context) error {
+	if i.pvLimits != nil {
+		i.pvLimits.Stop(ctx)
+		i.pvLimits = nil
+	}
 	if i.writer != nil {
 		i.writer.Stop(ctx)
 		i.writer = nil
