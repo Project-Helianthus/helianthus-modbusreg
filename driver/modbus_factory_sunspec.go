@@ -33,7 +33,7 @@ type sunSpecInstance struct {
 	closeErr      error
 }
 
-type sunSpecSession struct {
+type endpointPublicationSession struct {
 	semdriver.Session
 	source semreg.SourceDescriptor
 }
@@ -52,7 +52,7 @@ func sunSpecSource(stamp semreg.PublicationBatch) semreg.SourceDescriptor {
 	}
 }
 
-func (s *sunSpecSession) Prepare(mutate func(*semreg.PublicationBatch)) (semreg.PublicationBatch, error) {
+func (s *endpointPublicationSession) Prepare(mutate func(*semreg.PublicationBatch)) (semreg.PublicationBatch, error) {
 	if mutate == nil {
 		return s.Session.Prepare(nil)
 	}
@@ -108,7 +108,7 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 		if err != nil {
 			return err
 		}
-		session = &sunSpecSession{Session: session, source: sunSpecSource(stamp)}
+		session = &endpointPublicationSession{Session: session, source: sunSpecSource(stamp)}
 		if options := i.config.options.Storage; options != nil {
 			storagePublisher, err = makeSunSpecStoragePublisher(session, identity, stamp, options)
 			if err != nil {

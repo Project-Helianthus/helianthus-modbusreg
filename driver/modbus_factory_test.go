@@ -301,7 +301,7 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer instance.Stop(context.Background())
-	session := &sunSpecTestSession{
+	session := &recordingTCPTestSession{
 		growattTestSession: growattTestSession{instance: "solar-east", members: map[string]semdriver.NativeReader{}},
 		methods:            map[semdriver.MemberID]semdriver.NativeMethod{},
 		executors:          map[string]semdriver.Executor{},
@@ -338,7 +338,7 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 	}
 }
 
-type sunSpecTestSession struct {
+type recordingTCPTestSession struct {
 	growattTestSession
 	methods   map[semdriver.MemberID]semdriver.NativeMethod
 	batches   []semreg.PublicationBatch
@@ -347,7 +347,7 @@ type sunSpecTestSession struct {
 	executors map[string]semdriver.Executor
 }
 
-func assertSunSpecStorage(t *testing.T, ctx context.Context, session *sunSpecTestSession, requests *atomic.Int32) {
+func assertSunSpecStorage(t *testing.T, ctx context.Context, session *recordingTCPTestSession, requests *atomic.Int32) {
 	t.Helper()
 	if len(session.batches) != 5 || !session.committed || session.allocations == 0 || len(session.members) == 0 {
 		t.Fatalf("no scoped storage graph: committed=%t allocations=%d facts=%d members=%d", session.committed,
@@ -404,7 +404,7 @@ func assertSunSpecStorage(t *testing.T, ctx context.Context, session *sunSpecTes
 	}
 }
 
-func assertSunSpecPV(t *testing.T, session *sunSpecTestSession) {
+func assertSunSpecPV(t *testing.T, session *recordingTCPTestSession) {
 	t.Helper()
 	storageBatch, pvBatch := session.batches[0], session.batches[3]
 	limitBatch := session.batches[4]
@@ -439,7 +439,7 @@ func assertSunSpecPV(t *testing.T, session *sunSpecTestSession) {
 	t.Fatal("the qualified Model 103 observation did not publish 2500 W")
 }
 
-func assertSunSpecMeter(t *testing.T, session *sunSpecTestSession) {
+func assertSunSpecMeter(t *testing.T, session *recordingTCPTestSession) {
 	t.Helper()
 	batch := session.batches[2]
 	if len(batch.SourceUpserts) != 1 || batch.SourceUpserts[0] != session.batches[0].SourceUpserts[0] {
@@ -474,7 +474,7 @@ func TestSunSpecOwnersShareOneSourceAndRetainRegistryEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := &sunSpecSession{Session: base, source: sunSpecSource(stamp)}
+	session := &endpointPublicationSession{Session: base, source: sunSpecSource(stamp)}
 	for _, profile := range []semreg.DefinitionID{"sunspec.storage.monitoring", "sunspec.inverter.monitoring", "sunspec.inverter.controls"} {
 		ownerEvidence := semreg.EvidenceRef{Owner: "helianthus-modbusreg", Kind: profile}
 		batch, err := session.Prepare(func(b *semreg.PublicationBatch) {
@@ -572,44 +572,44 @@ func sunSpecStorageTestImage(t *testing.T) []uint16 {
 	return image
 }
 
-func (s *sunSpecTestSession) Native() semdriver.NativeRegistry { return s }
-func (*sunSpecTestSession) Root() semdriver.NodeRef {
+func (s *recordingTCPTestSession) Native() semdriver.NativeRegistry { return s }
+func (*recordingTCPTestSession) Root() semdriver.NodeRef {
 	return semdriver.NodeRef{Bridge: "test-bridge", ID: "driver.modbusreg.solar-east"}
 }
-func (s *sunSpecTestSession) Method(_ semdriver.NodeRef, spec semdriver.MethodSpec, fn semdriver.NativeMethod) error {
+func (s *recordingTCPTestSession) Method(_ semdriver.NodeRef, spec semdriver.MethodSpec, fn semdriver.NativeMethod) error {
 	s.methods[spec.Local] = fn
 	return nil
 }
 
-func (s *sunSpecTestSession) Publisher() semdriver.Publisher { return s }
-func (s *sunSpecTestSession) Begin(context.Context) (semdriver.PublicationTransaction, error) {
+func (s *recordingTCPTestSession) Publisher() semdriver.Publisher { return s }
+func (s *recordingTCPTestSession) Begin(context.Context) (semdriver.PublicationTransaction, error) {
 	return s, nil
 }
-func (s *sunSpecTestSession) Stage(batch semreg.PublicationBatch) error {
+func (s *recordingTCPTestSession) Stage(batch semreg.PublicationBatch) error {
 	s.batches = append(s.batches, batch)
 	return s.growattTestSession.Stage(batch)
 }
 
-func (s *sunSpecTestSession) StageLink(link semdriver.LinkClaim) error {
+func (s *recordingTCPTestSession) StageLink(link semdriver.LinkClaim) error {
 	s.links = append(s.links, link)
 	return link.Validate()
 }
-func (*sunSpecTestSession) AdmitManufacturerSerial(claim semdriver.ManufacturerSerialClaim) error {
+func (*recordingTCPTestSession) AdmitManufacturerSerial(claim semdriver.ManufacturerSerialClaim) error {
 	return claim.Validate()
 }
 
-func (*sunSpecTestSession) DeclareSource(semdriver.Source) error { return nil }
-func (s *sunSpecTestSession) DeclareSettingRoute(route semdriver.SettingRoute) error {
+func (*recordingTCPTestSession) DeclareSource(semdriver.Source) error { return nil }
+func (s *recordingTCPTestSession) DeclareSettingRoute(route semdriver.SettingRoute) error {
 	s.routes = append(s.routes, route)
 	return nil
 }
-func (s *sunSpecTestSession) RegisterExecutor(route semdriver.SettingRoute, executor semdriver.Executor) (func(), error) {
+func (s *recordingTCPTestSession) RegisterExecutor(route semdriver.SettingRoute, executor semdriver.Executor) (func(), error) {
 	path := route.Owner.PathKey
 	s.executors[path] = executor
 	return func() { delete(s.executors, path) }, nil
 }
-func (s *sunSpecTestSession) SemanticInput() semdriver.SemanticInput { return s }
-func (s *sunSpecTestSession) Capture(context.Context, semdriver.Filter) (semdriver.SemanticCut, error) {
+func (s *recordingTCPTestSession) SemanticInput() semdriver.SemanticInput { return s }
+func (s *recordingTCPTestSession) Capture(context.Context, semdriver.Filter) (semdriver.SemanticCut, error) {
 	return semdriver.SemanticCut{
 		SettingRoutes: s.routes,
 		Snapshots:     []semreg.Snapshot{{AssetID: s.batch.AssetID, Capabilities: s.batch.CapabilityUpserts}},

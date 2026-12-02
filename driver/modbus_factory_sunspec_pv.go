@@ -154,13 +154,35 @@ func (g tcpPublicationGraph) fillBatch(batch *semreg.PublicationBatch, stamp sem
 }
 
 func (g tcpPublicationGraph) fillFacts(batch *semreg.PublicationBatch, stamp semreg.PublicationBatch) {
+	paths := make(map[semreg.CandidateID]semreg.SourcePathRef, len(g.facts))
+	ids := make(map[semreg.CandidateID]semreg.CandidateID, len(g.facts))
+	for _, fact := range g.facts {
+		id := fact.candidate.CandidateID
+		binding := tcpBinding(g.namespace(), stamp.SourceEpochID, fact.resource)
+		paths[id] = semreg.SourcePathRef{BindingID: binding, SourceID: stamp.SourceID, SourceEpochID: stamp.SourceEpochID, DriverGeneration: stamp.DriverGeneration}
+		digest := sha256.Sum256([]byte(string(stamp.SourceEpochID) + "\x00" + string(id)))
+		ids[id] = semreg.CandidateID(fmt.Sprintf("candidate:%s:%x", g.namespace(), digest))
+	}
 	for _, fact := range g.facts {
 		candidate := fact.candidate
-		bound := tcpBinding(g.namespace(), stamp.SourceEpochID, fact.resource)
-		digest := sha256.Sum256([]byte(string(stamp.SourceEpochID) + "\x00" + string(candidate.CandidateID)))
-		candidate.CandidateID = semreg.CandidateID(fmt.Sprintf("candidate:%s:%x", g.namespace(), digest))
-		candidate.Origin.OriginID = semreg.OriginID(fmt.Sprintf("origin:sunspec-%s:%x", g.family, digest))
-		candidate.BindingID, candidate.Origin.BindingID = &bound, &bound
+		bound := paths[candidate.CandidateID].BindingID
+		candidate.CandidateID = ids[candidate.CandidateID]
+		candidate.Origin.OriginID = semreg.OriginID(strings.Replace(string(candidate.CandidateID), "candidate", "origin", 1))
+		if candidate.Derivation == nil {
+			candidate.BindingID, candidate.Origin.BindingID = &bound, &bound
+		} else {
+			derivation := *candidate.Derivation
+			derivation.Inputs = slices.Clone(derivation.Inputs)
+			for index := range derivation.Inputs {
+				input := &derivation.Inputs[index]
+				input.SourcePaths = []semreg.SourcePathRef{paths[input.CandidateID]}
+				input.CandidateID = ids[input.CandidateID]
+			}
+			slices.SortFunc(derivation.Inputs, func(a, b semreg.DerivationInput) int {
+				return strings.Compare(string(a.CandidateID), string(b.CandidateID))
+			})
+			candidate.Derivation = &derivation
+		}
 		batch.FactUpserts = append(batch.FactUpserts, candidate)
 	}
 }

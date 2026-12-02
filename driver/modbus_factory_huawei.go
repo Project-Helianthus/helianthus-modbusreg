@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/meter"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
@@ -32,6 +33,14 @@ type huaweiInstance struct {
 	mu       sync.Mutex
 	access   *tcpRegisterAccess
 	closeErr error
+}
+
+type huaweiPublishers struct {
+	pv      *pv.Publisher
+	meter   *meter.Publisher
+	storage *storage.Publisher
+	session semdriver.Session
+	stamp   semreg.PublicationBatch
 }
 
 func newHuaweiInstance(plan semdriver.InstancePlan, config resolvedTCP) (*huaweiInstance, error) {
@@ -72,20 +81,9 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 	if i.fenced.Load() || i.access != nil {
 		return errors.New("the Huawei instance has started or been fenced")
 	}
-	var publisher *pv.Publisher
-	if options := i.config.options.PV; options != nil {
-		identity, err := resourceIdentity(session, i.plan.Instance)
-		if err != nil {
-			return err
-		}
-		scope := identity.Scope()
-		publisher, err = pv.New(pv.Config{
-			Installation: scope.Installation, Driver: scope.Driver, Instance: scope.Instance, Bridge: scope.Bridge,
-			System: options.System, LoggerSlot: i.plan.Transports[0].LinkNodeSlot, Freshness: options.Freshness,
-		}, identity)
-		if err != nil {
-			return err
-		}
+	publishers, err := i.makePublishers(session)
+	if err != nil {
+		return err
 	}
 	access, err := openTCPRegisterAccess(ctx, i.config, "huawei.readonly")
 	if err != nil {
@@ -104,12 +102,50 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 	if err := registerHuaweiCycle(session.Native(), cycle); err != nil {
 		return errors.Join(err, i.close())
 	}
-	if publisher != nil {
-		if err := i.publishPV(ctx, session, publisher, cycle, read.evidence); err != nil {
-			return errors.Join(err, i.close())
-		}
+	if err := i.publishCycle(ctx, publishers, cycle, read.evidence); err != nil {
+		return errors.Join(err, i.close())
 	}
 	return nil
+}
+
+func (i *huaweiInstance) makePublishers(session semdriver.Session) (huaweiPublishers, error) {
+	var publishers huaweiPublishers
+	options := i.config.options
+	if options.PV == nil && options.HuaweiStorage == nil && options.HuaweiMeter == nil {
+		return publishers, nil
+	}
+	identity, err := resourceIdentity(session, i.plan.Instance)
+	if err != nil {
+		return publishers, err
+	}
+	stamp, err := session.Prepare(nil)
+	if err != nil {
+		return publishers, err
+	}
+	path := huaweiMeterPath(options.Family)
+	source := huaweiSource(stamp, options.Family)
+	publishers.stamp = stamp
+	publishers.session = &endpointPublicationSession{Session: session, source: source}
+	scope := identity.Scope()
+	if options.PV != nil {
+		publishers.pv, err = pv.New(pv.Config{
+			Installation: scope.Installation, Driver: scope.Driver, Instance: scope.Instance, Bridge: scope.Bridge,
+			System: options.PV.System, LoggerSlot: i.plan.Transports[0].LinkNodeSlot, Freshness: options.PV.Freshness,
+		}, identity)
+		if err != nil {
+			return publishers, err
+		}
+	}
+	if options.HuaweiMeter != nil {
+		publishers.meter, err = makeHuaweiMeter(identity, path, options.HuaweiMeter)
+		if err != nil {
+			return publishers, err
+		}
+	}
+	if options.HuaweiStorage != nil {
+		publishers.storage, err = makeHuaweiStorage(identity, publishers.session, stamp, options.HuaweiStorage)
+	}
+	return publishers, err
 }
 
 func (i *huaweiInstance) FenceWithdrawal() { i.fenced.Store(true) }
@@ -140,16 +176,41 @@ func registerHuaweiCycle(native semdriver.NativeRegistry, cycle huawei.ProviderC
 	return native.ReadMember(ref, member, func(context.Context) ([]byte, error) { return json.Marshal(cycle) })
 }
 
-func (i *huaweiInstance) publishPV(ctx context.Context, session semdriver.Session, owner *pv.Publisher, cycle huawei.ProviderCycle, evidence []string) error {
+func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers, cycle huawei.ProviderCycle, evidence []string) error {
+	if out.session == nil {
+		return nil
+	}
+	stamp := out.stamp
+	receipt := storage.Receipt{
+		ObservationID: fmt.Sprintf("%s:%d:%d", stamp.SourceEpochID, cycle.Generation, cycle.Cycle),
+		Wall:          cycle.CompletedAt, Mono: cycle.CompletedAt.Sub(i.access.connectedAt), Evidence: evidence,
+		ClockEpoch: fmt.Sprintf("clock:huawei:%x", sha256.Sum256([]byte(stamp.SourceEpochID))),
+	}
+	if out.storage != nil {
+		if err := out.storage.PublishHuawei(ctx, storage.HuaweiFromCycle(cycle, receipt)); err != nil {
+			return err
+		}
+		if err := registerStorageMembers(out.session.Native(), "native.huawei.storage.observation", out.storage.Members()); err != nil {
+			return err
+		}
+	}
+	if out.meter != nil {
+		if err := publishHuaweiMeter(ctx, out.session, out.meter, i.config.options.Family, cycle, receipt); err != nil {
+			return err
+		}
+	}
+	if out.pv != nil {
+		return publishHuaweiPV(ctx, out.session, out.pv, i.config.options.Family, cycle, receipt)
+	}
+	return nil
+}
+
+func publishHuaweiPV(ctx context.Context, session semdriver.Session, owner *pv.Publisher, family string, cycle huawei.ProviderCycle, receipt storage.Receipt) error {
 	stamp, err := session.Prepare(nil)
 	if err != nil {
 		return err
 	}
-	receipt := storage.Receipt{
-		Wall: cycle.CompletedAt, Mono: cycle.CompletedAt.Sub(i.access.connectedAt),
-		ClockEpoch: fmt.Sprintf("clock:huawei:%x", sha256.Sum256([]byte(stamp.SourceEpochID))),
-	}
-	reading := sunSpecEvidence("evidence.huawei.register_acquisition", strings.Join(evidence, "\n"))
+	reading := sunSpecEvidence("evidence.huawei.register_acquisition", strings.Join(receipt.Evidence, "\n"))
 	reading.Contract = "modbus.huawei/v1"
 	template := tcpFactTemplate(stamp, reading, receipt)
 	publication, err := owner.Publish(pv.Input{Huawei: []huawei.ProviderCycle{cycle}, Template: template})
@@ -169,7 +230,7 @@ func (i *huaweiInstance) publishPV(ctx context.Context, session semdriver.Sessio
 	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
 		registry := sunSpecEvidence("registry.huawei.readonly-provider", cycle.ProviderID)
 		registry.Contract = "modbus.huawei/v1"
-		graph := tcpPublicationGraph{protocol: "modbus.huawei", family: "pv", profile: semreg.DefinitionID(i.config.options.Family), registry: registry}
+		graph := tcpPublicationGraph{protocol: "modbus.huawei", family: "pv", profile: semreg.DefinitionID(family), registry: registry}
 		for _, node := range publication.Nodes {
 			graph.nodes = append(graph.nodes, tcpPublicationNode(node))
 		}

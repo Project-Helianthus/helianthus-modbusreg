@@ -13,6 +13,7 @@ import (
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
@@ -20,6 +21,80 @@ type huaweiExchange struct {
 	unit     byte
 	request  []byte
 	response []byte
+}
+
+func TestHuaweiCyclePublishesOnOneSourceWithScopedDerivedInputs(t *testing.T) {
+	ctx := context.Background()
+	started := time.Unix(1_800_000_000, 0)
+	freshness := semreg.FreshnessPolicy{PolicyID: "test.huawei", Version: "1.0.0", FreshForNS: "10000000", RetainForNS: "20000000", MaxWallUncertaintyNS: "0"}
+	instance := &huaweiInstance{
+		plan:   semdriver.InstancePlan{Instance: "site-east", Transports: []semdriver.TransportClaim{{}}},
+		access: &tcpRegisterAccess{connectedAt: started},
+		config: resolvedTCP{options: tcpOptions{
+			Family: "huawei.emma", Label: "east", PV: &sunSpecPVOptions{System: "solar-east", Freshness: freshness},
+			HuaweiStorage: &huaweiStorageOptions{EMMASite: "battery-east", Freshness: freshness},
+			HuaweiMeter: &huaweiMeterOptions{Site: "site-east", GridConnections: []string{"grid-east"}, Freshness: freshness,
+				GridPoints: []huaweiGridPointOption{{Slot: "emma-east", GridConnection: "grid-east"}}},
+		}},
+	}
+	session := &recordingTCPTestSession{
+		growattTestSession: growattTestSession{instance: "site-east", members: map[string]semdriver.NativeReader{}},
+	}
+	owners, err := instance.makePublishers(session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cycle := huawei.ProviderCycle{
+		ProviderID: huawei.EMMAReadOnlyProviderID, Path: huawei.ProviderPathEMMA, Cycle: 2, Generation: 1,
+		StartedAt: started, CompletedAt: started.Add(time.Second), Outcome: huawei.ProviderCycleComplete,
+		EMMASite: []huawei.EMMASiteGroup{{Facts: []huawei.EMMASiteFact{
+			{Key: "grid_feed_in", Offset: 30332, Type: "U64", Unit: "kWh", Unsigned: 10, Availability: huawei.FactValue},
+			{Key: "grid_supply", Offset: 30338, Type: "U64", Unit: "kWh", Unsigned: 20, Availability: huawei.FactValue},
+			{Key: "inverter_active_power", Offset: 30364, Type: "I32", Unit: "kW", Signed: 23, Exponent: -1, Availability: huawei.FactValue},
+			{Key: "battery_soc", Offset: 30368, Type: "U16", Unit: "%", Unsigned: 60, Availability: huawei.FactValue},
+		}}},
+		EMMASitePower: []huawei.EMMASitePowerReading{{Offset: 30358, Unit: "kW", Availability: huawei.FactValue,
+			Direction: huawei.EMMASitePowerImport, Value: huawei.Decimal{Coefficient: 7, Exponent: -1}, Derived: true}},
+	}
+	if err := instance.publishCycle(ctx, owners, cycle, []string{"synthetic-typed-provider-cycle"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(session.batches) != 3 {
+		t.Fatalf("expected storage, meter and PV batches: got %d", len(session.batches))
+	}
+	assertHuaweiBatches(t, session.batches)
+}
+
+func assertHuaweiBatches(t *testing.T, batches []semreg.PublicationBatch) {
+	t.Helper()
+	allFacts := map[semreg.DefinitionID]semreg.FactCandidate{}
+	meterInputs := map[semreg.CandidateID]semreg.NativeBindingID{}
+	for index, batch := range batches {
+		if len(batch.SourceUpserts) != 1 || batch.SourceUpserts[0] != batches[0].SourceUpserts[0] {
+			t.Fatalf("batch %d changed the endpoint source", index)
+		}
+		for _, candidate := range batch.FactUpserts {
+			if err := candidate.Validate(); err != nil {
+				t.Fatalf("invalid %s: %v", candidate.Key.FactID, err)
+			}
+			allFacts[candidate.Key.FactID] = candidate
+			if index == 1 && candidate.BindingID != nil {
+				meterInputs[candidate.CandidateID] = *candidate.BindingID
+			}
+		}
+	}
+	if allFacts["storage.state.soc"].Value == nil || allFacts["pv.system.active_power"].Value == nil {
+		t.Fatal("the storage or PV owner did not publish its qualified fact")
+	}
+	derived := allFacts["infrastructure.power.pcc"].Derivation
+	if derived == nil || len(derived.Inputs) != 2 {
+		t.Fatalf("missing derived meter fact: %+v", derived)
+	}
+	for _, input := range derived.Inputs {
+		if len(input.SourcePaths) != 1 || meterInputs[input.CandidateID] == "" || meterInputs[input.CandidateID] != input.SourcePaths[0].BindingID {
+			t.Fatalf("derived input lost the staged counter identity: %+v", input)
+		}
+	}
 }
 
 func TestHuaweiProviderSessionRetainsPagesAndRegisterExceptions(t *testing.T) {

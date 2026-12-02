@@ -17,13 +17,47 @@ type tcpOperand struct {
 }
 
 type tcpOptions struct {
-	Label   string                 `json:"label"`
-	Family  string                 `json:"family"`
-	Units   []uint8                `json:"units"`
-	Pacing  *tcpPacing             `json:"pacing"`
-	Storage *sunSpecStorageOptions `json:"storage"`
-	PV      *sunSpecPVOptions      `json:"pv"`
-	Meter   *sunSpecMeterOptions   `json:"meter"`
+	Label         string                 `json:"label"`
+	Family        string                 `json:"family"`
+	Units         []uint8                `json:"units"`
+	Pacing        *tcpPacing             `json:"pacing"`
+	Storage       *sunSpecStorageOptions `json:"storage"`
+	PV            *sunSpecPVOptions      `json:"pv"`
+	Meter         *sunSpecMeterOptions   `json:"meter"`
+	HuaweiStorage *huaweiStorageOptions  `json:"huawei_storage"`
+	HuaweiMeter   *huaweiMeterOptions    `json:"huawei_meter"`
+}
+
+type huaweiStorageOptions struct {
+	System    string                 `json:"system"`
+	Batteries []huaweiBatteryOption  `json:"batteries"`
+	EMMASite  string                 `json:"emma_site"`
+	Freshness semreg.FreshnessPolicy `json:"freshness"`
+}
+
+type huaweiBatteryOption struct {
+	Unit    uint8  `json:"unit"`
+	Battery string `json:"battery"`
+}
+
+type huaweiMeterOptions struct {
+	Site            string                  `json:"site"`
+	GridConnections []string                `json:"grid_connections"`
+	Meters          []huaweiMeterOption     `json:"meters"`
+	GridPoints      []huaweiGridPointOption `json:"grid_points"`
+	Freshness       semreg.FreshnessPolicy  `json:"freshness"`
+}
+
+type huaweiMeterOption struct {
+	Unit           uint8  `json:"unit"`
+	Slot           string `json:"slot"`
+	Role           string `json:"role"`
+	GridConnection string `json:"grid_connection"`
+}
+
+type huaweiGridPointOption struct {
+	Slot           string `json:"slot"`
+	GridConnection string `json:"grid_connection"`
 }
 
 type sunSpecPVOptions struct {
@@ -63,7 +97,8 @@ type factoryOptions struct {
 }
 
 func (o tcpOptions) hasTCP() bool {
-	return o.Label != "" || o.Family != "" || o.Units != nil || o.Pacing != nil || o.Storage != nil || o.PV != nil || o.Meter != nil
+	return o.Label != "" || o.Family != "" || o.Units != nil || o.Pacing != nil || o.Storage != nil || o.PV != nil || o.Meter != nil ||
+		o.HuaweiStorage != nil || o.HuaweiMeter != nil
 }
 
 type tcpPacing struct {
