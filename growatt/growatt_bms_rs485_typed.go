@@ -89,10 +89,7 @@ func DecodeGrowattBMSTypedReadOnlyStatus(input BMSReadOnlyInput) (BMSTypedReadOn
 	if temperature < -127 || temperature > 127 {
 		return BMSTypedReadOnlyStatus{}, fmt.Errorf("growatt BMS typed temperature is invalid")
 	}
-	operatingState, ok := growattBMSOperatingState(uint8(stateWord))
-	if !ok {
-		return BMSTypedReadOnlyStatus{}, fmt.Errorf("growatt BMS typed operating state is invalid")
-	}
+	operatingState := growattBMSOperatingState(uint8(stateWord))
 	return BMSTypedReadOnlyStatus{
 		nativeObservation:           &observation,
 		Revision:                    observation.Revision(),
@@ -124,17 +121,15 @@ func growattBMSByteVersion(word uint16) string {
 	return fmt.Sprintf("%d.%d", word>>8, uint8(word))
 }
 
-func growattBMSOperatingState(bits uint8) (BMSOperatingState, bool) {
-	switch bits {
+func growattBMSOperatingState(status uint8) BMSOperatingState {
+	switch status & 0x03 {
 	case 0:
-		return BMSStateSoftStarting, true
+		return BMSStateSoftStarting
 	case 1:
-		return BMSStateStandby, true
+		return BMSStateStandby
 	case 2:
-		return BMSStateCharging, true
-	case 3:
-		return BMSStateDischarging, true
+		return BMSStateCharging
 	default:
-		return "", false
+		return BMSStateDischarging
 	}
 }

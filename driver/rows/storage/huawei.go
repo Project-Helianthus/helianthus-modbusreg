@@ -154,8 +154,13 @@ func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huaw
 				}, nil
 			}
 			binding := row.binding
-			if row.offset == 37000 || row.offset == 37741 || row.offset == 37762 {
+			switch row.offset {
+			case 37000, 37741, 37762:
 				binding = huaweiOperatingBinding(fact)
+			case 37001, 37743:
+				if fact.PowerSign == huawei.PowerPositiveCharging && fact.Unit == "W" {
+					binding = pointBinding{"storage.pack.power", "unit.watt", "pack", roweval.Convert{}}
+				}
 			}
 			if fact.Retained {
 				binding = pointBinding{}
