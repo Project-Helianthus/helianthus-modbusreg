@@ -700,9 +700,9 @@ func (r *huaweiCycleRun) bindChildSelection(child *huaweiChildState, selection S
 		decision = &taken
 	}
 	profile, ok := selection.Profile()
-	if ok {
+	if ok && decision != nil {
 		profile.battery = huaweiBatteryPlanFor(decision)
-	} else if r.core.path == ProviderPathSmartLogger && selection.Reason() == SUN2000ReasonCatalogRowNoProfile {
+	} else if !ok && r.core.path == ProviderPathSmartLogger && selection.Reason() == SUN2000ReasonCatalogRowNoProfile {
 		profile, ok = smartLoggerCatalogProfile(decision)
 	}
 	if ok && decision != nil && decision.Outcome() == SUN2000CatalogSelected {
