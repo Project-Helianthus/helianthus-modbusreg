@@ -57,7 +57,7 @@ func (w *Writer) connectorMatches(key semreg.FactKey) bool {
 	}
 	for _, dimension := range key.Dimensions {
 		if dimension.ID == DimensionID {
-			return dimension.Value.Kind == semreg.ValueText && dimension.Value.Text != nil && *dimension.Value.Text == w.cfg.Publication.Connector
+			return dimension.Value.Kind == semreg.ValueText && dimension.Value.Text != nil && *dimension.Value.Text == w.cfg.Publication.ConnectorSettingSubject()
 		}
 	}
 	return false

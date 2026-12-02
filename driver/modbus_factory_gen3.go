@@ -12,6 +12,7 @@ import (
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/write"
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -65,6 +66,7 @@ type gen3Instance struct {
 	open     tesla.Gen3ReadEndpointOpener
 	fenced   atomic.Bool
 	reader   atomic.Pointer[reader.ChargerReader]
+	writer   atomic.Pointer[write.Writer]
 }
 
 func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) error {
@@ -102,11 +104,29 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 	if i.fenced.Load() {
 		return errors.New("the Gen3 instance has been fenced")
 	}
-	return charger.Start(ctx, session)
+	if !charger.CurrentLimitWritable() || identity == nil {
+		return charger.Start(ctx, session)
+	}
+	writer, err := write.NewWriter(write.Config{
+		Reader: charger, Publication: charger.Publication(),
+		ClockEpoch: semreg.ClockEpochID(fmt.Sprintf("clock:tesla-gen3-writer:%x", sha256.Sum256([]byte(stamp.SourceEpochID)))),
+	})
+	if err != nil {
+		return err
+	}
+	i.writer.Store(writer)
+	if i.fenced.Load() {
+		writer.FenceWithdrawal()
+		return errors.New("the Gen3 instance has been fenced")
+	}
+	return charger.StartWithSetting(ctx, session, writer.Start)
 }
 
 func (i *gen3Instance) FenceWithdrawal() {
 	i.fenced.Store(true)
+	if writer := i.writer.Load(); writer != nil {
+		writer.FenceWithdrawal()
+	}
 	if charger := i.reader.Load(); charger != nil {
 		charger.FenceWithdrawal()
 	}
@@ -114,6 +134,11 @@ func (i *gen3Instance) FenceWithdrawal() {
 
 func (i *gen3Instance) Stop(ctx context.Context) semdriver.CloseReport {
 	i.FenceWithdrawal()
+	if writer := i.writer.Load(); writer != nil {
+		if report := writer.Stop(ctx); !report.Confirmed {
+			return report
+		}
+	}
 	if charger := i.reader.Load(); charger != nil {
 		return charger.Stop(ctx)
 	}

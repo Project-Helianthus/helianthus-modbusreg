@@ -199,12 +199,9 @@ func (c ChargerConfig) Setter() SetterAvailability {
 	return SetterAvailability{Available: true}
 }
 
-// ReasonSetterConstraintOpen is why the connector setter capability is not
-// published even where the t25 operation is qualified: the EVSE pack requires
-// exactly one evse.limit.allocated_current constraint on
-// evse.capability.set_allocated_current, no source gives that constraint a
-// value, and the pack rule is open. No value is invented for it.
-const ReasonSetterConstraintOpen = "the EVSE pack requires the evse.limit.allocated_current constraint on evse.capability.set_allocated_current and no source states its value; the pack rule is open"
+// ReasonSetterOwnerUnavailable is why read-only use omits a qualified connector
+// setting from its publications.
+const ReasonSetterOwnerUnavailable = "the managed connector setting owner is not active"
 
 // UnpublishedCapability is a capability the reader does not publish, with the
 // reason.
@@ -216,21 +213,18 @@ type UnpublishedCapability struct {
 	Reason string
 }
 
-// UnpublishedCapabilities lists the capabilities that are not published. The
-// connector setter capability is never published while the pack rule for its
-// constraint is open; where the t25 operation is not qualified for the build
-// its reason is the one of the setter, otherwise the open pack rule.
+// UnpublishedCapabilities gives the reasons for withholding settings during
+// read-only use of the charger.
 func (c ChargerConfig) UnpublishedCapabilities() []UnpublishedCapability {
 	if s := c.Setter(); !s.Available {
 		return []UnpublishedCapability{{Capability: SetAllocated.Capability, Field: s.Field, Reason: s.Reason}}
 	}
-	return []UnpublishedCapability{{Capability: SetAllocated.Capability, Reason: ReasonSetterConstraintOpen}}
+	return []UnpublishedCapability{{Capability: SetAllocated.Capability, Reason: ReasonSetterOwnerUnavailable}}
 }
 
 // CurrentLimitWritable is true only from the qualified t25 operation, never
-// from configuration alone. It states the operation, not a published
-// capability: the setter capability is not published (see
-// UnpublishedCapabilities).
+// from configuration alone. A running managed instance publishes that
+// capability when it starts the connector setting owner.
 func (c ChargerConfig) CurrentLimitWritable() bool { return c.Setter().Available }
 
 // PeriodicProvisionalRead reports whether t27 is polled: it is selected in

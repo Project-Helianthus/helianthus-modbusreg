@@ -25,3 +25,12 @@ func (p ChargerPublication) CapabilityInstanceIdentifier(c Capability) semreg.Ca
 func (p ChargerPublication) ConnectorCandidateIdentifier(element string) semreg.CandidateID {
 	return p.candidateID(element, RoleConnector)
 }
+
+// Publication returns the configured identities resolved by this reader.
+func (r *ChargerReader) Publication() ChargerPublication { return r.pub }
+
+// ConnectorSettingSubject is the connector resource used as the argument dimension.
+func (p ChargerPublication) ConnectorSettingSubject() string {
+	_, subject := p.subject(RoleConnector)
+	return subject
+}

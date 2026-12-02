@@ -198,7 +198,7 @@ func (*growattTestSession) Capture(context.Context, semdriver.Filter) (semdriver
 func (*growattTestSession) Prepare(mutate func(*semreg.PublicationBatch)) (semreg.PublicationBatch, error) {
 	batch := semreg.PublicationBatch{
 		AssetID: "asset:growatt-a", SourceID: "source:growatt-a", SourceEpochID: "epoch:growatt-a",
-		DriverGeneration: "1", Sequence: "1",
+		DriverGeneration: "1", Sequence: "1", ExpectedSemanticRevision: "0",
 		ObservedAt: semreg.TimePoint{UnixNanoseconds: "1800000000004000000", ClockID: "wall.utc", UncertaintyNS: "0"},
 	}
 	if mutate != nil {

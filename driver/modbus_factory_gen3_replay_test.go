@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -29,13 +30,13 @@ func TestManagedChargerPollsQualifiedCurrentEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	charger := instance.(*gen3Instance)
-	charger.open = openGen3CurrentReplay
+	charger.open = openChargerCurrentReplay
 	t.Cleanup(func() { instance.Stop(context.Background()) })
 	session := &growattTestSession{instance: "evse-east", members: map[string]semdriver.NativeReader{}}
 	if err := instance.Start(ctx, session); err != nil {
 		t.Fatal(err)
 	}
-	waitGen3Current(t, ctx, charger.reader.Load())
+	waitChargerCurrent(t, ctx, charger.reader.Load())
 }
 
 func gen3CurrentTestConfig(t *testing.T) semdriver.Config {
@@ -47,6 +48,8 @@ func gen3CurrentTestConfig(t *testing.T) semdriver.Config {
 	}
 	hsc := options.TeslaHSC
 	hsc.Charger.ProvisionalReadbackQualified = true
+	hsc.Freshness.FreshForNS = "60000000000"
+	hsc.Freshness.RetainForNS = "120000000000"
 	hsc.Charger.Operations = []tesla.FC100Operation{tesla.FC100OperationWCGetProvisional}
 	hsc.Charger.Windows[tesla.FC100OperationWCGetProvisional] = tesla.Gen3ReadWindow{Freshness: time.Second, Retention: 2 * time.Second}
 	hsc.Graph = reader.GraphConfig{Station: "station-east", EVSE: hsc.EVSE, Connectors: []reader.GraphConnector{{Label: hsc.Connector, Slot: "1"}}}
@@ -58,7 +61,7 @@ func gen3CurrentTestConfig(t *testing.T) semdriver.Config {
 	return config
 }
 
-func waitGen3Current(t *testing.T, ctx context.Context, charger *reader.ChargerReader) {
+func waitChargerCurrent(t *testing.T, ctx context.Context, charger *reader.ChargerReader) {
 	t.Helper()
 	tick := time.NewTicker(5 * time.Millisecond)
 	defer tick.Stop()
@@ -84,10 +87,15 @@ type gen3CurrentReplay struct {
 	*gen3LifecycleEndpoint
 	transport modbus.RTUProductionConfig
 	requests  atomic.Uint64
+	writes    atomic.Uint64
+	allocated atomic.Uint32
+	opened    time.Time
 }
 
-func openGen3CurrentReplay(config modbus.RTUProductionConfig) (tesla.Gen3ReadEndpoint, error) {
-	return &gen3CurrentReplay{gen3LifecycleEndpoint: &gen3LifecycleEndpoint{}, transport: config}, nil
+func openChargerCurrentReplay(config modbus.RTUProductionConfig) (tesla.Gen3ReadEndpoint, error) {
+	replay := &gen3CurrentReplay{gen3LifecycleEndpoint: &gen3LifecycleEndpoint{}, transport: config, opened: time.Now()}
+	replay.allocated.Store(12)
+	return replay, nil
 }
 
 func (e *gen3CurrentReplay) ExchangePrivateFunction(_ context.Context, unit byte, request modbus.PrivateFunctionRequest, _ modbus.PrivateFunctionResponsePolicy, classifier modbus.RTUPrivateFunctionResponseClassifier) ([]modbus.RTUPrivateFunctionResponseADU, modbus.RTUPrivateFunctionEvidence, error) {
@@ -100,11 +108,17 @@ func (e *gen3CurrentReplay) ExchangePrivateFunction(_ context.Context, unit byte
 		return nil, modbus.RTUPrivateFunctionEvidence{}, err
 	}
 	id := e.requests.Add(1)
+	receipt := time.Now()
+	elapsed := receipt.Sub(e.opened)
 	evidence := modbus.RTUPrivateFunctionEvidence{Endpoint: e.transport.Endpoint, Generation: 1, RequestID: id, UnitID: unit,
-		Function: request.FunctionCode(), RequestADU: requestADU, SentAt: time.Millisecond, ReceivedAt: time.Duration(id) * time.Second,
-		ReceiptWall: time.Now(), ClockEpoch: "clock:charger-replay", Current: true, IntegrityValid: true, TerminalOutcome: "success",
+		Function: request.FunctionCode(), RequestADU: requestADU, SentAt: elapsed - time.Nanosecond, ReceivedAt: elapsed,
+		ReceiptWall: receipt, ClockEpoch: "clock:charger-replay", Current: true, IntegrityValid: true, TerminalOutcome: "success",
 	}
-	terminal, err := modbus.NewPrivateFunctionRequest(request.FunctionCode(), provisionalReadbackPayload())
+	payload, err := e.responsePayload(request)
+	if err != nil {
+		return nil, evidence, err
+	}
+	terminal, err := modbus.NewPrivateFunctionRequest(request.FunctionCode(), payload)
 	if err != nil {
 		return nil, evidence, err
 	}
@@ -127,14 +141,42 @@ func (e *gen3CurrentReplay) ExchangePrivateFunction(_ context.Context, unit byte
 	return responses, evidence, nil
 }
 
-func provisionalReadbackPayload() []byte {
+func (e *gen3CurrentReplay) responsePayload(request modbus.PrivateFunctionRequest) ([]byte, error) {
+	read, err := tesla.BuildTeslaFC100OperationRequest(tesla.HSCFC100OperationCompatibilityV1, tesla.FC100OperationWCGetProvisional, nil)
+	if err != nil {
+		return nil, err
+	}
+	if bytes.Equal(request.Payload(), read.Payload()) {
+		return provisionalReadbackPayload(byte(e.allocated.Load())), nil
+	}
+	body, err := tesla.EncodeTeslaProvisionalCurrentLimitBody(tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 8, LimitTimeoutSeconds: 900})
+	if err != nil {
+		return nil, err
+	}
+	setting, err := tesla.BuildTeslaFC100OperationRequest(tesla.HSCFC100OperationCompatibilityV1, tesla.FC100OperationWCSetProvisional, body)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(request.Payload(), setting.Payload()) {
+		return nil, errors.New("unexpected request in charger replay")
+	}
+	e.allocated.Store(8)
+	e.writes.Add(1)
+	return gen3TerminalPayload(26, nil), nil
+}
+
+func provisionalReadbackPayload(allocated byte) []byte {
 	// t28 carries a 12 A allocation, a 900-second timeout, an inactive inhibit
 	// flag, and a 32 A configured current.
-	params := binary.AppendUvarint([]byte{0x08, 12, 0x10}, 900)
+	params := binary.AppendUvarint([]byte{0x08, allocated, 0x10}, 900)
 	params = append(params, 0x18, 0)
 	body := append([]byte{0x0a, byte(len(params))}, params...)
 	body = append(body, 0x10, 32)
-	message := binary.AppendUvarint(nil, 28<<3|2)
+	return gen3TerminalPayload(28, body)
+}
+
+func gen3TerminalPayload(tag uint64, body []byte) []byte {
+	message := binary.AppendUvarint(nil, tag<<3|2)
 	message = append(message, byte(len(body)))
 	message = append(message, body...)
 	return append([]byte{byte(len(message) + 2), 6<<3 | 2, byte(len(message))}, message...)

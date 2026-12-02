@@ -65,10 +65,7 @@ var (
 	SetAllocated  = Capability{"evse.capability.set_allocated_current", "evse.service.connector"}
 )
 
-// Capabilities lists the read capabilities published for a charger. The setter
-// capability is not published: the EVSE pack requires it to carry the typed
-// evse.limit.allocated_current constraint, no source states a value for that
-// constraint, and the pack's rule is open (see UnpublishedCapabilities).
+// Capabilities lists the read capabilities published for a charger.
 func Capabilities(meter bool) []Capability {
 	out := []Capability{ReadEVSE, ReadConnector}
 	if meter {
@@ -113,6 +110,14 @@ func (p ChargerPublication) uint64(n uint64) semreg.Uint64 {
 
 func wall(t time.Time) semreg.TimePoint {
 	return semreg.TimePoint{UnixNanoseconds: semreg.Int64(strconv.FormatInt(t.UTC().UnixNano(), 10)), ClockID: "wall.utc", UncertaintyNS: "0"}
+}
+
+func (p ChargerPublication) wall(t time.Time) semreg.TimePoint {
+	point := wall(t)
+	if p.SourceStartedAt.ClockID != "" {
+		point.ClockID = "clock.utc"
+	}
+	return point
 }
 
 func (p ChargerPublication) mono(epoch semreg.ClockEpochID, d time.Duration) semreg.MonotonicPoint {
@@ -181,7 +186,7 @@ func evidenceKind(f Fact) semreg.DefinitionID {
 func (p ChargerPublication) value(f Fact) semreg.Value {
 	switch {
 	case f.Element == ElementAllocatedExpiry:
-		tp := wall(f.Time)
+		tp := p.wall(f.Time)
 		return semreg.Value{Kind: semreg.ValueTime, Time: &tp}
 	case f.Symbol != "":
 		i := strings.LastIndex(f.Symbol, ".")
@@ -209,8 +214,8 @@ func (p ChargerPublication) candidate(f Fact, evaluated At, revision uint64) sem
 	value := &v
 	return semreg.FactCandidate{
 		CandidateID: id, Key: key, Value: value, Quality: quality,
-		Times: semreg.Times{ReceivedAt: wall(f.Receipt.Wall), ReceiptMonotonic: p.mono(p.receiptEpoch(f.Receipt), f.Receipt.Mono),
-			EvaluatedAt: wall(evaluated.Wall), EvaluateMonotonic: p.mono(p.ClockEpoch, evaluated.Mono)},
+		Times: semreg.Times{ReceivedAt: p.wall(f.Receipt.Wall), ReceiptMonotonic: p.mono(p.receiptEpoch(f.Receipt), f.Receipt.Mono),
+			EvaluatedAt: p.wall(evaluated.Wall), EvaluateMonotonic: p.mono(p.ClockEpoch, evaluated.Mono)},
 		FreshnessPolicy: p.Policy, BindingID: &binding, SourceEpochID: &epoch, DriverGeneration: &generation,
 		Origin: semreg.OriginRef{OriginID: p.originID(id, revision), Kind: semreg.OriginNativeObservation,
 			SourceID: &source, SourceEpochID: &epoch, BindingID: &binding, Evidence: []semreg.EvidenceRef{ev}},
@@ -241,9 +246,10 @@ func (p ChargerPublication) binding(version string, node byte, endpoint string) 
 }
 
 func (p ChargerPublication) sourceDescriptor(binding semreg.NativeBinding, version string) semreg.SourceDescriptor {
+	label := strings.TrimPrefix(versionToken(version), "wc3_")
 	return semreg.SourceDescriptor{
 		SourceID: p.Source, SourceEpochID: p.Epoch,
-		ProtocolID: "modbus_fc100", ProfileID: semreg.DefinitionID("tesla.wc3." + versionToken(version) + ".current_limit"), ProfileVersion: semreg.VersionLabel(version),
+		ProtocolID: "modbus_fc100", ProfileID: semreg.DefinitionID("tesla.wc3." + label + ".current_limit"), ProfileVersion: semreg.VersionLabel(strings.ReplaceAll(label, "_", ".")),
 		RegistryEvidence: binding.NativeResource, StartedAt: p.SourceStartedAt, State: semreg.SourceCurrent, Revision: "1",
 	}
 }
