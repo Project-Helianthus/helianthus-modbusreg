@@ -18,6 +18,11 @@ func declaredModbusFamilies(moduleVersion string) []catalog.Family {
 		if err := json.Unmarshal(record, &family); err != nil {
 			panic(err) // The compiled source is validated by TestModbusFamilyRecordsValidate.
 		}
+		switch family.FamilyID {
+		case "huawei-emma", "huawei-sdongle", "huawei-smartlogger", "sunspec-fronius-pv":
+			family.FurtherSemanticPacks = []string{family.SemanticPack, "helianthus.pack.storage@1.1.0"}
+			family.SemanticPack = "helianthus.pack.infrastructure@1.0.0"
+		}
 		if moduleVersion != "" && managedModbusFamily(family.FamilyID) {
 			family.Composition = catalog.CompositionComposed
 			family.CompositionVerified = true
