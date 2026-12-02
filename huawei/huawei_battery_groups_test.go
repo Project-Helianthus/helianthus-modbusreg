@@ -315,7 +315,7 @@ func requireBatteryTestValues(t *testing.T, reading SUN2000MonitoringReading, cy
 		expected := SUN2000Fact{Key: key, Unit: want.unit, Availability: FactValue,
 			Value: Decimal{Coefficient: want.coefficient, Exponent: want.exponent}, State: want.state, Grade: GradeHypothesis, Cycle: cycle}
 		if want.offset == 37001 {
-			expected.PowerSign = SUN2000PowerPositiveCharging
+			expected.PowerSign = PowerPositiveCharging
 		}
 		if !ok || fact != expected {
 			t.Errorf("row %d: got %+v, want %+v", want.offset, fact, expected)

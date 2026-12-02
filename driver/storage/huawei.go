@@ -334,7 +334,7 @@ func (p *Publisher) unitPower(pl *plan, node int, facts huaweiFacts, offset uint
 	if !ok || r.Sign() == 0 || f.Retained {
 		return nil
 	}
-	if f.PowerSign == hw.SUN2000PowerPositiveCharging && f.Unit == "W" {
+	if f.PowerSign == hw.PowerPositiveCharging && f.Unit == "W" {
 		return pl.fact(node, named(rowPower, f.Key), r, string(f.PowerSign))
 	}
 	p.signOpen(pl, node, facts, offset, local)

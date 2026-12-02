@@ -422,12 +422,12 @@ const (
 	FactUnknown FactAvailability = "UNKNOWN"
 )
 
-// SUN2000PowerSign is the documented sign convention of a power word.
+// PowerSign is the documented sign convention of a power word.
 // The zero value means that the catalogue does not establish a convention.
-type SUN2000PowerSign string
+type PowerSign string
 
-// SUN2000PowerPositiveCharging preserves positive charging and negative discharging.
-const SUN2000PowerPositiveCharging SUN2000PowerSign = "positive:charging,negative:discharging"
+// PowerPositiveCharging preserves positive charging and negative discharging.
+const PowerPositiveCharging PowerSign = "positive:charging,negative:discharging"
 
 // SUN2000Fact is one typed monitoring fact. An Unknown fact carries no
 // value, never a zero.
@@ -440,7 +440,7 @@ type SUN2000Fact struct {
 	// State is the neutral name of an observed state code.
 	State string
 	// PowerSign is set only when the exact catalogue defines the power direction.
-	PowerSign SUN2000PowerSign `json:",omitempty"`
+	PowerSign PowerSign `json:",omitempty"`
 	Grade     EvidenceGrade
 	Cycle     uint64
 	// Retained is true when the fact comes from a retained group reading.

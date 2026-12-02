@@ -15,7 +15,7 @@ type huaweiBatteryPlan struct {
 	groups []catalogGroup
 	fields []catalogField
 	states map[uint16]map[uint16]string
-	signs  map[uint16]SUN2000PowerSign
+	signs  map[uint16]PowerSign
 }
 
 func huaweiBatteryOffset(offset int) bool {

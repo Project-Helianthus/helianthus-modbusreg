@@ -158,7 +158,7 @@ func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huaw
 			case 37000, 37741, 37762:
 				binding = huaweiOperatingBinding(fact)
 			case 37001, 37743:
-				if fact.PowerSign == huawei.SUN2000PowerPositiveCharging && fact.Unit == "W" {
+				if fact.PowerSign == huawei.PowerPositiveCharging && fact.Unit == "W" {
 					binding = pointBinding{"storage.pack.power", "unit.watt", "pack", roweval.Convert{}}
 				}
 			}

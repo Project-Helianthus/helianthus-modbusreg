@@ -22,7 +22,7 @@ func TestHuaweiBatteryPowerSignRecordsMatchTheCatalogue(t *testing.T) {
 	if err := decodeHuaweiSUN2000CatalogFile(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	want := make(map[batterySignSource]map[uint16]SUN2000PowerSign)
+	want := make(map[batterySignSource]map[uint16]PowerSign)
 	for _, entry := range document.Dictionaries {
 		if entry.Kind != "sign" || entry.Endpoint != "inverter" {
 			continue
@@ -40,9 +40,9 @@ func TestHuaweiBatteryPowerSignRecordsMatchTheCatalogue(t *testing.T) {
 			}
 			source := batterySignSource{entry.Card, entry.Edition}
 			if want[source] == nil {
-				want[source] = make(map[uint16]SUN2000PowerSign)
+				want[source] = make(map[uint16]PowerSign)
 			}
-			want[source][uint16(offset)] = SUN2000PowerPositiveCharging
+			want[source][uint16(offset)] = PowerPositiveCharging
 		}
 	}
 	if len(want) == 0 || !reflect.DeepEqual(huaweiInverterBatteryUnitSigns, want) {
