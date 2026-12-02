@@ -23,11 +23,25 @@ type tcpOptions struct {
 	Pacing  *tcpPacing             `json:"pacing"`
 	Storage *sunSpecStorageOptions `json:"storage"`
 	PV      *sunSpecPVOptions      `json:"pv"`
+	Meter   *sunSpecMeterOptions   `json:"meter"`
 }
 
 type sunSpecPVOptions struct {
 	System    string                 `json:"system"`
 	Freshness semreg.FreshnessPolicy `json:"freshness"`
+}
+
+type sunSpecMeterOptions struct {
+	Site            string                 `json:"site"`
+	GridConnections []string               `json:"grid_connections"`
+	Meters          []sunSpecMeterSegment  `json:"meters"`
+	Freshness       semreg.FreshnessPolicy `json:"freshness"`
+}
+
+type sunSpecMeterSegment struct {
+	Position       uint32 `json:"position"`
+	Role           string `json:"role"`
+	GridConnection string `json:"grid_connection"`
 }
 
 type sunSpecStorageOptions struct {

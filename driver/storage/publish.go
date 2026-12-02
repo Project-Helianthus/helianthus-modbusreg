@@ -37,18 +37,19 @@ type Publisher struct {
 	alloc   Allocator
 	session driver.Session
 
-	mu        sync.Mutex
-	epochs    map[string]bool
-	bindings  map[semreg.NativeBindingID]bool
-	services  map[semreg.ServiceInstanceID]bool
-	resources map[semreg.ResourceID]string
-	resRev    map[semreg.ResourceID]uint64
-	relations map[string]relState
-	held      held
-	seeded    bool
-	published map[semreg.CandidateID]semreg.DefinitionID
-	members   map[driver.MemberKey]Native
-	unknown   map[string]Unknown
+	mu                sync.Mutex
+	epochs            map[string]bool
+	bindings          map[semreg.NativeBindingID]bool
+	services          map[semreg.ServiceInstanceID]bool
+	resources         map[semreg.ResourceID]string
+	resRev            map[semreg.ResourceID]uint64
+	relations         map[string]relState
+	held              held
+	seeded            bool
+	published         map[semreg.CandidateID]semreg.DefinitionID
+	members           map[driver.MemberKey]Native
+	unknown           map[string]Unknown
+	sunSpecInterfaces []SunSpecInterface
 }
 
 // New returns a publisher for one configured instance.
@@ -99,14 +100,15 @@ type allocated struct {
 
 // outcome is what one committed transaction adds to the producer's memory.
 type outcome struct {
-	epoch     string
-	bindings  []semreg.NativeBindingID
-	services  []semreg.ServiceInstanceID
-	resources map[semreg.ResourceID]string
-	resRev    map[semreg.ResourceID]uint64
-	relations map[string]relState
-	upserted  map[semreg.CandidateID]semreg.DefinitionID
-	withdrawn []semreg.CandidateID
+	epoch             string
+	bindings          []semreg.NativeBindingID
+	services          []semreg.ServiceInstanceID
+	resources         map[semreg.ResourceID]string
+	resRev            map[semreg.ResourceID]uint64
+	relations         map[string]relState
+	upserted          map[semreg.CandidateID]semreg.DefinitionID
+	withdrawn         []semreg.CandidateID
+	sunSpecInterfaces []SunSpecInterface
 }
 
 // Publish stages one plan in one session transaction: the batch, then every
@@ -165,6 +167,9 @@ func (p *Publisher) publish(ctx context.Context, build func(stamp) (plan, error)
 }
 
 func (p *Publisher) remember(out outcome, nodes []allocated, pl plan) {
+	if pl.profile == sunspecProfile {
+		p.sunSpecInterfaces = out.sunSpecInterfaces
+	}
 	p.epochs[out.epoch] = true
 	for _, id := range out.bindings {
 		p.bindings[id] = true
@@ -479,6 +484,9 @@ func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransa
 		n := all[s.node]
 		binding := bindingOf(s.node)
 		id := p.serviceID(st, pl, binding, n, s.svc)
+		if pl.profile == sunspecProfile && s.svc == svcInterface {
+			out.sunSpecInterfaces = append(out.sunSpecInterfaces, SunSpecInterface{Resource: n.ref.ID, Binding: binding, Service: id})
+		}
 		if p.services[id] {
 			continue
 		}

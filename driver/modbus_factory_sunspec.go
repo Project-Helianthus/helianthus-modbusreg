@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/limits"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/meter"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
@@ -23,12 +24,13 @@ type sunSpecInstance struct {
 	instance semdriver.InstanceKey
 	config   resolvedTCP
 
-	fenced   atomic.Bool
-	mu       sync.Mutex
-	access   *tcpRegisterAccess
-	writer   *limits.SunSpecByHand
-	pvLimits *limits.SunSpecPv
-	closeErr error
+	fenced        atomic.Bool
+	mu            sync.Mutex
+	access        *tcpRegisterAccess
+	writer        *limits.SunSpecByHand
+	pvLimits      *limits.SunSpecPv
+	storageLimits *limits.SunSpecStorage
+	closeErr      error
 }
 
 type sunSpecSession struct {
@@ -95,8 +97,9 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 	}
 	var storagePublisher *storage.Publisher
 	var pvPublisher *pv.Publisher
+	var meterPublisher *meter.Publisher
 	var sourceEpoch string
-	if i.config.options.Storage != nil || i.config.options.PV != nil {
+	if i.config.options.Storage != nil || i.config.options.PV != nil || i.config.options.Meter != nil {
 		identity, err := resourceIdentity(session, i.instance)
 		if err != nil {
 			return err
@@ -122,6 +125,12 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 				return err
 			}
 		}
+		if options := i.config.options.Meter; options != nil {
+			meterPublisher, err = makeSunSpecMeterPublisher(identity, i.config.options.Units[0], options)
+			if err != nil {
+				return err
+			}
+		}
 		sourceEpoch = string(stamp.SourceEpochID)
 	}
 	access, err := openTCPRegisterAccess(ctx, i.config, string(i.instance))
@@ -137,8 +146,8 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 		}},
 	})
 	err = i.writer.Start(ctx, session)
-	if err == nil && (storagePublisher != nil || pvPublisher != nil) {
-		err = i.observeSunSpec(ctx, session, storagePublisher, pvPublisher, sourceEpoch)
+	if err == nil && sourceEpoch != "" {
+		err = i.observeSunSpec(ctx, session, storagePublisher, pvPublisher, meterPublisher, sourceEpoch)
 	}
 	if err != nil {
 		i.FenceWithdrawal()
@@ -160,7 +169,7 @@ func makeSunSpecStoragePublisher(session semdriver.Session, identity semdriver.R
 	}, identity, session)
 }
 
-func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session semdriver.Session, store *storage.Publisher, solar *pv.Publisher, sourceEpoch string) error {
+func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session semdriver.Session, store *storage.Publisher, solar *pv.Publisher, meters *meter.Publisher, sourceEpoch string) error {
 	unit := i.config.options.Units[0]
 	snapshot, err := i.access.sunSpecChain(ctx, unit, 1)
 	if err != nil {
@@ -170,6 +179,14 @@ func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session semdriver.
 	receipt := sunSpecReceipt(snapshot, sourceEpoch, received, i.access.connectedAt)
 	if store != nil {
 		if err := publishSunSpecStorage(ctx, session.Native(), store, snapshot, receipt); err != nil {
+			return err
+		}
+		if err := i.startStorageLimits(ctx, session, store); err != nil {
+			return err
+		}
+	}
+	if meters != nil {
+		if err := publishSunSpecMeter(ctx, session, meters, unit, snapshot, receipt); err != nil {
 			return err
 		}
 	}
@@ -183,6 +200,20 @@ func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session semdriver.
 		return i.pvLimits.Start(ctx, session)
 	}
 	return nil
+}
+
+func (i *sunSpecInstance) startStorageLimits(ctx context.Context, session semdriver.Session, store *storage.Publisher) error {
+	interfaces := store.SunSpecInterfaces()
+	if len(interfaces) != 1 {
+		return nil
+	}
+	selected := interfaces[0]
+	i.storageLimits = limits.NewSunSpecStorage(limits.StorageConfig{
+		Access: i.access,
+		Batteries: []limits.Battery{{Unit: i.config.options.Units[0], Base: sunSpecBase, Label: i.config.options.Label,
+			Interface: selected.Resource, Binding: selected.Binding, Service: selected.Service}},
+	})
+	return i.storageLimits.Start(ctx, session)
 }
 
 func sunSpecReceipt(snapshot sunspec.ChainSnapshot, sourceEpoch string, received, connected time.Time) storage.Receipt {
@@ -221,6 +252,10 @@ func (i *sunSpecInstance) Stop(ctx context.Context) semdriver.CloseReport {
 }
 
 func (i *sunSpecInstance) close(ctx context.Context) error {
+	if i.storageLimits != nil {
+		i.storageLimits.Stop(ctx)
+		i.storageLimits = nil
+	}
 	if i.pvLimits != nil {
 		i.pvLimits.Stop(ctx)
 		i.pvLimits = nil

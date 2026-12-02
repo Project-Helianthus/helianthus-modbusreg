@@ -286,6 +286,7 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 	plans, err := factory.Plan(semdriver.Config{
 		Instance: "solar-east", Enabled: true, Transport: transport,
 		Options: json.RawMessage(`{"label":"east","family":"sunspec","units":[1],
+			"meter":{"site":"site-east","grid_connections":["grid-east"],"meters":[{"position":6,"role":"grid_connection","grid_connection":"grid-east"}],"freshness":{"policy_id":"test.meter","version":"1.0.0","fresh_for_ns":"10000000","retain_for_ns":"20000000","max_wall_uncertainty_ns":"0"}},
 			"pv":{"system":"solar-array","freshness":{"policy_id":"test.pv","version":"1.0.0","fresh_for_ns":"10000000","retain_for_ns":"20000000","max_wall_uncertainty_ns":"0"}},"storage":{
 			"battery":"battery-east","segments":[{"position":1,"pack":"pack-east"}],
 			"freshness":{"policy_id":"test.storage","version":"1.0.0","fresh_for_ns":"10000000","retain_for_ns":"20000000","max_wall_uncertainty_ns":"0"}}}`),
@@ -303,12 +304,14 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 	session := &sunSpecTestSession{
 		growattTestSession: growattTestSession{instance: "solar-east", members: map[string]semdriver.NativeReader{}},
 		methods:            map[semdriver.MemberID]semdriver.NativeMethod{},
+		executors:          map[string]semdriver.Executor{},
 	}
 	if err := instance.Start(ctx, session); err != nil {
 		t.Fatal(err)
 	}
 	assertSunSpecStorage(t, ctx, session, &requests)
 	assertSunSpecPV(t, session)
+	assertSunSpecMeter(t, session)
 	invoke := session.methods["east.m123.o2.WMaxLim_Ena"]
 	if invoke == nil {
 		t.Fatalf("the owner method was not registered: %v", session.methods)
@@ -325,6 +328,9 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 	if report := instance.Stop(ctx); !report.Confirmed || report.Err != nil {
 		t.Fatalf("stop: %+v", report)
 	}
+	if len(session.executors) != 0 {
+		t.Fatal("stop retained a semantic setting executor")
+	}
 	select {
 	case <-peerDone:
 	case <-ctx.Done():
@@ -334,19 +340,35 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 
 type sunSpecTestSession struct {
 	growattTestSession
-	methods  map[semdriver.MemberID]semdriver.NativeMethod
-	batches  []semreg.PublicationBatch
-	routes   []semdriver.SettingRoute
-	executor semdriver.Executor
+	methods   map[semdriver.MemberID]semdriver.NativeMethod
+	batches   []semreg.PublicationBatch
+	links     []semdriver.LinkClaim
+	routes    []semdriver.SettingRoute
+	executors map[string]semdriver.Executor
 }
 
 func assertSunSpecStorage(t *testing.T, ctx context.Context, session *sunSpecTestSession, requests *atomic.Int32) {
 	t.Helper()
-	if len(session.batches) != 3 || !session.committed || session.allocations == 0 || len(session.members) == 0 {
+	if len(session.batches) != 5 || !session.committed || session.allocations == 0 || len(session.members) == 0 {
 		t.Fatalf("no scoped storage graph: committed=%t allocations=%d facts=%d members=%d", session.committed,
 			session.allocations, len(session.batch.FactUpserts), len(session.members))
 	}
 	b := session.batches[0]
+	settings := session.batches[1]
+	interfaces := map[semreg.ServiceInstanceID]semreg.NativeBindingID{}
+	for _, service := range b.ServiceUpserts {
+		if service.Definition.ID == "storage.service.interface" {
+			interfaces[service.InstanceID] = service.BindingID
+		}
+	}
+	if len(settings.ResourceUpserts) != 0 || len(settings.BindingUpserts) != 0 || len(settings.ServiceUpserts) != 0 || len(settings.CapabilityUpserts) != 2 {
+		t.Fatalf("storage settings did not reuse the published interface: %+v", settings)
+	}
+	for _, capability := range settings.CapabilityUpserts {
+		if interfaces[capability.ServiceInstance] != capability.BindingID {
+			t.Fatalf("storage setting has no published interface: %+v", capability)
+		}
+	}
 	soc := false
 	for _, candidate := range b.FactUpserts {
 		if err := candidate.Validate(); err != nil {
@@ -384,8 +406,8 @@ func assertSunSpecStorage(t *testing.T, ctx context.Context, session *sunSpecTes
 
 func assertSunSpecPV(t *testing.T, session *sunSpecTestSession) {
 	t.Helper()
-	storageBatch, pvBatch := session.batches[0], session.batches[1]
-	limitBatch := session.batches[2]
+	storageBatch, pvBatch := session.batches[0], session.batches[3]
+	limitBatch := session.batches[4]
 	if len(pvBatch.SourceUpserts) != 1 || pvBatch.SourceUpserts[0] != storageBatch.SourceUpserts[0] {
 		t.Fatal("PV and storage used different endpoint source metadata")
 	}
@@ -395,7 +417,7 @@ func assertSunSpecPV(t *testing.T, session *sunSpecTestSession) {
 	}
 	if len(limitBatch.SourceUpserts) != 1 || limitBatch.SourceUpserts[0] != pvBatch.SourceUpserts[0] ||
 		len(limitBatch.ResourceUpserts) != 0 || len(limitBatch.BindingUpserts) != 0 || len(limitBatch.CapabilityUpserts) != 1 ||
-		len(session.routes) != 1 || !bindings[session.routes[0].Route.BindingID] || session.executor == nil {
+		len(session.routes) != 3 || !bindings[session.routes[2].Route.BindingID] || len(session.executors) != 3 {
 		t.Fatalf("PV limit did not use the published inverter binding and endpoint: %+v", limitBatch)
 	}
 	for _, resource := range pvBatch.ResourceUpserts {
@@ -415,6 +437,35 @@ func assertSunSpecPV(t *testing.T, session *sunSpecTestSession) {
 		}
 	}
 	t.Fatal("the qualified Model 103 observation did not publish 2500 W")
+}
+
+func assertSunSpecMeter(t *testing.T, session *sunSpecTestSession) {
+	t.Helper()
+	batch := session.batches[2]
+	if len(batch.SourceUpserts) != 1 || batch.SourceUpserts[0] != session.batches[0].SourceUpserts[0] {
+		t.Fatal("meter did not use the endpoint source")
+	}
+	for _, resource := range batch.ResourceUpserts {
+		if err := resource.Validate(); err != nil {
+			t.Fatalf("invalid allocated meter resource %s: %v", resource.ResourceID, err)
+		}
+	}
+	hasRelation := false
+	for _, link := range session.links {
+		hasRelation = hasRelation || link.Key.Type.ID == "infrastructure.relation.site_grid_connection"
+	}
+	if !hasRelation {
+		t.Fatal("the configured site and grid connection relation was not staged")
+	}
+	for _, candidate := range batch.FactUpserts {
+		if err := candidate.Validate(); err != nil {
+			t.Fatalf("invalid meter candidate %s: %v", candidate.Key.FactID, err)
+		}
+		if candidate.Key.FactID == "infrastructure.power.pcc" && candidate.Value.Quantity.Number.Coefficient == "15" && candidate.Value.Quantity.Number.Exponent10 == 2 {
+			return
+		}
+	}
+	t.Fatal("the qualified Model 203 did not publish 1500 W grid exchange")
 }
 
 func TestSunSpecOwnersShareOneSourceAndRetainRegistryEvidence(t *testing.T) {
@@ -441,11 +492,12 @@ func TestSunSpecOwnersShareOneSourceAndRetainRegistryEvidence(t *testing.T) {
 
 func sunSpecStorageTestImage(t *testing.T) []uint16 {
 	t.Helper()
-	image := append(sunSpecTestImage()[:69], make([]uint16, 138)...)
+	image := append(sunSpecTestImage()[:69], make([]uint16, 245)...)
 	image[69], image[70], image[92] = 123, 24, 0xffff
 	image[95], image[96] = 124, 24
 	image[121], image[122] = 103, 50
-	image[173], image[174], image[205] = 121, 30, 0xffff
+	image[173], image[174] = 121, 30
+	image[205], image[206], image[312] = 203, 105, 0xffff
 	for offset, value := range map[int]string{4: "Synthetic maker", 20: "Storage family", 44: "1.0", 52: "sanitized"} {
 		for index, character := range []byte(value) {
 			image[offset+index/2] |= uint16(character) << (8 * (1 - uint(index%2)))
@@ -459,6 +511,7 @@ func sunSpecStorageTestImage(t *testing.T) []uint16 {
 	for field, word := range map[string]uint16{
 		"storage.status.state_of_charge": 7500, "storage.scale.state_of_charge": 0xfffe,
 		"storage.status.internal_battery_voltage": 5120, "storage.scale.internal_battery_voltage": 0xffff,
+		"storage.control.max_charge_power": 6000, "storage.scale.max_charge_power": 0,
 	} {
 		point, _, ok := registry.FixedPointLayout(key, field)
 		if !ok {
@@ -493,6 +546,29 @@ func sunSpecStorageTestImage(t *testing.T) []uint16 {
 		t.Fatal("fixture maximum active power has no offset")
 	}
 	image[173+maxPower.WordOffset] = 8000
+	meterModel := sunspec.DecoderKey{ModelID: 203, ModelLength: 105, SchemaRevision: sunspec.ModelsRevisionV1}
+	for field, word := range map[string]uint16{
+		"meter.ac.current.total": 330, "meter.ac.voltage.line_neutral.average": 2310,
+		"meter.ac.current.phase_a": 100, "meter.ac.current.phase_b": 110, "meter.ac.current.phase_c": 120,
+		"meter.ac.voltage.line_neutral.phase_a": 2300, "meter.ac.voltage.line_neutral.phase_b": 2310, "meter.ac.voltage.line_neutral.phase_c": 2320,
+		"meter.ac.voltage.line_line.average": 3990, "meter.ac.voltage.line_line.ab": 3980, "meter.ac.voltage.line_line.bc": 3990, "meter.ac.voltage.line_line.ca": 4000,
+		"meter.ac.frequency": 5002, "meter.ac.power.active.total": 150,
+		"meter.scale.current": 0xffff, "meter.scale.voltage": 0xffff,
+		"meter.scale.frequency": 0xfffe, "meter.scale.active_power": 1,
+	} {
+		point, _, ok := registry.FixedPointLayout(meterModel, field)
+		if !ok {
+			t.Fatalf("fixture field %s has no offset", field)
+		}
+		image[205+point.WordOffset] = word
+	}
+	for index, field := range []string{"meter.energy.export.total", "meter.energy.import.total"} {
+		point, _, ok := registry.FixedPointLayout(meterModel, field)
+		if !ok {
+			t.Fatalf("fixture field %s has no offset", field)
+		}
+		image[206+point.WordOffset] = uint16(index + 1)
+	}
 	return image
 }
 
@@ -513,6 +589,11 @@ func (s *sunSpecTestSession) Stage(batch semreg.PublicationBatch) error {
 	s.batches = append(s.batches, batch)
 	return s.growattTestSession.Stage(batch)
 }
+
+func (s *sunSpecTestSession) StageLink(link semdriver.LinkClaim) error {
+	s.links = append(s.links, link)
+	return link.Validate()
+}
 func (*sunSpecTestSession) AdmitManufacturerSerial(claim semdriver.ManufacturerSerialClaim) error {
 	return claim.Validate()
 }
@@ -522,9 +603,10 @@ func (s *sunSpecTestSession) DeclareSettingRoute(route semdriver.SettingRoute) e
 	s.routes = append(s.routes, route)
 	return nil
 }
-func (s *sunSpecTestSession) RegisterExecutor(_ semdriver.SettingRoute, executor semdriver.Executor) (func(), error) {
-	s.executor = executor
-	return func() { s.executor = nil }, nil
+func (s *sunSpecTestSession) RegisterExecutor(route semdriver.SettingRoute, executor semdriver.Executor) (func(), error) {
+	path := route.Owner.PathKey
+	s.executors[path] = executor
+	return func() { delete(s.executors, path) }, nil
 }
 func (s *sunSpecTestSession) SemanticInput() semdriver.SemanticInput { return s }
 func (s *sunSpecTestSession) Capture(context.Context, semdriver.Filter) (semdriver.SemanticCut, error) {

@@ -37,9 +37,12 @@ const (
 
 // Battery is one SunSpec chain the family may limit.
 type Battery struct {
-	Unit  uint8
-	Label string
-	Base  uint16
+	Unit      uint8
+	Label     string
+	Base      uint16
+	Interface semreg.ResourceID
+	Binding   semreg.NativeBindingID
+	Service   semreg.ServiceInstanceID
 }
 
 // StorageConfig is the batteries and the register access of one family.
@@ -154,18 +157,26 @@ func (f *SunSpecStorage) collect(ctx context.Context, session driver.Session) ([
 		if err != nil {
 			return nil, err
 		}
-		bounds, ok := f.bounds(snap)
+		bounds, ok := f.bounds(snap, battery)
 		if !ok {
 			continue
 		}
 		batteryID, iface := storageBatteryID(battery.Label), storageInterfaceID(battery.Label)
 		binding, service := storageBinding(battery.Label), storageService(battery.Label)
+		label := battery.Label
+		if battery.Interface != "" || battery.Binding != "" || battery.Service != "" {
+			if err := errors.Join(battery.Interface.Validate(), battery.Binding.Validate(), battery.Service.Validate()); err != nil {
+				return nil, err
+			}
+			iface, binding, service = battery.Interface, string(battery.Binding), string(battery.Service)
+			label = managedLimitSlot(battery.Binding)
+		}
 		for _, op := range storageOps(bounds) {
 			element := driver.Element{Subject: root, Key: storageFactKey(op.argument, string(iface))}
 			route := driver.SettingRoute{
 				For: element, Operation: definition(op.id),
 				Owner:  driver.SourceRef{For: element, Producer: root, PathKey: op.path + battery.Label},
-				Route:  operation.Route{CapabilityInstance: semreg.CapabilityInstanceID(op.capability + battery.Label), ServiceInstance: semreg.ServiceInstanceID(service), BindingID: semreg.NativeBindingID(binding), SourceID: "source:local", SourceEpochID: "epoch:local", DriverGeneration: "1"},
+				Route:  operation.Route{CapabilityInstance: semreg.CapabilityInstanceID(op.capability + label), ServiceInstance: semreg.ServiceInstanceID(service), BindingID: semreg.NativeBindingID(binding), SourceID: "source:local", SourceEpochID: "epoch:local", DriverGeneration: "1"},
 				Limits: storageLimits(nativeDecimal(op.bound)),
 			}
 			ready = append(ready, storagePrepared{
@@ -281,6 +292,9 @@ func fillStorage(b *semreg.PublicationBatch, ready []storagePrepared, stamp batc
 	}}
 	seen := map[string]bool{}
 	for _, item := range ready {
+		if item.owner.battery.Interface != "" {
+			continue
+		}
 		label := item.owner.battery.Label
 		if seen[label] {
 			continue
@@ -311,14 +325,14 @@ func fillStorage(b *semreg.PublicationBatch, ready []storagePrepared, stamp batc
 	}
 	for _, item := range ready {
 		label := item.owner.battery.Label
-		binding, service := storageBinding(label), storageService(label)
+		binding, service := item.local.Route.BindingID, item.local.Route.ServiceInstance
 		anchor := ordered(Evidence(semreg.ContractKernelV1, kindRequest, "anchor:"+label))
 		cap := capChargeLimit
 		if item.owner.direction == sunspec.StorageDischarge {
 			cap = capDischargeLimit
 		}
 		b.CapabilityUpserts = append(b.CapabilityUpserts, semreg.CapabilityInstance{
-			InstanceID: semreg.CapabilityInstanceID(item.local.Route.CapabilityInstance), AssetID: stamp.asset, ServiceInstance: semreg.ServiceInstanceID(service), Definition: definition(cap), BindingID: semreg.NativeBindingID(binding),
+			InstanceID: item.local.Route.CapabilityInstance, AssetID: stamp.asset, ServiceInstance: service, Definition: definition(cap), BindingID: binding,
 			SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
 			Constraints: []semreg.TypedField{{ID: item.owner.argument, Value: wattsValue(item.constraint)}}, ActivationEvidence: anchor, Revision: "1",
 		})
@@ -395,7 +409,7 @@ func (f *SunSpecStorage) dispatch(ctx context.Context, d driver.Dispatch, own st
 	if err != nil {
 		return storageRefused(f.attempt(), f.tick(d), own.rateField, "model_absent"), nil
 	}
-	bounds, ok := f.bounds(snap)
+	bounds, ok := f.bounds(snap, own.battery)
 	if !ok {
 		return storageRefused(f.attempt(), f.tick(d), own.rateField, "model_absent"), nil
 	}
@@ -535,7 +549,7 @@ func (f *SunSpecStorage) confirm(ctx context.Context, d driver.Dispatch, own sto
 	if err != nil {
 		return done, nil
 	}
-	again, ok := f.bounds(snap)
+	again, ok := f.bounds(snap, own.battery)
 	if !ok {
 		return done, nil
 	}
@@ -584,7 +598,11 @@ func conflictWatts(got semreg.Decimal, gotOK bool, requested semreg.Decimal, mod
 }
 
 func (f *SunSpecStorage) readback(ctx context.Context, d driver.Dispatch, own storageOwner, done driver.Completion, watts semreg.Decimal, relation operation.ReadbackRelation) (driver.Completion, error) {
-	id := "candidate:sunspec-storage:" + own.battery.Label + ":" + strconv.FormatUint(f.seq+1, 10)
+	label := own.battery.Label
+	if own.battery.Binding != "" {
+		label = managedLimitSlot(own.battery.Binding)
+	}
+	id := "candidate:sunspec-storage:" + label + ":" + strconv.FormatUint(f.seq+1, 10)
 	if err := f.publishFact(ctx, own, id, watts, f.tick(d)); err != nil {
 		return done, nil
 	}
@@ -617,6 +635,9 @@ func (f *SunSpecStorage) readback(ctx context.Context, d driver.Dispatch, own st
 
 func (f *SunSpecStorage) publishFact(ctx context.Context, own storageOwner, id string, watts semreg.Decimal, at Moment) error {
 	binding := semreg.NativeBindingID(storageBinding(own.battery.Label))
+	if own.battery.Binding != "" {
+		binding = own.battery.Binding
+	}
 	gen, epoch, source := semreg.Uint64("1"), semreg.SourceEpochID("epoch:local"), semreg.SourceID("source:local")
 	value := wattsValue(watts)
 	ev := Evidence(semreg.ContractKernelV1, kindRead, id)
@@ -650,7 +671,10 @@ func (b storageBounds) allows(direction sunspec.StorageDirection) bool {
 	return b.discharge.Coefficient > 0
 }
 
-func (f *SunSpecStorage) bounds(snap sunspec.ChainSnapshot) (storageBounds, bool) {
+func (f *SunSpecStorage) bounds(snap sunspec.ChainSnapshot, battery Battery) (storageBounds, bool) {
+	if battery.Interface != "" && (len(snap.ByModelID(1)) != 1 || len(snap.ByModelID(124)) != 1) {
+		return storageBounds{}, false
+	}
 	var b storageBounds
 	var have bool
 	for _, occ := range snap.Occurrences() {

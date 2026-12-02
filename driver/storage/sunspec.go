@@ -42,6 +42,21 @@ type SunSpecObservation struct {
 	Receipt   Receipt
 }
 
+// SunSpecInterface identifies one published storage control interface in the
+// driver session, before the host scopes the binding and service identifiers.
+type SunSpecInterface struct {
+	Resource semreg.ResourceID
+	Binding  semreg.NativeBindingID
+	Service  semreg.ServiceInstanceID
+}
+
+// SunSpecInterfaces returns the interfaces of the last committed SunSpec observation.
+func (p *Publisher) SunSpecInterfaces() []SunSpecInterface {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]SunSpecInterface(nil), p.sunSpecInterfaces...)
+}
+
 type sunRow struct {
 	Model uint16
 	Field string

@@ -37,6 +37,14 @@ func planModbus(config semdriver.Config, options tcpOptions) (semdriver.Instance
 			return semdriver.InstancePlan{}, resolvedTCP{}, err
 		}
 	}
+	if options.Meter != nil {
+		if options.Family != "sunspec" {
+			return semdriver.InstancePlan{}, resolvedTCP{}, errors.New("the configured meter segments require the SunSpec family")
+		}
+		if err := options.Meter.Freshness.Validate(); err != nil {
+			return semdriver.InstancePlan{}, resolvedTCP{}, err
+		}
+	}
 	claim := semdriver.TransportClaim{
 		Provider: "helianthus-modbus", ConfigKey: resolved.tcp.Endpoint,
 		AccessDomain: "tcp", Share: semdriver.ShareExclusive,
