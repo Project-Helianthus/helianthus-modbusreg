@@ -29,7 +29,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 	sun := sunSpecTestConfig(mixedReplayTransport(t, sunListener))
 	sun.Options = extendTestRetention(t, sun.Options)
 	emma := mixedReplayEMMA(t, emmaListener)
-	charger := mixedReplayChargerConfig(t)
+	charger := chargerSettingReplayConfig(t)
 	growatt := growattTestConfig()
 
 	sunImage := sunSpecStorageTestImage(t)
@@ -247,7 +247,7 @@ func mixedReplayTransport(t *testing.T, listener net.Listener) json.RawMessage {
 	return body
 }
 
-func mixedReplayChargerConfig(t *testing.T) semdriver.Config {
+func chargerSettingReplayConfig(t *testing.T) semdriver.Config {
 	t.Helper()
 	config := gen3CurrentTestConfig(t)
 	var opts factoryOptions
