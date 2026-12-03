@@ -400,5 +400,47 @@
         "Reason": "child_timeout"
       }
     ]
-  }
+  },
+  "identification_mapping": [
+    {
+      "unit": 1,
+      "quantities": {
+        "pv.ac.aggregate_active_power/resource.inverter": {
+          "number": {
+            "coefficient": "466",
+            "exponent10": 0
+          },
+          "unit": "unit.watt"
+        },
+        "pv.dc.aggregate_power/resource.inverter": {
+          "number": {
+            "coefficient": "486",
+            "exponent10": 0
+          },
+          "unit": "unit.watt"
+        },
+        "pv.dc.current/resource.dc_input:1": {
+          "number": {
+            "coefficient": "71",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.voltage/resource.dc_input:1": {
+          "number": {
+            "coefficient": "655",
+            "exponent10": 0
+          },
+          "unit": "unit.volt"
+        },
+        "pv.energy.generated/resource.pv_system": {
+          "number": {
+            "coefficient": "15",
+            "exponent10": 3
+          },
+          "unit": "unit.kilowatt_hour"
+        }
+      }
+    }
+  ]
 }

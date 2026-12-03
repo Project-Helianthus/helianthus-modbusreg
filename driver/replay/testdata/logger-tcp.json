@@ -589,5 +589,255 @@
       "Reason": "read"
     },
     "source": "huawei/huawei_meter_test.go:loggerMeterReplies"
-  }
+  },
+  "identification_mapping": [
+    {
+      "unit": 1,
+      "quantities": {
+        "pv.dc.current/resource.dc_input:1": {
+          "number": {
+            "coefficient": "11",
+            "exponent10": -1
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:2": {
+          "number": {
+            "coefficient": "0",
+            "exponent10": 0
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:3": {
+          "number": {
+            "coefficient": "1",
+            "exponent10": 0
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:4": {
+          "number": {
+            "coefficient": "95",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:5": {
+          "number": {
+            "coefficient": "101",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:6": {
+          "number": {
+            "coefficient": "93",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:7": {
+          "number": {
+            "coefficient": "114",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:8": {
+          "number": {
+            "coefficient": "0",
+            "exponent10": 0
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.voltage/resource.dc_input:1": {
+          "number": {
+            "coefficient": "6128",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:2": {
+          "number": {
+            "coefficient": "6128",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:3": {
+          "number": {
+            "coefficient": "6204",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:4": {
+          "number": {
+            "coefficient": "6204",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:5": {
+          "number": {
+            "coefficient": "6059",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:6": {
+          "number": {
+            "coefficient": "6059",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:7": {
+          "number": {
+            "coefficient": "5924",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:8": {
+          "number": {
+            "coefficient": "5924",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.energy.generated/resource.pv_system": {
+          "number": {
+            "coefficient": "42",
+            "exponent10": 3
+          },
+          "unit": "unit.kilowatt_hour"
+        }
+      }
+    },
+    {
+      "unit": 2,
+      "quantities": {
+        "pv.dc.current/resource.dc_input:1": {
+          "number": {
+            "coefficient": "101",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:2": {
+          "number": {
+            "coefficient": "97",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:3": {
+          "number": {
+            "coefficient": "113",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:4": {
+          "number": {
+            "coefficient": "89",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:5": {
+          "number": {
+            "coefficient": "109",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:6": {
+          "number": {
+            "coefficient": "91",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:7": {
+          "number": {
+            "coefficient": "12",
+            "exponent10": -1
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:8": {
+          "number": {
+            "coefficient": "88",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.voltage/resource.dc_input:1": {
+          "number": {
+            "coefficient": "6149",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:2": {
+          "number": {
+            "coefficient": "6149",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:3": {
+          "number": {
+            "coefficient": "61",
+            "exponent10": 1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:4": {
+          "number": {
+            "coefficient": "61",
+            "exponent10": 1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:5": {
+          "number": {
+            "coefficient": "614",
+            "exponent10": 0
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:6": {
+          "number": {
+            "coefficient": "614",
+            "exponent10": 0
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:7": {
+          "number": {
+            "coefficient": "485",
+            "exponent10": 0
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:8": {
+          "number": {
+            "coefficient": "485",
+            "exponent10": 0
+          },
+          "unit": "unit.volt"
+        },
+        "pv.energy.generated/resource.pv_system": {
+          "number": {
+            "coefficient": "435",
+            "exponent10": 2
+          },
+          "unit": "unit.kilowatt_hour"
+        }
+      }
+    }
+  ]
 }

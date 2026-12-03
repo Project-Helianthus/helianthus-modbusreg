@@ -38,6 +38,7 @@ type huaweiReplayWire struct {
 		Step string
 		PDU  string `json:"pdu_hex"`
 	}
+	IdentificationMapping  []huaweiReplayMapping        `json:"identification_mapping"`
 	TimeoutOutcome         huaweiReplayCycleOutcome     `json:"timeout_outcome"`
 	TimeoutChildDifference *huaweiReplayChildDifference `json:"timeout_child_difference"`
 }
@@ -211,6 +212,10 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 					case <-time.After(10 * time.Millisecond):
 					}
 				}
+			}
+			for _, mapping := range peer.baseline.IdentificationMapping {
+				assertHuaweiReplayMapping(t, "identification", initial, mapping)
+				assertHuaweiReplayMapping(t, "child-timeout", cut, mapping)
 			}
 			assertHuaweiReplayReceipts(t, family, cut, prior)
 			assertHuaweiReplayWire(t, peer)
