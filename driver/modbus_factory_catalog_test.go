@@ -36,10 +36,6 @@ func TestManagedFactoryDeclaresNativeFamilies(t *testing.T) {
 		switch family.FamilyID {
 		case "outback-axs":
 			t.Fatal("the current release published the OutBack family through the managed catalog")
-		case "growatt-protocol-ii", "tesla-legacy-fbe0-fde0":
-			if family.Composition != catalog.CompositionNotComposed {
-				t.Fatalf("unintegrated family %s claimed composition", family.FamilyID)
-			}
 		default:
 			if family.Composition != catalog.CompositionComposed || family.Module != modbusRegistryModule || family.Version != version {
 				t.Fatalf("managed declaration lacks registration evidence: %+v", family)
