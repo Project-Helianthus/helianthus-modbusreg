@@ -1,0 +1,356 @@
+{
+  "source": "https://github.com/Project-Helianthus/helianthus-docs-semantic/tree/ef525d2a166000be1321ae111dfe46195d687a89/acceptance/vectors/current/sessions/modbus/rs485-storage-first-incarnation",
+  "config": {
+    "UnitID": 7,
+    "Baud": 9600,
+    "DataBits": 8,
+    "Parity": "even",
+    "StopBits": 1,
+    "ResponseTimeout": 1000000000,
+    "MaxResponseDelay": 100000000,
+    "MaxQuiescence": 200000000
+  },
+  "public_time": [
+    {
+      "read": "storage.Current",
+      "wall_age_ns": 0,
+      "monotonic_age_ns": 0,
+      "freshness": "fresh",
+      "availability": "available",
+      "facts": [
+        "storage.capacity.charge",
+        "storage.capacity.discharge",
+        "storage.pack.current",
+        "storage.pack.voltage",
+        "storage.state.soc",
+        "storage.temperature.pack"
+      ]
+    },
+    {
+      "read": "storage.CurrentAt",
+      "wall_age_ns": 9999999989,
+      "monotonic_age_ns": 9999999989,
+      "freshness": "fresh",
+      "availability": "available",
+      "facts": [
+        "storage.capacity.charge",
+        "storage.capacity.discharge",
+        "storage.pack.current",
+        "storage.pack.voltage",
+        "storage.state.soc",
+        "storage.temperature.pack"
+      ]
+    }
+  ],
+  "exchanges": [
+    {
+      "name": "publish1/0001/7",
+      "request_hex": "07030001000755ae",
+      "response_hex": "07030e01020304000000000000000000001a03"
+    },
+    {
+      "name": "publish1/000d/29",
+      "request_hex": "0703000d001d1466",
+      "response_hex": "07033a02040301000000000000000000020000004b1450ff9c001900000c80138800000000006e000000000000000000000000000000000000000000001820"
+    },
+    {
+      "name": "publish1/0100/12",
+      "request_hex": "07030100000c4455",
+      "response_hex": "0703180064007b0ce4000002000005000600000000000000000000f568"
+    },
+    {
+      "name": "publish1/010d/2",
+      "request_hex": "0703010d00025452",
+      "response_hex": "070304000000009c33"
+    },
+    {
+      "name": "publish1/independent-MM02-companion/0070",
+      "request_hex": "07030070000185b7",
+      "response_hex": "07030200077186"
+    },
+    {
+      "name": "publish1/independent-MM02-companion/0071",
+      "request_hex": "070300710010147b",
+      "response_hex": "0703200ce50ce60ce40ce90cee0ce30cec0ceb0cea0ce80ce70ced0cef0cf00cf10cf2e6c5"
+    },
+    {
+      "name": "publish1/independent-MM02-companion/0081",
+      "request_hex": "0703008100101448",
+      "response_hex": "0703200cdf0ce000000d160cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee2f40"
+    },
+    {
+      "name": "publish2/0001/7",
+      "request_hex": "07030001000755ae",
+      "response_hex": "07030e01020304000000000000000000001a03"
+    },
+    {
+      "name": "publish2/000d/29",
+      "request_hex": "0703000d001d1466",
+      "response_hex": "07033a02040301000000000000000000020000004b1450ff9c001900000c80138800000000006e000000000000000000000000000000000000000000001820"
+    },
+    {
+      "name": "publish2/0100/12",
+      "request_hex": "07030100000c4455",
+      "response_hex": "0703180064007b0ce4000002000005000600000000000000000000f568"
+    },
+    {
+      "name": "publish2/010d/2",
+      "request_hex": "0703010d00025452",
+      "response_hex": "070304000000009c33"
+    },
+    {
+      "name": "publish2/independent-MM02-companion/0070",
+      "request_hex": "07030070000185b7",
+      "response_hex": "07030200077186"
+    },
+    {
+      "name": "publish2/independent-MM02-companion/0071",
+      "request_hex": "070300710010147b",
+      "response_hex": "0703200ce50ce60ce40ce90cee0ce30cec0ceb0cea0ce80ce70ced0cef0cf00cf10cf2e6c5"
+    },
+    {
+      "name": "publish2/independent-MM02-companion/0081",
+      "request_hex": "0703008100101448",
+      "response_hex": "0703200cdf0ce000000d160cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee2f40"
+    },
+    {
+      "name": "publish3_soft_starting/0001/7",
+      "request_hex": "07030001000755ae",
+      "response_hex": "07030e01020304000000000000000000001a03"
+    },
+    {
+      "name": "publish3_soft_starting/000d/29",
+      "request_hex": "0703000d001d1466",
+      "response_hex": "07033a02040301000000000000000000000000004b1450ff9c001900000c80138800000000006e000000000000000000000000000000000000000000003a81"
+    },
+    {
+      "name": "publish3_soft_starting/0100/12",
+      "request_hex": "07030100000c4455",
+      "response_hex": "0703180064007b0ce4000002000005000600000000000000000000f568"
+    },
+    {
+      "name": "publish3_soft_starting/010d/2",
+      "request_hex": "0703010d00025452",
+      "response_hex": "070304000000009c33"
+    },
+    {
+      "name": "publish3_soft_starting/independent-MM02-companion/0070",
+      "request_hex": "07030070000185b7",
+      "response_hex": "07030200077186"
+    },
+    {
+      "name": "publish3_soft_starting/independent-MM02-companion/0071",
+      "request_hex": "070300710010147b",
+      "response_hex": "0703200ce50ce60ce40ce90cee0ce30cec0ceb0cea0ce80ce70ced0cef0cf00cf10cf2e6c5"
+    },
+    {
+      "name": "publish3_soft_starting/independent-MM02-companion/0081",
+      "request_hex": "0703008100101448",
+      "response_hex": "0703200cdf0ce000000d160cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee2f40"
+    },
+    {
+      "name": "mcp_publish4/0001/7",
+      "request_hex": "07030001000755ae",
+      "response_hex": "07030e01020304000000000000000000001a03"
+    },
+    {
+      "name": "mcp_publish4/000d/29",
+      "request_hex": "0703000d001d1466",
+      "response_hex": "07033a02040301000000000000000000000000004b1450ff9c001900000c80138800000000006e000000000000000000000000000000000000000000003a81"
+    },
+    {
+      "name": "mcp_publish4/0100/12",
+      "request_hex": "07030100000c4455",
+      "response_hex": "0703180064007b0ce4000002000005000600000000000000000000f568"
+    },
+    {
+      "name": "mcp_publish4/010d/2",
+      "request_hex": "0703010d00025452",
+      "response_hex": "070304000000009c33"
+    },
+    {
+      "name": "mcp_publish4/independent-MM02-companion/0070",
+      "request_hex": "07030070000185b7",
+      "response_hex": "07030200077186"
+    },
+    {
+      "name": "mcp_publish4/independent-MM02-companion/0071",
+      "request_hex": "070300710010147b",
+      "response_hex": "0703200ce50ce60ce40ce90cee0ce30cec0ceb0cea0ce80ce70ced0cef0cf00cf10cf2e6c5"
+    },
+    {
+      "name": "mcp_publish4/independent-MM02-companion/0081",
+      "request_hex": "0703008100101448",
+      "response_hex": "0703200cdf0ce000000d160cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee2f40"
+    }
+  ],
+  "quantities": {
+    "publish1": {
+      "storage.capacity.charge": {
+        "number": {
+          "coefficient": "5",
+          "exponent10": -1
+        },
+        "unit": "unit.ampere_hour"
+      },
+      "storage.capacity.discharge": {
+        "number": {
+          "coefficient": "6",
+          "exponent10": -1
+        },
+        "unit": "unit.ampere_hour"
+      },
+      "storage.pack.current": {
+        "number": {
+          "coefficient": "-1",
+          "exponent10": 0
+        },
+        "unit": "unit.ampere"
+      },
+      "storage.pack.voltage": {
+        "number": {
+          "coefficient": "52",
+          "exponent10": 0
+        },
+        "unit": "unit.volt"
+      },
+      "storage.state.soc": {
+        "number": {
+          "coefficient": "75",
+          "exponent10": -2
+        },
+        "unit": "unit.ratio"
+      },
+      "storage.temperature.pack": {
+        "number": {
+          "coefficient": "29815",
+          "exponent10": -2
+        },
+        "unit": "unit.kelvin"
+      }
+    },
+    "publish2": {
+      "storage.capacity.charge": {
+        "number": {
+          "coefficient": "5",
+          "exponent10": -1
+        },
+        "unit": "unit.ampere_hour"
+      },
+      "storage.capacity.discharge": {
+        "number": {
+          "coefficient": "6",
+          "exponent10": -1
+        },
+        "unit": "unit.ampere_hour"
+      },
+      "storage.pack.current": {
+        "number": {
+          "coefficient": "-1",
+          "exponent10": 0
+        },
+        "unit": "unit.ampere"
+      },
+      "storage.pack.voltage": {
+        "number": {
+          "coefficient": "52",
+          "exponent10": 0
+        },
+        "unit": "unit.volt"
+      },
+      "storage.state.soc": {
+        "number": {
+          "coefficient": "75",
+          "exponent10": -2
+        },
+        "unit": "unit.ratio"
+      },
+      "storage.temperature.pack": {
+        "number": {
+          "coefficient": "29815",
+          "exponent10": -2
+        },
+        "unit": "unit.kelvin"
+      }
+    },
+    "publish3_soft_starting": {
+      "storage.capacity.charge": {
+        "number": {
+          "coefficient": "5",
+          "exponent10": -1
+        },
+        "unit": "unit.ampere_hour"
+      },
+      "storage.capacity.discharge": {
+        "number": {
+          "coefficient": "6",
+          "exponent10": -1
+        },
+        "unit": "unit.ampere_hour"
+      },
+      "storage.pack.current": {
+        "number": {
+          "coefficient": "-1",
+          "exponent10": 0
+        },
+        "unit": "unit.ampere"
+      },
+      "storage.pack.voltage": {
+        "number": {
+          "coefficient": "52",
+          "exponent10": 0
+        },
+        "unit": "unit.volt"
+      },
+      "storage.state.soc": {
+        "number": {
+          "coefficient": "75",
+          "exponent10": -2
+        },
+        "unit": "unit.ratio"
+      },
+      "storage.temperature.pack": {
+        "number": {
+          "coefficient": "29815",
+          "exponent10": -2
+        },
+        "unit": "unit.kelvin"
+      }
+    }
+  },
+  "charge_direction": {
+    "publish1": {
+      "known": true,
+      "namespace": "storage.status.charge_direction",
+      "token": "charging"
+    },
+    "publish2": {
+      "known": true,
+      "namespace": "storage.status.charge_direction",
+      "token": "charging"
+    },
+    "publish3_soft_starting": {
+      "known": true,
+      "namespace": "storage.status.charge_direction",
+      "token": "starting"
+    },
+    "mcp-publish4": {
+      "known": true,
+      "namespace": "storage.status.charge_direction",
+      "token": "starting"
+    }
+  },
+  "operating_status": {
+    "publish1": {
+      "known": true,
+      "namespace": "storage.status.operating",
+      "token": "active"
+    },
+    "publish2": {
+      "known": true,
+      "namespace": "storage.status.operating",
+      "token": "active"
+    },
+    "publish3_soft_starting": null
+  }
+}

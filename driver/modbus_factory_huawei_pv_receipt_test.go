@@ -8,15 +8,15 @@ import (
 )
 
 func TestHuaweiPVTimeoutPreservesCommittedObservationReceipt(t *testing.T) {
-	original := huaweiPVReceiptCandidate("timed-out", "10", semreg.AvailabilityAvailable)
-	sibling := huaweiPVReceiptCandidate("healthy", "10", semreg.AvailabilityAvailable)
+	original := huaweiPVReceiptCandidate("timed-out", "10", semreg.FreshnessFresh)
+	sibling := huaweiPVReceiptCandidate("healthy", "10", semreg.FreshnessFresh)
 	session := new(endpointPublicationSession)
 	session.rememberHuaweiPVReceipts([]semreg.FactCandidate{original, sibling})
 
 	for _, evaluation := range []semreg.Uint64{"30", "60"} {
-		timeout := huaweiPVReceiptCandidate("timed-out", evaluation, semreg.AvailabilityDegraded)
-		healthy := huaweiPVReceiptCandidate("healthy", evaluation, semreg.AvailabilityAvailable)
-		unobserved := huaweiPVReceiptCandidate("unobserved", evaluation, semreg.AvailabilityDegraded)
+		timeout := huaweiPVReceiptCandidate("timed-out", evaluation, semreg.FreshnessStale)
+		healthy := huaweiPVReceiptCandidate("healthy", evaluation, semreg.FreshnessFresh)
+		unobserved := huaweiPVReceiptCandidate("unobserved", evaluation, semreg.FreshnessStale)
 		got := preserveHuaweiPVReceipts([]semreg.FactCandidate{timeout, healthy, unobserved}, session.huaweiPVReceipts)
 		if len(got) != 2 {
 			t.Fatalf("got %d updates, want only timed-out and healthy child", len(got))
@@ -28,8 +28,8 @@ func TestHuaweiPVTimeoutPreservesCommittedObservationReceipt(t *testing.T) {
 			retained.Times.EvaluateMonotonic != timeout.Times.EvaluateMonotonic {
 			t.Fatalf("timeout changed the receipt or lost the new evaluation: %+v", retained.Times)
 		}
-		if retained.Quality.Availability != semreg.AvailabilityDegraded ||
-			!slices.Contains(retained.Quality.Reasons, "native.huawei.retained_observation") ||
+		if retained.Quality.Freshness != semreg.FreshnessStale ||
+			!slices.Contains(retained.Quality.Reasons, "native.huawei.child_stale") ||
 			!slices.Equal(retained.Evidence, original.Evidence) ||
 			!slices.Equal(retained.Origin.Evidence, original.Origin.Evidence) {
 			t.Fatalf("retained candidate lost availability or original evidence: %+v", retained)
@@ -40,9 +40,9 @@ func TestHuaweiPVTimeoutPreservesCommittedObservationReceipt(t *testing.T) {
 		session.rememberHuaweiPVReceipts(got)
 	}
 
-	recovery := huaweiPVReceiptCandidate("timed-out", "80", semreg.AvailabilityAvailable)
-	failed := huaweiPVReceiptCandidate("timed-out", "90", semreg.AvailabilityAvailable)
-	timeout := huaweiPVReceiptCandidate("timed-out", "100", semreg.AvailabilityDegraded)
+	recovery := huaweiPVReceiptCandidate("timed-out", "80", semreg.FreshnessFresh)
+	failed := huaweiPVReceiptCandidate("timed-out", "90", semreg.FreshnessFresh)
+	timeout := huaweiPVReceiptCandidate("timed-out", "100", semreg.FreshnessStale)
 	// The provider did see the failed publication's value and may reoffer
 	// it as retained. It has no matching receipt in committed state.
 	staleUncommitted := true
@@ -62,11 +62,37 @@ func TestHuaweiPVTimeoutPreservesCommittedObservationReceipt(t *testing.T) {
 	}
 }
 
-func huaweiPVReceiptCandidate(id semreg.CandidateID, when semreg.Uint64, availability semreg.Availability) semreg.FactCandidate {
+func TestHuaweiPVTimeoutPreservesCommittedPlantReceipt(t *testing.T) {
+	original := huaweiPVReceiptCandidate("plant", "10", semreg.FreshnessFresh)
+	timeout := huaweiPVReceiptCandidate("plant", "30", semreg.FreshnessFresh)
+	timeout.Quality.Availability = semreg.AvailabilityDegraded
+	session := new(endpointPublicationSession)
+	session.rememberHuaweiPVReceipts([]semreg.FactCandidate{original})
+	result := preserveHuaweiPVReceipts([]semreg.FactCandidate{timeout}, session.huaweiPVReceipts)
+	if len(result) != 1 {
+		t.Fatalf("expected one retained plant candidate, got %d", len(result))
+	}
+	got := result[0]
+	if got.Quality.Availability != semreg.AvailabilityDegraded || got.Quality.Freshness != semreg.FreshnessFresh ||
+		!slices.Equal(got.Quality.Reasons, []semreg.DefinitionID{"native.huawei.retained_observation"}) {
+		t.Fatalf("retained plant quality changed: %+v", got.Quality)
+	}
+	if got.Times.ReceivedAt != original.Times.ReceivedAt || got.Times.ReceiptMonotonic != original.Times.ReceiptMonotonic ||
+		got.Times.EvaluatedAt != timeout.Times.EvaluatedAt || got.Times.EvaluateMonotonic != timeout.Times.EvaluateMonotonic ||
+		got.Value != original.Value || !slices.Equal(got.Evidence, original.Evidence) || !slices.Equal(got.Origin.Evidence, original.Origin.Evidence) {
+		t.Fatalf("retained plant lost the committed sample: %+v", got)
+	}
+}
+
+func huaweiPVReceiptCandidate(id semreg.CandidateID, when semreg.Uint64, freshness semreg.Freshness) semreg.FactCandidate {
 	wall := semreg.TimePoint{UnixNanoseconds: semreg.Int64(when), ClockID: "wall.utc", UncertaintyNS: "0"}
 	monotonic := semreg.MonotonicPoint{ClockEpochID: "clock:huawei:test", Nanoseconds: when}
 	evidence := []semreg.EvidenceRef{{Kind: semreg.DefinitionID("evidence:" + string(when))}}
 	observed := false
+	quality := semreg.Quality{Availability: semreg.AvailabilityAvailable, Freshness: freshness}
+	if freshness == semreg.FreshnessStale {
+		quality.Reasons = []semreg.DefinitionID{"native.huawei.child_stale"}
+	}
 	return semreg.FactCandidate{
 		CandidateID: id,
 		Value:       &semreg.Value{Kind: semreg.ValueBoolean, Boolean: &observed},
@@ -74,7 +100,7 @@ func huaweiPVReceiptCandidate(id semreg.CandidateID, when semreg.Uint64, availab
 			ReceivedAt: wall, ReceiptMonotonic: monotonic,
 			EvaluatedAt: wall, EvaluateMonotonic: monotonic,
 		},
-		Quality:  semreg.Quality{Availability: availability},
+		Quality:  quality,
 		Evidence: evidence,
 		Origin:   semreg.OriginRef{Evidence: evidence},
 	}

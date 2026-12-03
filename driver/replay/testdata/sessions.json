@@ -1,0 +1,4411 @@
+[
+  {
+    "name": "sunspec-first-incarnation",
+    "public_time": {
+      "read": "mcp.provider.SemanticPVCurrent",
+      "wall_age_ns": 2000000000,
+      "monotonic_age_ns": 2000000000,
+      "freshness": "fresh",
+      "availability": "available"
+    },
+    "source": "https://github.com/Project-Helianthus/helianthus-docs-semantic/tree/ef525d2a166000be1321ae111dfe46195d687a89/acceptance/vectors/current/sessions/modbus/sunspec-first-incarnation",
+    "input": {
+      "unit_id": 1,
+      "register_base": 40000,
+      "chain_words_hex": "53756e530001004146726f6e6975730000000000000000000000000000000000000000000000000053796d6f2047454e32342031302e30000000000000000000000000000000000000000000000000000000000000000000312e34312e31312d310000000000000073796e746865746963000000000000000000000000000000000000000000000000000071003c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000078001a000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000079001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007a002c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007b001800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a000580000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007c0018000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ffff0000",
+      "incarnations": [
+        {
+          "name": "incarnation-1",
+          "polls": [
+            {
+              "clock_offset_ms": 5000,
+              "patch_words": []
+            },
+            {
+              "clock_offset_ms": 10000,
+              "patch_words": [
+                {
+                  "index": 91,
+                  "words_hex": "45870c00"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "acquisitions": [
+      {
+        "deadline_identity": 2,
+        "offset": 40000,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "words_hex": "53756e53"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40002,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "words_hex": "00010041"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40004,
+        "poll_generation": 1,
+        "quantity": 65,
+        "step": "incarnation-1/qualify",
+        "words_hex": "46726f6e6975730000000000000000000000000000000000000000000000000053796d6f2047454e32342031302e30000000000000000000000000000000000000000000000000000000000000000000312e34312e31312d310000000000000073796e74686574696300000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40069,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "words_hex": "0071003c"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40071,
+        "poll_generation": 1,
+        "quantity": 60,
+        "step": "incarnation-1/qualify",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40131,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "words_hex": "0078001a"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40133,
+        "poll_generation": 1,
+        "quantity": 26,
+        "step": "incarnation-1/qualify",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40159,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "words_hex": "0079001e"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40161,
+        "poll_generation": 1,
+        "quantity": 30,
+        "step": "incarnation-1/qualify",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40191,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "words_hex": "007a002c"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40193,
+        "poll_generation": 1,
+        "quantity": 44,
+        "step": "incarnation-1/qualify",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40237,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "words_hex": "007b0018"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40239,
+        "poll_generation": 1,
+        "quantity": 24,
+        "step": "incarnation-1/qualify",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40263,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "words_hex": "00a00058"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40265,
+        "poll_generation": 1,
+        "quantity": 88,
+        "step": "incarnation-1/qualify",
+        "words_hex": "0000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40353,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "words_hex": "007c0018"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40355,
+        "poll_generation": 1,
+        "quantity": 24,
+        "step": "incarnation-1/qualify",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40379,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "words_hex": "ffff0000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40000,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "words_hex": "53756e53"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40002,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "words_hex": "00010041"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40004,
+        "poll_generation": 3,
+        "quantity": 65,
+        "step": "incarnation-1/refresh",
+        "words_hex": "46726f6e6975730000000000000000000000000000000000000000000000000053796d6f2047454e32342031302e30000000000000000000000000000000000000000000000000000000000000000000312e34312e31312d310000000000000073796e74686574696300000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40069,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "words_hex": "0071003c"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40071,
+        "poll_generation": 3,
+        "quantity": 60,
+        "step": "incarnation-1/refresh",
+        "words_hex": "0000000000000000000000000000000000000000000000000000000000000000000000000000000045870c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40131,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "words_hex": "0078001a"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40133,
+        "poll_generation": 3,
+        "quantity": 26,
+        "step": "incarnation-1/refresh",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40159,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "words_hex": "0079001e"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40161,
+        "poll_generation": 3,
+        "quantity": 30,
+        "step": "incarnation-1/refresh",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40191,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "words_hex": "007a002c"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40193,
+        "poll_generation": 3,
+        "quantity": 44,
+        "step": "incarnation-1/refresh",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40237,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "words_hex": "007b0018"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40239,
+        "poll_generation": 3,
+        "quantity": 24,
+        "step": "incarnation-1/refresh",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40263,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "words_hex": "00a00058"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40265,
+        "poll_generation": 3,
+        "quantity": 88,
+        "step": "incarnation-1/refresh",
+        "words_hex": "0000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40353,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "words_hex": "007c0018"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40355,
+        "poll_generation": 3,
+        "quantity": 24,
+        "step": "incarnation-1/refresh",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40379,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "words_hex": "ffff0000"
+      }
+    ],
+    "sends": [
+      {
+        "function": 3,
+        "offset": 40000,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40002,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40004,
+        "quantity": 65,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40069,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40071,
+        "quantity": 60,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40131,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40133,
+        "quantity": 26,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40159,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40161,
+        "quantity": 30,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40191,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40193,
+        "quantity": 44,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40237,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40239,
+        "quantity": 24,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40263,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40265,
+        "quantity": 88,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40353,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40355,
+        "quantity": 24,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40379,
+        "quantity": 2,
+        "step": "incarnation-1/qualify",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40000,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40002,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40004,
+        "quantity": 65,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40069,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40071,
+        "quantity": 60,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40131,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40133,
+        "quantity": 26,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40159,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40161,
+        "quantity": 30,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40191,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40193,
+        "quantity": 44,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40237,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40239,
+        "quantity": 24,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40263,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40265,
+        "quantity": 88,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40353,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40355,
+        "quantity": 24,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40379,
+        "quantity": 2,
+        "step": "incarnation-1/refresh",
+        "unit": 1
+      }
+    ],
+    "publications": {
+      "incarnation-1": [
+        {
+          "step": "qualify",
+          "phase_slots": {
+            "resource:0b168e3fbcfc8c66357b14e4c829911c": "L1",
+            "resource:12147cc3c1e085f13ebf94fc35816295": "L3",
+            "resource:ae396f713cf22483d51d1e1a1af16730": "L2"
+          },
+          "facts": [
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.aggregate_active_power",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.watt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.frequency",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.hertz"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.status.operating",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "symbol",
+                    "symbol": {
+                      "known": true,
+                      "namespace": "pv.status.operating",
+                      "token": "generating"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.temperature.inverter",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.celsius"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.system",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:5e3f244c024ab638a4d8be121703142d"
+                    }
+                  }
+                ],
+                "fact_id": "pv.energy.generated",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.kilowatt_hour"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "step": "refresh",
+          "phase_slots": {
+            "resource:0b168e3fbcfc8c66357b14e4c829911c": "L1",
+            "resource:12147cc3c1e085f13ebf94fc35816295": "L3",
+            "resource:ae396f713cf22483d51d1e1a1af16730": "L2"
+          },
+          "facts": [
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.aggregate_active_power",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "43215",
+                        "exponent10": -1
+                      },
+                      "unit": "unit.watt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.frequency",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.hertz"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.status.operating",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "symbol",
+                    "symbol": {
+                      "known": true,
+                      "namespace": "pv.status.operating",
+                      "token": "generating"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.temperature.inverter",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.celsius"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.system",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:5e3f244c024ab638a4d8be121703142d"
+                    }
+                  }
+                ],
+                "fact_id": "pv.energy.generated",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.kilowatt_hour"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "withdrawals": {
+      "incarnation-1": {
+        "hub_readable_after": true,
+        "readable_after": false,
+        "scope_withdrawn": true
+      }
+    },
+    "outcomes": {
+      "incarnation-1": {
+        "started": true,
+        "native_closed": true
+      }
+    }
+  },
+  {
+    "name": "sunspec-generation-replacement",
+    "public_time": {
+      "read": "adapter.SemanticPVCurrentSingleAt",
+      "wall_age_ns": 500000000,
+      "monotonic_age_ns": 500000000,
+      "freshness": "fresh",
+      "availability": "available"
+    },
+    "source": "https://github.com/Project-Helianthus/helianthus-docs-semantic/tree/ef525d2a166000be1321ae111dfe46195d687a89/acceptance/vectors/current/sessions/modbus/sunspec-generation-replacement",
+    "input": {
+      "unit_id": 1,
+      "register_base": 40000,
+      "chain_words_hex": "53756e530001004146726f6e6975730000000000000000000000000000000000000000000000000053796d6f2047454e32342031302e30000000000000000000000000000000000000000000000000000000000000000000312e34312e31312d310000000000000073796e746865746963000000000000000000000000000000000000000000000000000071003c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000078001a000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000079001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007a002c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007b001800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a000580000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007c0018000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ffff0000",
+      "incarnations": [
+        {
+          "name": "epoch-a-generation-1",
+          "polls": [
+            {
+              "clock_offset_ms": 2000,
+              "patch_words": []
+            },
+            {
+              "clock_offset_ms": 3000,
+              "patch_words": []
+            }
+          ]
+        },
+        {
+          "name": "epoch-a-generation-2",
+          "polls": [
+            {
+              "clock_offset_ms": 4000,
+              "patch_words": []
+            },
+            {
+              "clock_offset_ms": 5000,
+              "patch_words": []
+            }
+          ]
+        },
+        {
+          "name": "epoch-b-generation-1",
+          "polls": [
+            {
+              "clock_offset_ms": 7000,
+              "patch_words": []
+            }
+          ]
+        }
+      ]
+    },
+    "acquisitions": [
+      {
+        "deadline_identity": 2,
+        "offset": 40000,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "53756e53"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40002,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "00010041"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40004,
+        "poll_generation": 1,
+        "quantity": 65,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "46726f6e6975730000000000000000000000000000000000000000000000000053796d6f2047454e32342031302e30000000000000000000000000000000000000000000000000000000000000000000312e34312e31312d310000000000000073796e74686574696300000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40069,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "0071003c"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40071,
+        "poll_generation": 1,
+        "quantity": 60,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40131,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "0078001a"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40133,
+        "poll_generation": 1,
+        "quantity": 26,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40159,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "0079001e"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40161,
+        "poll_generation": 1,
+        "quantity": 30,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40191,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "007a002c"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40193,
+        "poll_generation": 1,
+        "quantity": 44,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40237,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "007b0018"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40239,
+        "poll_generation": 1,
+        "quantity": 24,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40263,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "00a00058"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40265,
+        "poll_generation": 1,
+        "quantity": 88,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "0000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40353,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "007c0018"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40355,
+        "poll_generation": 1,
+        "quantity": 24,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 2,
+        "offset": 40379,
+        "poll_generation": 1,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "words_hex": "ffff0000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40000,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "53756e53"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40002,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "00010041"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40004,
+        "poll_generation": 3,
+        "quantity": 65,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "46726f6e6975730000000000000000000000000000000000000000000000000053796d6f2047454e32342031302e30000000000000000000000000000000000000000000000000000000000000000000312e34312e31312d310000000000000073796e74686574696300000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40069,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "0071003c"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40071,
+        "poll_generation": 3,
+        "quantity": 60,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40131,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "0078001a"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40133,
+        "poll_generation": 3,
+        "quantity": 26,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40159,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "0079001e"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40161,
+        "poll_generation": 3,
+        "quantity": 30,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40191,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "007a002c"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40193,
+        "poll_generation": 3,
+        "quantity": 44,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40237,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "007b0018"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40239,
+        "poll_generation": 3,
+        "quantity": 24,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40263,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "00a00058"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40265,
+        "poll_generation": 3,
+        "quantity": 88,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "0000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40353,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "007c0018"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40355,
+        "poll_generation": 3,
+        "quantity": 24,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 4,
+        "offset": 40379,
+        "poll_generation": 3,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "words_hex": "ffff0000"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40000,
+        "poll_generation": 5,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "53756e53"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40002,
+        "poll_generation": 5,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "00010041"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40004,
+        "poll_generation": 5,
+        "quantity": 65,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "46726f6e6975730000000000000000000000000000000000000000000000000053796d6f2047454e32342031302e30000000000000000000000000000000000000000000000000000000000000000000312e34312e31312d310000000000000073796e74686574696300000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40069,
+        "poll_generation": 5,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "0071003c"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40071,
+        "poll_generation": 5,
+        "quantity": 60,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40131,
+        "poll_generation": 5,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "0078001a"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40133,
+        "poll_generation": 5,
+        "quantity": 26,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40159,
+        "poll_generation": 5,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "0079001e"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40161,
+        "poll_generation": 5,
+        "quantity": 30,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40191,
+        "poll_generation": 5,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "007a002c"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40193,
+        "poll_generation": 5,
+        "quantity": 44,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40237,
+        "poll_generation": 5,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "007b0018"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40239,
+        "poll_generation": 5,
+        "quantity": 24,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40263,
+        "poll_generation": 5,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "00a00058"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40265,
+        "poll_generation": 5,
+        "quantity": 88,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "0000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40353,
+        "poll_generation": 5,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "007c0018"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40355,
+        "poll_generation": 5,
+        "quantity": 24,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 6,
+        "offset": 40379,
+        "poll_generation": 5,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "words_hex": "ffff0000"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40000,
+        "poll_generation": 7,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "53756e53"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40002,
+        "poll_generation": 7,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "00010041"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40004,
+        "poll_generation": 7,
+        "quantity": 65,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "46726f6e6975730000000000000000000000000000000000000000000000000053796d6f2047454e32342031302e30000000000000000000000000000000000000000000000000000000000000000000312e34312e31312d310000000000000073796e74686574696300000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40069,
+        "poll_generation": 7,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "0071003c"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40071,
+        "poll_generation": 7,
+        "quantity": 60,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40131,
+        "poll_generation": 7,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "0078001a"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40133,
+        "poll_generation": 7,
+        "quantity": 26,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40159,
+        "poll_generation": 7,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "0079001e"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40161,
+        "poll_generation": 7,
+        "quantity": 30,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40191,
+        "poll_generation": 7,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "007a002c"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40193,
+        "poll_generation": 7,
+        "quantity": 44,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40237,
+        "poll_generation": 7,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "007b0018"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40239,
+        "poll_generation": 7,
+        "quantity": 24,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40263,
+        "poll_generation": 7,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "00a00058"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40265,
+        "poll_generation": 7,
+        "quantity": 88,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "0000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40353,
+        "poll_generation": 7,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "007c0018"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40355,
+        "poll_generation": 7,
+        "quantity": 24,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 8,
+        "offset": 40379,
+        "poll_generation": 7,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "words_hex": "ffff0000"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40000,
+        "poll_generation": 9,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "53756e53"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40002,
+        "poll_generation": 9,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "00010041"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40004,
+        "poll_generation": 9,
+        "quantity": 65,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "46726f6e6975730000000000000000000000000000000000000000000000000053796d6f2047454e32342031302e30000000000000000000000000000000000000000000000000000000000000000000312e34312e31312d310000000000000073796e74686574696300000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40069,
+        "poll_generation": 9,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "0071003c"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40071,
+        "poll_generation": 9,
+        "quantity": 60,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40131,
+        "poll_generation": 9,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "0078001a"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40133,
+        "poll_generation": 9,
+        "quantity": 26,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40159,
+        "poll_generation": 9,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "0079001e"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40161,
+        "poll_generation": 9,
+        "quantity": 30,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40191,
+        "poll_generation": 9,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "007a002c"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40193,
+        "poll_generation": 9,
+        "quantity": 44,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40237,
+        "poll_generation": 9,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "007b0018"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40239,
+        "poll_generation": 9,
+        "quantity": 24,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40263,
+        "poll_generation": 9,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "00a00058"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40265,
+        "poll_generation": 9,
+        "quantity": 88,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "0000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40353,
+        "poll_generation": 9,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "007c0018"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40355,
+        "poll_generation": 9,
+        "quantity": 24,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "deadline_identity": 10,
+        "offset": 40379,
+        "poll_generation": 9,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "words_hex": "ffff0000"
+      }
+    ],
+    "sends": [
+      {
+        "function": 3,
+        "offset": 40000,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40002,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40004,
+        "quantity": 65,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40069,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40071,
+        "quantity": 60,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40131,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40133,
+        "quantity": 26,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40159,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40161,
+        "quantity": 30,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40191,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40193,
+        "quantity": 44,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40237,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40239,
+        "quantity": 24,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40263,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40265,
+        "quantity": 88,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40353,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40355,
+        "quantity": 24,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40379,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/first",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40000,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40002,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40004,
+        "quantity": 65,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40069,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40071,
+        "quantity": 60,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40131,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40133,
+        "quantity": 26,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40159,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40161,
+        "quantity": 30,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40191,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40193,
+        "quantity": 44,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40237,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40239,
+        "quantity": 24,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40263,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40265,
+        "quantity": 88,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40353,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40355,
+        "quantity": 24,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40379,
+        "quantity": 2,
+        "step": "epoch-a-generation-1/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40000,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40002,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40004,
+        "quantity": 65,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40069,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40071,
+        "quantity": 60,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40131,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40133,
+        "quantity": 26,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40159,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40161,
+        "quantity": 30,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40191,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40193,
+        "quantity": 44,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40237,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40239,
+        "quantity": 24,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40263,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40265,
+        "quantity": 88,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40353,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40355,
+        "quantity": 24,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40379,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40000,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40002,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40004,
+        "quantity": 65,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40069,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40071,
+        "quantity": 60,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40131,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40133,
+        "quantity": 26,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40159,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40161,
+        "quantity": 30,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40191,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40193,
+        "quantity": 44,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40237,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40239,
+        "quantity": 24,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40263,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40265,
+        "quantity": 88,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40353,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40355,
+        "quantity": 24,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40379,
+        "quantity": 2,
+        "step": "epoch-a-generation-2/refresh",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40000,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40002,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40004,
+        "quantity": 65,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40069,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40071,
+        "quantity": 60,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40131,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40133,
+        "quantity": 26,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40159,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40161,
+        "quantity": 30,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40191,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40193,
+        "quantity": 44,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40237,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40239,
+        "quantity": 24,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40263,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40265,
+        "quantity": 88,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40353,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40355,
+        "quantity": 24,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      },
+      {
+        "function": 3,
+        "offset": 40379,
+        "quantity": 2,
+        "step": "epoch-b-generation-1/epoch-replacement",
+        "unit": 1
+      }
+    ],
+    "publications": {
+      "epoch-a-generation-1": [
+        {
+          "step": "first",
+          "phase_slots": {
+            "resource:0b168e3fbcfc8c66357b14e4c829911c": "L1",
+            "resource:12147cc3c1e085f13ebf94fc35816295": "L3",
+            "resource:ae396f713cf22483d51d1e1a1af16730": "L2"
+          },
+          "facts": [
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.aggregate_active_power",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.watt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.frequency",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.hertz"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.status.operating",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "symbol",
+                    "symbol": {
+                      "known": true,
+                      "namespace": "pv.status.operating",
+                      "token": "generating"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.temperature.inverter",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.celsius"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.system",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:5e3f244c024ab638a4d8be121703142d"
+                    }
+                  }
+                ],
+                "fact_id": "pv.energy.generated",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.kilowatt_hour"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "step": "refresh",
+          "phase_slots": {
+            "resource:0b168e3fbcfc8c66357b14e4c829911c": "L1",
+            "resource:12147cc3c1e085f13ebf94fc35816295": "L3",
+            "resource:ae396f713cf22483d51d1e1a1af16730": "L2"
+          },
+          "facts": [
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.aggregate_active_power",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.watt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.frequency",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.hertz"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.status.operating",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "symbol",
+                    "symbol": {
+                      "known": true,
+                      "namespace": "pv.status.operating",
+                      "token": "generating"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.temperature.inverter",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.celsius"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.system",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:5e3f244c024ab638a4d8be121703142d"
+                    }
+                  }
+                ],
+                "fact_id": "pv.energy.generated",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.kilowatt_hour"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "epoch-a-generation-2": [
+        {
+          "step": "replacement",
+          "phase_slots": {
+            "resource:0b168e3fbcfc8c66357b14e4c829911c": "L1",
+            "resource:12147cc3c1e085f13ebf94fc35816295": "L3",
+            "resource:ae396f713cf22483d51d1e1a1af16730": "L2"
+          },
+          "facts": [
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.aggregate_active_power",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.watt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.frequency",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.hertz"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.status.operating",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "symbol",
+                    "symbol": {
+                      "known": true,
+                      "namespace": "pv.status.operating",
+                      "token": "generating"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.temperature.inverter",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.celsius"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.system",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:5e3f244c024ab638a4d8be121703142d"
+                    }
+                  }
+                ],
+                "fact_id": "pv.energy.generated",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.kilowatt_hour"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "step": "refresh",
+          "phase_slots": {
+            "resource:0b168e3fbcfc8c66357b14e4c829911c": "L1",
+            "resource:12147cc3c1e085f13ebf94fc35816295": "L3",
+            "resource:ae396f713cf22483d51d1e1a1af16730": "L2"
+          },
+          "facts": [
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.aggregate_active_power",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.watt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.frequency",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.hertz"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.status.operating",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "symbol",
+                    "symbol": {
+                      "known": true,
+                      "namespace": "pv.status.operating",
+                      "token": "generating"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.temperature.inverter",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.celsius"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.system",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:5e3f244c024ab638a4d8be121703142d"
+                    }
+                  }
+                ],
+                "fact_id": "pv.energy.generated",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.kilowatt_hour"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "epoch-b-generation-1": [
+        {
+          "step": "epoch-replacement",
+          "phase_slots": {
+            "resource:0b168e3fbcfc8c66357b14e4c829911c": "L1",
+            "resource:12147cc3c1e085f13ebf94fc35816295": "L3",
+            "resource:ae396f713cf22483d51d1e1a1af16730": "L2"
+          },
+          "facts": [
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.aggregate_active_power",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.watt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.frequency",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.hertz"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.status.operating",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "symbol",
+                    "symbol": {
+                      "known": true,
+                      "namespace": "pv.status.operating",
+                      "token": "generating"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.inverter",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                    }
+                  }
+                ],
+                "fact_id": "pv.temperature.inverter",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.celsius"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.current",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.ampere"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.phase",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                    }
+                  }
+                ],
+                "fact_id": "pv.ac.voltage",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.volt"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "key": {
+                "dimensions": [
+                  {
+                    "id": "pv.dimension.system",
+                    "value": {
+                      "kind": "text",
+                      "text": "resource:5e3f244c024ab638a4d8be121703142d"
+                    }
+                  }
+                ],
+                "fact_id": "pv.energy.generated",
+                "pack_id": "helianthus.pack.pv",
+                "pack_version": "1.0.0"
+              },
+              "candidates": [
+                {
+                  "value": {
+                    "kind": "quantity",
+                    "quantity": {
+                      "number": {
+                        "coefficient": "0",
+                        "exponent10": 0
+                      },
+                      "unit": "unit.kilowatt_hour"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "withdrawals": {
+      "epoch-a-generation-1": {
+        "hub_readable_after": true,
+        "readable_after": false,
+        "scope_withdrawn": true
+      },
+      "epoch-a-generation-2": {
+        "hub_readable_after": true,
+        "readable_after": false,
+        "scope_withdrawn": true
+      },
+      "epoch-b-generation-1": {
+        "hub_readable_after": true,
+        "readable_after": false,
+        "scope_withdrawn": true
+      }
+    },
+    "outcomes": {
+      "epoch-a-generation-1": {
+        "started": true,
+        "native_closed": true
+      },
+      "epoch-a-generation-2": {
+        "started": true,
+        "native_closed": true
+      },
+      "epoch-b-generation-1": {
+        "started": true,
+        "native_closed": true
+      }
+    }
+  }
+]

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
@@ -184,6 +185,26 @@ func TestAStateOutsideTheTableIsPublishedRawWithItsReason(t *testing.T) {
 	}
 	if !listed || !raw {
 		t.Fatalf("listed=%v raw=%v", listed, raw)
+	}
+}
+
+func TestRetainedHuaweiPlantPowerKeepsDegradedAvailability(t *testing.T) {
+	cycle := dongleCycle(huawei.ProviderPathSmartLogger)
+	cycle.Plant = []huawei.ProviderPlantGroup{{
+		ProviderGroupEvidence: huawei.ProviderGroupEvidence{Retained: true},
+		Facts: []huawei.ProviderPlantFact{{
+			Key: "plant_ac_power", Offset: 40525, Unit: "kW", Availability: huawei.FactValue,
+			Value: huawei.Decimal{Coefficient: 75, Exponent: -1},
+		}},
+	}}
+	out := publish(t, testConfig(), Input{Huawei: []huawei.ProviderCycle{cycle}})
+	facts := out.factsOf("pv.system.active_power")
+	if len(facts) != 1 {
+		t.Fatalf("plant active-power facts = %d, want 1", len(facts))
+	}
+	quality := facts[0].Candidate.Quality
+	if quality.Availability != semreg.AvailabilityDegraded || quality.Freshness != semreg.FreshnessFresh || len(quality.Reasons) != 0 {
+		t.Fatalf("retained plant quality changed: %+v", quality)
 	}
 }
 

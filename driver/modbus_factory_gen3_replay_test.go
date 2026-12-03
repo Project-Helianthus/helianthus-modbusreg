@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -90,6 +91,7 @@ type gen3CurrentReplay struct {
 	writes    atomic.Uint64
 	allocated atomic.Uint32
 	opened    time.Time
+	response  func(modbus.PrivateFunctionRequest) ([]byte, bool)
 }
 
 func openChargerCurrentReplay(config modbus.RTUProductionConfig) (tesla.Gen3ReadEndpoint, error) {
@@ -142,6 +144,13 @@ func (e *gen3CurrentReplay) ExchangePrivateFunction(_ context.Context, unit byte
 }
 
 func (e *gen3CurrentReplay) responsePayload(request modbus.PrivateFunctionRequest) ([]byte, error) {
+	if e.response != nil {
+		if payload, ok := e.response(request); ok {
+			return payload, nil
+		}
+		return nil, fmt.Errorf("no recorded response for %x", request.Payload())
+	}
+
 	read, err := tesla.BuildTeslaFC100OperationRequest(tesla.HSCFC100OperationCompatibilityV1, tesla.FC100OperationWCGetProvisional, nil)
 	if err != nil {
 		return nil, err

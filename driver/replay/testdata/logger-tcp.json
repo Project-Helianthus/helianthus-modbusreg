@@ -1,0 +1,887 @@
+{
+  "source": "https://github.com/Project-Helianthus/helianthus-docs-semantic/tree/ef525d2a166000be1321ae111dfe46195d687a89/acceptance/vectors/current/sessions/modbus/logger-tcp",
+  "input": {
+    "label": "alpha",
+    "mapping_unit": 1,
+    "victim_unit": 2,
+    "allowed_units": [
+      1,
+      2,
+      9,
+      11,
+      20
+    ],
+    "allowlist_source": "https://github.com/Project-Helianthus/helianthus-ebusgateway/blob/37f18bbaf5d2a8ce583e299bfa77c15b8eb131fa/cmd/gateway/testdata/huawei/smartlogger_replay.json"
+  },
+  "sends": [
+    {
+      "index": 0,
+      "pdu_hex": "03fff10001",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 1,
+      "pdu_hex": "2b0e0387",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 2,
+      "pdu_hex": "2b0e0388",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 3,
+      "pdu_hex": "2b0e0389",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 4,
+      "pdu_hex": "2b0e038a",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 5,
+      "pdu_hex": "2b0e038b",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 6,
+      "pdu_hex": "2b0e038c",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 7,
+      "pdu_hex": "2b0e038d",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 8,
+      "pdu_hex": "2b0e038e",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 9,
+      "pdu_hex": "2b0e038f",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 10,
+      "pdu_hex": "2b0e0390",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 11,
+      "pdu_hex": "2b0e0391",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 12,
+      "pdu_hex": "2b0e0392",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 13,
+      "pdu_hex": "2b0e0393",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 14,
+      "pdu_hex": "03fff10001",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 15,
+      "pdu_hex": "2b0e0100",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "index": 16,
+      "pdu_hex": "037530000f",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 17,
+      "pdu_hex": "0375760001",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 18,
+      "pdu_hex": "037562000f",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 19,
+      "pdu_hex": "037553000f",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 20,
+      "pdu_hex": "037d000010",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 21,
+      "pdu_hex": "037d100018",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 22,
+      "pdu_hex": "037d6a000e",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 23,
+      "pdu_hex": "037530000f",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "index": 24,
+      "pdu_hex": "0375760001",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "index": 25,
+      "pdu_hex": "037562000f",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "index": 26,
+      "pdu_hex": "037553000f",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "index": 27,
+      "pdu_hex": "037d000010",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "index": 28,
+      "pdu_hex": "037d100018",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "index": 29,
+      "pdu_hex": "037d6a000e",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "index": 30,
+      "pdu_hex": "03fff10001",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 0
+    },
+    {
+      "index": 31,
+      "pdu_hex": "037d000010",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 1
+    },
+    {
+      "index": 32,
+      "pdu_hex": "037d100018",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 1
+    },
+    {
+      "index": 33,
+      "pdu_hex": "037d6a000e",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 1
+    },
+    {
+      "index": 34,
+      "pdu_hex": "037d000010",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 2
+    },
+    {
+      "index": 35,
+      "pdu_hex": "037d000010",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 2
+    },
+    {
+      "index": 36,
+      "pdu_hex": "037d000010",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 2
+    },
+    {
+      "index": 37,
+      "pdu_hex": "037d000010",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 2
+    }
+  ],
+  "acquisitions": [
+    {
+      "answered": true,
+      "index": 0,
+      "response_pdu_hex": "03020007",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 1,
+      "response_pdu_hex": "2b0e0303ff880d87010c",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 2,
+      "response_pdu_hex": "2b0e0303ff890d88fe313d536d617274204c6f676765723b323d56333030523032334331305350433632303b333d58302e30302d58302e303b343d3030303030303030303030303b353d303b363d302e303b31303d58585858305858583b393d3000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 3,
+      "response_pdu_hex": "2b0e0303ff8a0d89fe313d53554e323030302d35304b544c2d4d333b323d56323030523032334330305350433132383b333d58302e30302d58302e303b343d3058303030303030303030303b353d323b363d302e303b383d53554e323030303b393d300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 4,
+      "response_pdu_hex": "2b0e0303ff8b0d8afe313d53554e323030302d35304b544c2d4d333b323d56323030523032334330305350433132383b333d58302e30302d58302e303b343d5858303030303030303030303b353d333b363d302e303b383d53554e323030303b393d300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 5,
+      "response_pdu_hex": "2b0e0303ff8c0d8bfe313d53554e323030302d35304b544c2d4d333b323d56323030523032334330305350433132383b333d58302e30302d58302e303b343d5858303030303030303030303b353d343b363d302e303b383d53554e323030303b393d300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 6,
+      "response_pdu_hex": "2b0e0303ff8d0d8cfe313d53554e323030302d35304b544c2d4d333b323d56323030523032334330305350433132383b333d58302e30302d58302e303b343d3058303058303030303030303b353d353b363d302e303b383d53554e323030303b393d300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 7,
+      "response_pdu_hex": "2b0e0303ff8e0d8dfe313d53554e323030302d35304b544c2d4d333b323d56323030523032334330305350433132383b333d58302e30302d58302e303b343d3058303058303030303030303b353d363b363d302e303b383d53554e323030303b393d300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 8,
+      "response_pdu_hex": "2b0e0303ff8f0d8efe313d53554e323030302d35304b544c2d4d333b323d56323030523032334330305350433132383b333d58302e30302d58302e303b343d3058303058303030303030303b353d373b363d302e303b383d53554e323030303b393d300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 9,
+      "response_pdu_hex": "2b0e0303ff900d8ffe313d53554e323030302d35304b544c2d4d333b323d56323030523032334330305350433132383b333d58302e30302d58302e303b343d3058303030303030303030303b353d383b363d302e303b383d53554e323030303b393d300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 10,
+      "response_pdu_hex": "2b0e0303ff910d90fe313d504c433b323d58303030583030305830305858583030303b333d58302e30302d58302e303b343d58585f5858585f5858585858583b353d393b363d2d303b393d3000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 11,
+      "response_pdu_hex": "2b0e0303ff920d91fe313d53554e323030302d35304b544c2d4d333b323d56323030523032334330305350433132383b333d58302e30302d58302e303b343d5858303030303030303030303b353d313b363d302e303b383d53554e323030303b393d300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 12,
+      "response_pdu_hex": "2b0e0303ff930d92fe313d506f7765724d657465723b323d583030305830303058303058583030303b333d58302e302d58302e303b343d585830303030303030303030303030303b353d31313b363d2d303b393d3000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 13,
+      "response_pdu_hex": "2b0e030300000d93fe313d506f7765724d657465723b323d583030305830303058303058583030303b333d58302e302d58302e303b343d585830303030303030303030303030303b353d31393b363d2d303b393d3000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 14,
+      "response_pdu_hex": "03020007",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 15,
+      "response_pdu_hex": "2b0e010100000c0006485541574549010c536d617274204c6f676765720211563330305230323343313053504336323003020000100c30303030303030303030303011020000120200001302000014020000150200001702000019020000",
+      "step": "refresh-identification",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 16,
+      "response_pdu_hex": "031e53554e323030302d35304b544c2d4d330000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 17,
+      "response_pdu_hex": "030201d7",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 18,
+      "response_pdu_hex": "031e563230305230323343303053504331303000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 19,
+      "response_pdu_hex": "031e563230305230323300000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 20,
+      "response_pdu_hex": "0320000a000000070000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 21,
+      "response_pdu_hex": "033017f0006e17f00000183c0064183c005f17ab006517ab005d172400721724000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 22,
+      "response_pdu_hex": "031c00401640004165120000000000000074000000e40000000000000000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 23,
+      "response_pdu_hex": "031e53554e323030302d35304b544c2d4d330000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "answered": true,
+      "index": 24,
+      "response_pdu_hex": "030201d7",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "answered": true,
+      "index": 25,
+      "response_pdu_hex": "031e563230305230323343303053504331303000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "answered": true,
+      "index": 26,
+      "response_pdu_hex": "031e563230305230323300000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "answered": true,
+      "index": 27,
+      "response_pdu_hex": "0320000a000000070000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "answered": true,
+      "index": 28,
+      "response_pdu_hex": "0330180500651805006117d4007117d4005917fc006d17fc005b12f2007812f2005800000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "answered": true,
+      "index": 29,
+      "response_pdu_hex": "031c004260300043baf800000000000000920000011d0000000000000000",
+      "step": "refresh-identification",
+      "unit": 2
+    },
+    {
+      "answered": true,
+      "index": 30,
+      "response_pdu_hex": "03020007",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 0
+    },
+    {
+      "answered": true,
+      "index": 31,
+      "response_pdu_hex": "0320000a000000070000000000000000000000000000000000000000000000000000",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 32,
+      "response_pdu_hex": "033017f0006e17f00000183c0064183c005f17ab006517ab005d172400721724000000000000000000000000000000000000",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 33,
+      "response_pdu_hex": "031c00401640004165120000000000000074000000e40000000000000000",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 1
+    },
+    {
+      "answered": false,
+      "index": 34,
+      "response_pdu_hex": "",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 2
+    },
+    {
+      "answered": false,
+      "index": 35,
+      "response_pdu_hex": "",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 2
+    },
+    {
+      "answered": false,
+      "index": 36,
+      "response_pdu_hex": "",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 2
+    },
+    {
+      "answered": false,
+      "index": 37,
+      "response_pdu_hex": "",
+      "step": "refresh-guard-held-child-timeout",
+      "unit": 2
+    }
+  ],
+  "timeout_outcome": {
+    "Outcome": "COMPLETE",
+    "Reason": "guard_held",
+    "Children": [
+      {
+        "UnitID": 1,
+        "Evidence": "CURRENT",
+        "Reason": "read"
+      },
+      {
+        "UnitID": 2,
+        "Evidence": "STALE",
+        "Reason": "child_timeout"
+      },
+      {
+        "UnitID": 3,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 4,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 5,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 6,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 7,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 8,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 9,
+        "Evidence": "WITHHELD",
+        "Reason": "no_class_contract"
+      },
+      {
+        "UnitID": 11,
+        "Evidence": "WITHHELD",
+        "Reason": "no_class_contract"
+      },
+      {
+        "UnitID": 19,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 20,
+        "Evidence": "WITHHELD",
+        "Reason": "not_listed"
+      }
+    ]
+  },
+  "timeout_child_difference": {
+    "before": {
+      "UnitID": 11,
+      "Evidence": "WITHHELD",
+      "Reason": "no_class_contract"
+    },
+    "after": {
+      "UnitID": 11,
+      "Evidence": "CURRENT",
+      "Reason": "read"
+    },
+    "source": "huawei/huawei_meter_test.go:loggerMeterReplies"
+  },
+  "public_child_quality": {
+    "1": {
+      "identification": {
+        "assertion": "observed",
+        "availability": "available",
+        "freshness": "fresh",
+        "promotion": "promoted",
+        "qualification": "qualified",
+        "reasons": [],
+        "validity": "good"
+      },
+      "child-timeout": {
+        "assertion": "observed",
+        "availability": "available",
+        "freshness": "fresh",
+        "promotion": "promoted",
+        "qualification": "qualified",
+        "reasons": [],
+        "validity": "good"
+      }
+    },
+    "2": {
+      "identification": {
+        "assertion": "observed",
+        "availability": "available",
+        "freshness": "fresh",
+        "promotion": "promoted",
+        "qualification": "qualified",
+        "reasons": [],
+        "validity": "good"
+      },
+      "child-timeout": {
+        "assertion": "observed",
+        "availability": "available",
+        "freshness": "stale",
+        "promotion": "promoted",
+        "qualification": "qualified",
+        "reasons": [
+          "native.huawei.child_stale"
+        ],
+        "validity": "good"
+      }
+    }
+  },
+  "identification_mapping": [
+    {
+      "unit": 1,
+      "quantities": {
+        "pv.dc.current/resource.dc_input:1": {
+          "number": {
+            "coefficient": "11",
+            "exponent10": -1
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:2": {
+          "number": {
+            "coefficient": "0",
+            "exponent10": 0
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:3": {
+          "number": {
+            "coefficient": "1",
+            "exponent10": 0
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:4": {
+          "number": {
+            "coefficient": "95",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:5": {
+          "number": {
+            "coefficient": "101",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:6": {
+          "number": {
+            "coefficient": "93",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:7": {
+          "number": {
+            "coefficient": "114",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:8": {
+          "number": {
+            "coefficient": "0",
+            "exponent10": 0
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.voltage/resource.dc_input:1": {
+          "number": {
+            "coefficient": "6128",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:2": {
+          "number": {
+            "coefficient": "6128",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:3": {
+          "number": {
+            "coefficient": "6204",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:4": {
+          "number": {
+            "coefficient": "6204",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:5": {
+          "number": {
+            "coefficient": "6059",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:6": {
+          "number": {
+            "coefficient": "6059",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:7": {
+          "number": {
+            "coefficient": "5924",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:8": {
+          "number": {
+            "coefficient": "5924",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.energy.generated/resource.pv_system": {
+          "number": {
+            "coefficient": "42",
+            "exponent10": 3
+          },
+          "unit": "unit.kilowatt_hour"
+        }
+      }
+    },
+    {
+      "unit": 2,
+      "quantities": {
+        "pv.dc.current/resource.dc_input:1": {
+          "number": {
+            "coefficient": "101",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:2": {
+          "number": {
+            "coefficient": "97",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:3": {
+          "number": {
+            "coefficient": "113",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:4": {
+          "number": {
+            "coefficient": "89",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:5": {
+          "number": {
+            "coefficient": "109",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:6": {
+          "number": {
+            "coefficient": "91",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:7": {
+          "number": {
+            "coefficient": "12",
+            "exponent10": -1
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.current/resource.dc_input:8": {
+          "number": {
+            "coefficient": "88",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.voltage/resource.dc_input:1": {
+          "number": {
+            "coefficient": "6149",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:2": {
+          "number": {
+            "coefficient": "6149",
+            "exponent10": -1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:3": {
+          "number": {
+            "coefficient": "61",
+            "exponent10": 1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:4": {
+          "number": {
+            "coefficient": "61",
+            "exponent10": 1
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:5": {
+          "number": {
+            "coefficient": "614",
+            "exponent10": 0
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:6": {
+          "number": {
+            "coefficient": "614",
+            "exponent10": 0
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:7": {
+          "number": {
+            "coefficient": "485",
+            "exponent10": 0
+          },
+          "unit": "unit.volt"
+        },
+        "pv.dc.voltage/resource.dc_input:8": {
+          "number": {
+            "coefficient": "485",
+            "exponent10": 0
+          },
+          "unit": "unit.volt"
+        },
+        "pv.energy.generated/resource.pv_system": {
+          "number": {
+            "coefficient": "435",
+            "exponent10": 2
+          },
+          "unit": "unit.kilowatt_hour"
+        }
+      }
+    }
+  ]
+}

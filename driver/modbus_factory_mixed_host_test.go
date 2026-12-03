@@ -22,7 +22,8 @@ import (
 )
 
 func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	const testBudget = 3 * time.Minute
+	ctx, cancel := context.WithTimeout(context.Background(), testBudget)
 	defer cancel()
 
 	sunListener, emmaListener := mixedReplayListener(t), mixedReplayListener(t)
@@ -59,7 +60,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 	for _, config := range []semdriver.Config{sun, emma, charger, growatt} {
 		configs = append(configs, life.InstanceConfig{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config})
 	}
-	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(), Instances: configs}, runtime.HostOptions{RetainedObservationCapacity: 118}, factory)
+	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(), Instances: configs}, runtime.HostOptions{RetainedObservationCapacity: 118, StartupBudget: testBudget}, factory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 	chargerEndpoint := <-factory.charger
 	assertManagedMixedOperations(t, ctx, sessions, sun, emma, charger, chargerEndpoint)
 	assertDetachedChargerReadback(t, ctx, host, sessions[semdriver.InstanceKey(charger.Instance)], chargerEndpoint)
-	assertManagedGrowattRefresh(t, ctx, host, sessions[semdriver.InstanceKey(growatt.Instance)], factory.battery)
+	assertManagedGrowattRefresh(t, ctx, host, sessions[semdriver.InstanceKey(growatt.Instance)], factory.battery, 7)
 	select {
 	case err := <-emmaServed:
 		if err != nil {
@@ -109,7 +110,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 	}
 }
 
-func assertManagedGrowattRefresh(t *testing.T, ctx context.Context, host *runtime.Runtime, session semdriver.Session, endpoint *recordedGrowattEndpoint) {
+func assertManagedGrowattRefresh(t *testing.T, ctx context.Context, host *runtime.Runtime, session semdriver.Session, endpoint *recordedGrowattEndpoint, readsBefore int) {
 	t.Helper()
 	cut, err := host.Cut(ctx)
 	if err != nil {
@@ -136,7 +137,7 @@ func assertManagedGrowattRefresh(t *testing.T, ctx context.Context, host *runtim
 		}
 	}
 	prepared, err := host.Prepare(ctx, cut.ID(), method, tree.Input{Encoded: []byte("{}")})
-	if err != nil || endpoint.reads != 7 {
+	if err != nil || endpoint.reads != readsBefore {
 		t.Fatalf("prepare=%+v err=%v reads=%d", prepared, err, endpoint.reads)
 	}
 	receipt, err := host.Invoke(ctx, prepared)
@@ -144,7 +145,7 @@ func assertManagedGrowattRefresh(t *testing.T, ctx context.Context, host *runtim
 		t.Fatal(err)
 	}
 	outcome, err := host.Outcome(ctx, receipt.ID)
-	if err != nil || outcome.Error != "" || !json.Valid(outcome.Native) || endpoint.reads != 14 {
+	if err != nil || outcome.Error != "" || !json.Valid(outcome.Native) || endpoint.reads != readsBefore+7 {
 		t.Fatalf("outcome=%+v err=%v reads=%d", outcome, err, endpoint.reads)
 	}
 }
@@ -327,6 +328,8 @@ func (f mixedReplayFactory) Construct(ctx context.Context, plan semdriver.Instan
 	case *growattInstance:
 		parsed.open = func(cfg modbus.RTUProductionConfig) (growattEndpoint, error) {
 			f.battery.admission = cfg.Admission
+			f.battery.serial = cfg.Serial
+			f.battery.opens++
 			return f.battery, nil
 		}
 	}

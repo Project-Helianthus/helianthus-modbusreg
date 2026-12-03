@@ -148,13 +148,16 @@ func growattTestConfig() semdriver.Config {
 }
 
 type recordedGrowattWindow struct {
+	Unit   byte
 	Offset uint16
 	Words  []uint16
 }
 
 type recordedGrowattEndpoint struct {
 	admission modbus.RTUReadAdmission
+	serial    modbus.RTUSerialConfig
 	windows   []recordedGrowattWindow
+	opens     int
 	reads     int
 	closed    bool
 }
@@ -183,8 +186,8 @@ func (r *recordedGrowattEndpoint) Read(_ context.Context, unit byte, req modbus.
 		return modbus.ReadRegistersResponse{}, modbus.RTUReadEvidence{}, errors.New("unadmitted read")
 	}
 	window := r.windows[r.reads]
-	if window.Offset != req.Offset() || len(window.Words) != int(req.Quantity()) {
-		return modbus.ReadRegistersResponse{}, modbus.RTUReadEvidence{}, fmt.Errorf("unexpected request: %v", req)
+	if (window.Unit != 0 && window.Unit != unit) || window.Offset != req.Offset() || len(window.Words) != int(req.Quantity()) {
+		return modbus.ReadRegistersResponse{}, modbus.RTUReadEvidence{}, fmt.Errorf("unexpected request for unit %d: %v", unit, req)
 	}
 	r.reads++
 	response := modbus.ReadRegistersResponse{

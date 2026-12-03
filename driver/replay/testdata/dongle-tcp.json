@@ -1,0 +1,470 @@
+{
+  "source": "https://github.com/Project-Helianthus/helianthus-docs-semantic/tree/ef525d2a166000be1321ae111dfe46195d687a89/acceptance/vectors/current/sessions/modbus/dongle-tcp",
+  "input": {
+    "label": "alpha",
+    "mapping_unit": 1,
+    "victim_unit": 0,
+    "allowed_units": [
+      1
+    ],
+    "allowlist_source": "https://github.com/Project-Helianthus/helianthus-ebusgateway/blob/37f18bbaf5d2a8ce583e299bfa77c15b8eb131fa/cmd/gateway/testdata/huawei/sdongle_replay.json"
+  },
+  "sends": [
+    {
+      "index": 0,
+      "pdu_hex": "0392220003",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "index": 1,
+      "pdu_hex": "0392220003",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "index": 2,
+      "pdu_hex": "2b0e0100",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "index": 3,
+      "pdu_hex": "0392230001",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "index": 4,
+      "pdu_hex": "0375740002",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "index": 5,
+      "pdu_hex": "0392350001",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "index": 6,
+      "pdu_hex": "037562000f",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "index": 7,
+      "pdu_hex": "037530000f",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 8,
+      "pdu_hex": "2b0e0100",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 9,
+      "pdu_hex": "2b0e0387",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 10,
+      "pdu_hex": "0392220003",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "index": 11,
+      "pdu_hex": "0375760001",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 12,
+      "pdu_hex": "037562000f",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 13,
+      "pdu_hex": "037553000f",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 14,
+      "pdu_hex": "037d000010",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 15,
+      "pdu_hex": "037d100018",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 16,
+      "pdu_hex": "037d400020",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 17,
+      "pdu_hex": "037d6a000e",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "index": 18,
+      "pdu_hex": "0392220003",
+      "step": "refresh-guard-held",
+      "unit": 100
+    },
+    {
+      "index": 19,
+      "pdu_hex": "037d000010",
+      "step": "refresh-guard-held",
+      "unit": 1
+    },
+    {
+      "index": 20,
+      "pdu_hex": "037d100018",
+      "step": "refresh-guard-held",
+      "unit": 1
+    },
+    {
+      "index": 21,
+      "pdu_hex": "037d400020",
+      "step": "refresh-guard-held",
+      "unit": 1
+    },
+    {
+      "index": 22,
+      "pdu_hex": "037d6a000e",
+      "step": "refresh-guard-held",
+      "unit": 1
+    },
+    {
+      "index": 23,
+      "pdu_hex": "0392220003",
+      "step": "refresh-child-timeout",
+      "unit": 100
+    },
+    {
+      "index": 24,
+      "pdu_hex": "037d000010",
+      "step": "refresh-child-timeout",
+      "unit": 1
+    },
+    {
+      "index": 25,
+      "pdu_hex": "037d100018",
+      "step": "refresh-child-timeout",
+      "unit": 1
+    },
+    {
+      "index": 26,
+      "pdu_hex": "037d100018",
+      "step": "refresh-child-timeout",
+      "unit": 1
+    },
+    {
+      "index": 27,
+      "pdu_hex": "037d100018",
+      "step": "refresh-child-timeout",
+      "unit": 1
+    },
+    {
+      "index": 28,
+      "pdu_hex": "037d100018",
+      "step": "refresh-child-timeout",
+      "unit": 1
+    }
+  ],
+  "acquisitions": [
+    {
+      "answered": false,
+      "index": 0,
+      "response_pdu_hex": "",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "answered": true,
+      "index": 1,
+      "response_pdu_hex": "0306000400000007",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "answered": true,
+      "index": 2,
+      "response_pdu_hex": "ab01",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "answered": true,
+      "index": 3,
+      "response_pdu_hex": "03020000",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "answered": true,
+      "index": 4,
+      "response_pdu_hex": "030400320000",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "answered": true,
+      "index": 5,
+      "response_pdu_hex": "0302000a",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "answered": true,
+      "index": 6,
+      "response_pdu_hex": "031e563230305230323243313053504330303100000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "answered": true,
+      "index": 7,
+      "response_pdu_hex": "031e53554e323030302d384b544c2d4d31000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 8,
+      "response_pdu_hex": "2b0e01010000060006487561776569010753554e3230303002115830303058303030583030585858303030030200001502000017020000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 9,
+      "response_pdu_hex": "2b0e0303008702870101884b313d53554e323030302d384b544c2d4d313b323d58303030583030305830305858583030303b333d58302e30302d58302e303b343d5858303030303030303030303b353d313b363d302e30",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 10,
+      "response_pdu_hex": "0306000400000007",
+      "step": "refresh-identification",
+      "unit": 100
+    },
+    {
+      "answered": true,
+      "index": 11,
+      "response_pdu_hex": "030201ac",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 12,
+      "response_pdu_hex": "031e563130305230303143303053504331303000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 13,
+      "response_pdu_hex": "031e58303030583030302d303000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 14,
+      "response_pdu_hex": "03200006000200070000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 15,
+      "response_pdu_hex": "0330199600470000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 16,
+      "response_pdu_hex": "0340000001e60fa10faa0fc3090e08fd091e000003d2000003d3000003d00000029b000001d2fffffe4902d81384256501930bb80200000000000000000000000000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 17,
+      "response_pdu_hex": "031c0016e36000175af40000000000000018000000250000000000000000",
+      "step": "refresh-identification",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 18,
+      "response_pdu_hex": "0306000400000007",
+      "step": "refresh-guard-held",
+      "unit": 100
+    },
+    {
+      "answered": true,
+      "index": 19,
+      "response_pdu_hex": "03200006000200070000000000000000000000000000000000000000000000000000",
+      "step": "refresh-guard-held",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 20,
+      "response_pdu_hex": "0330199600470000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "step": "refresh-guard-held",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 21,
+      "response_pdu_hex": "0340000001e60fa10faa0fc3090e08fd091e000003d2000003d3000003d00000029b000001d2fffffe4902d81384256501930bb80200000000000000000000000000",
+      "step": "refresh-guard-held",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 22,
+      "response_pdu_hex": "031c0016e36000175af40000000000000018000000250000000000000000",
+      "step": "refresh-guard-held",
+      "unit": 1
+    },
+    {
+      "answered": true,
+      "index": 23,
+      "response_pdu_hex": "0306000400000007",
+      "step": "refresh-child-timeout",
+      "unit": 100
+    },
+    {
+      "answered": true,
+      "index": 24,
+      "response_pdu_hex": "03200006000200070000000000000000000000000000000000000000000000000000",
+      "step": "refresh-child-timeout",
+      "unit": 1
+    },
+    {
+      "answered": false,
+      "index": 25,
+      "response_pdu_hex": "",
+      "step": "refresh-child-timeout",
+      "unit": 1
+    },
+    {
+      "answered": false,
+      "index": 26,
+      "response_pdu_hex": "",
+      "step": "refresh-child-timeout",
+      "unit": 1
+    },
+    {
+      "answered": false,
+      "index": 27,
+      "response_pdu_hex": "",
+      "step": "refresh-child-timeout",
+      "unit": 1
+    },
+    {
+      "answered": false,
+      "index": 28,
+      "response_pdu_hex": "",
+      "step": "refresh-child-timeout",
+      "unit": 1
+    }
+  ],
+  "timeout_outcome": {
+    "Outcome": "COMPLETE",
+    "Reason": "guard_held",
+    "Children": [
+      {
+        "UnitID": 1,
+        "Evidence": "STALE",
+        "Reason": "child_timeout"
+      }
+    ]
+  },
+  "public_child_quality": {
+    "1": {
+      "identification": {
+        "assertion": "observed",
+        "availability": "available",
+        "freshness": "fresh",
+        "promotion": "promoted",
+        "qualification": "qualified",
+        "reasons": [],
+        "validity": "good"
+      },
+      "child-timeout": {
+        "assertion": "observed",
+        "availability": "available",
+        "freshness": "stale",
+        "promotion": "promoted",
+        "qualification": "qualified",
+        "reasons": [
+          "native.huawei.child_stale"
+        ],
+        "validity": "good"
+      }
+    }
+  },
+  "identification_mapping": [
+    {
+      "unit": 1,
+      "quantities": {
+        "pv.ac.aggregate_active_power/resource.inverter": {
+          "number": {
+            "coefficient": "466",
+            "exponent10": 0
+          },
+          "unit": "unit.watt"
+        },
+        "pv.dc.aggregate_power/resource.inverter": {
+          "number": {
+            "coefficient": "486",
+            "exponent10": 0
+          },
+          "unit": "unit.watt"
+        },
+        "pv.dc.current/resource.dc_input:1": {
+          "number": {
+            "coefficient": "71",
+            "exponent10": -2
+          },
+          "unit": "unit.ampere"
+        },
+        "pv.dc.voltage/resource.dc_input:1": {
+          "number": {
+            "coefficient": "655",
+            "exponent10": 0
+          },
+          "unit": "unit.volt"
+        },
+        "pv.energy.generated/resource.pv_system": {
+          "number": {
+            "coefficient": "15",
+            "exponent10": 3
+          },
+          "unit": "unit.kilowatt_hour"
+        }
+      }
+    }
+  ]
+}

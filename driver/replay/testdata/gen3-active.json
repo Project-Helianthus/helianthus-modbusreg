@@ -1,0 +1,211 @@
+{
+  "gen3-managed-first-incarnation": {
+    "role": "stimulus for the consumer's active Open path (MM07, MM04); the pinned owner opens no endpoint and transmits nothing, so none of these frames is a donor transmission and none is an acquisition or send of this session",
+    "ordinary_reads": {
+      "source": {
+        "repository": "helianthus-modbusreg",
+        "reference_entry": "modbusreg",
+        "file": "tesla/tesla_gen3_read_acquisition_test.go",
+        "test": "TestTeslaGen3ReadAcquisitionAcquiresEachObservationOperation"
+      },
+      "endpoint": "evse-a",
+      "node": 16,
+      "profile": "tesla_hsc",
+      "compatibility_version": "tesla_hsc_modbus_v1",
+      "gen3_version": "wc3_24_44_3",
+      "generation": 1,
+      "lifecycle_epoch": 1,
+      "request_id": 1,
+      "attempt": 1,
+      "max_attempts": 2,
+      "transport_outcome": "success",
+      "terminal_body_hex": "08017a02aabb",
+      "operations": [
+        {
+          "operation": "common.system_info",
+          "qualified_operation": "tesla.hsc.fc100.common_system_info.v1",
+          "request_function": 100,
+          "request_payload_hex": "0422021200",
+          "compared_with_donor_exchange": null
+        },
+        {
+          "operation": "wc.get_vitals",
+          "qualified_operation": "tesla.hsc.fc100.wc_vitals.v1",
+          "request_function": 100,
+          "request_payload_hex": "0432020a00",
+          "compared_with_donor_exchange": null
+        },
+        {
+          "operation": "wc.get_lifetime_stats",
+          "qualified_operation": "tesla.hsc.fc100.wc_lifetime.v1",
+          "request_function": 100,
+          "request_payload_hex": "0432021a00",
+          "compared_with_donor_exchange": null
+        },
+        {
+          "operation": "wc.get_system_info",
+          "qualified_operation": "tesla.hsc.fc100.wc_system_info.v1",
+          "request_function": 100,
+          "request_payload_hex": "0432024a00",
+          "compared_with_donor_exchange": null
+        },
+        {
+          "operation": "wc.get_load_sharing_state",
+          "qualified_operation": "tesla.hsc.fc100.wc_load_sharing_state.v1",
+          "request_function": 100,
+          "request_payload_hex": "0432025a00",
+          "compared_with_donor_exchange": null
+        }
+      ],
+      "compared_with_note": "the pinned owner ingests no ordinary read exchange, so no donor completed exchange corresponds to these operations",
+      "unknown": [
+        "the response terminal frame bytes: the pinned test builds them with an unexported helper, and the page that fixes them is not part of this session"
+      ]
+    },
+    "configured_current_arm": {
+      "source": {
+        "repository": "helianthus-ebusgateway",
+        "reference_entry": "gateway",
+        "file": "cmd/gateway/tesla_hsc_retained_owner_test.go",
+        "fixture": "teslaProvisionalOutcome"
+      },
+      "specification": {
+        "repository": "helianthus-docs-modbus",
+        "page": "protocols/tesla/gen3-hsc-rtu.md",
+        "section": "Read-only current-limit projection"
+      },
+      "operation_version": "wc3_24_44_3",
+      "endpoint": "tesla-hsc-public-a",
+      "node": 16,
+      "generation": 7,
+      "source_epoch": "epoch:tesla-wc3-a",
+      "t27_readback_request_payload_hex": "053203da0100",
+      "t28_readback_terminal_payload_hex": "10320ee2010b0a07080c10d80418001020",
+      "present_native_fields": {
+        "limit_current_max_amps": 12,
+        "limit_timeout_s": 600,
+        "inhibit_charging": false,
+        "readback_field_2_varint": 32
+      },
+      "compared_with_donor_exchange": {
+        "correlation_id": 3,
+        "operation": "wc.get_provisional",
+        "donor_values": {
+          "limit_current_max_amps": 12,
+          "limit_timeout_s": 600,
+          "inhibit_charging": false
+        }
+      },
+      "unknown": [
+        "the declared t28 read window (freshness and retention): neither the pinned fixtures nor the public page state one"
+      ],
+      "excluded": "no t7 or t25 write is part of this arm"
+    },
+    "coincident_value_note": "a configured-current value from this arm is a different native arm from the donor completed exchange: it grants no equivalence of wire, receipts, identity or time"
+  },
+  "gen3-managed-generation-replacement": {
+    "role": "stimulus for the consumer's active Open path (MM07, MM04); the pinned owner opens no endpoint and transmits nothing, so none of these frames is a donor transmission and none is an acquisition or send of this session",
+    "ordinary_reads": {
+      "source": {
+        "repository": "helianthus-modbusreg",
+        "reference_entry": "modbusreg",
+        "file": "tesla/tesla_gen3_read_acquisition_test.go",
+        "test": "TestTeslaGen3ReadAcquisitionAcquiresEachObservationOperation"
+      },
+      "endpoint": "evse-a",
+      "node": 16,
+      "profile": "tesla_hsc",
+      "compatibility_version": "tesla_hsc_modbus_v1",
+      "gen3_version": "wc3_24_44_3",
+      "generation": 1,
+      "lifecycle_epoch": 1,
+      "request_id": 1,
+      "attempt": 1,
+      "max_attempts": 2,
+      "transport_outcome": "success",
+      "terminal_body_hex": "08017a02aabb",
+      "operations": [
+        {
+          "operation": "common.system_info",
+          "qualified_operation": "tesla.hsc.fc100.common_system_info.v1",
+          "request_function": 100,
+          "request_payload_hex": "0422021200",
+          "compared_with_donor_exchange": null
+        },
+        {
+          "operation": "wc.get_vitals",
+          "qualified_operation": "tesla.hsc.fc100.wc_vitals.v1",
+          "request_function": 100,
+          "request_payload_hex": "0432020a00",
+          "compared_with_donor_exchange": null
+        },
+        {
+          "operation": "wc.get_lifetime_stats",
+          "qualified_operation": "tesla.hsc.fc100.wc_lifetime.v1",
+          "request_function": 100,
+          "request_payload_hex": "0432021a00",
+          "compared_with_donor_exchange": null
+        },
+        {
+          "operation": "wc.get_system_info",
+          "qualified_operation": "tesla.hsc.fc100.wc_system_info.v1",
+          "request_function": 100,
+          "request_payload_hex": "0432024a00",
+          "compared_with_donor_exchange": null
+        },
+        {
+          "operation": "wc.get_load_sharing_state",
+          "qualified_operation": "tesla.hsc.fc100.wc_load_sharing_state.v1",
+          "request_function": 100,
+          "request_payload_hex": "0432025a00",
+          "compared_with_donor_exchange": null
+        }
+      ],
+      "compared_with_note": "the pinned owner ingests no ordinary read exchange, so no donor completed exchange corresponds to these operations",
+      "unknown": [
+        "the response terminal frame bytes: the pinned test builds them with an unexported helper, and the page that fixes them is not part of this session"
+      ]
+    },
+    "configured_current_arm": {
+      "source": {
+        "repository": "helianthus-ebusgateway",
+        "reference_entry": "gateway",
+        "file": "cmd/gateway/tesla_hsc_retained_owner_test.go",
+        "fixture": "teslaProvisionalOutcome"
+      },
+      "specification": {
+        "repository": "helianthus-docs-modbus",
+        "page": "protocols/tesla/gen3-hsc-rtu.md",
+        "section": "Read-only current-limit projection"
+      },
+      "operation_version": "wc3_24_44_3",
+      "endpoint": "tesla-hsc-public-a",
+      "node": 16,
+      "generation": 7,
+      "source_epoch": "epoch:tesla-wc3-a",
+      "t27_readback_request_payload_hex": "053203da0100",
+      "t28_readback_terminal_payload_hex": "10320ee2010b0a07080c10d80418001020",
+      "present_native_fields": {
+        "limit_current_max_amps": 12,
+        "limit_timeout_s": 600,
+        "inhibit_charging": false,
+        "readback_field_2_varint": 32
+      },
+      "compared_with_donor_exchange": {
+        "correlation_id": 3,
+        "operation": "wc.get_provisional",
+        "donor_values": {
+          "limit_current_max_amps": 12,
+          "limit_timeout_s": 600,
+          "inhibit_charging": false
+        }
+      },
+      "unknown": [
+        "the declared t28 read window (freshness and retention): neither the pinned fixtures nor the public page state one"
+      ],
+      "excluded": "no t7 or t25 write is part of this arm"
+    },
+    "coincident_value_note": "a configured-current value from this arm is a different native arm from the donor completed exchange: it grants no equivalence of wire, receipts, identity or time"
+  },
+  "source": "https://github.com/Project-Helianthus/helianthus-docs-semantic/tree/ef525d2a166000be1321ae111dfe46195d687a89/acceptance/vectors/current/sessions/modbus"
+}

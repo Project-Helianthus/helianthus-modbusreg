@@ -116,6 +116,9 @@ func TestFinalDeclarationWithdrawalOnAnAlreadyCurrentBinding(t *testing.T) {
 		}
 		return nil
 	})
+	// Drive publication explicitly after the initial poll has finished.
+	reader.cancel()
+	<-reader.done
 	before := len(session.committed())
 	if err := reader.refresh(context.Background()); err != nil || len(session.committed()) != before {
 		t.Fatalf("an unchanged state published a batch: %v", err)
