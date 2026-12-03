@@ -251,6 +251,7 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 		return nil
 	}
 	stamp := out.stamp
+	var settingErr error
 	receipt := storage.Receipt{
 		ObservationID: fmt.Sprintf("%s:%d:%d", stamp.SourceEpochID, cycle.Generation, cycle.Cycle),
 		Wall:          cycle.CompletedAt, Mono: cycle.CompletedAt.Sub(i.access.connectedAt), Evidence: evidence,
@@ -264,7 +265,7 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 			return err
 		}
 		if err := i.startHuaweiStorageLimits(ctx, out, cycle); err != nil {
-			return fmt.Errorf("start Huawei storage setting owners: %w", err)
+			settingErr = fmt.Errorf("start Huawei storage setting owners: %w", err)
 		}
 	}
 	if out.meter != nil {
@@ -278,10 +279,10 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 			return fmt.Errorf("publish Huawei PV: %w", err)
 		}
 		if err := i.startHuaweiLimits(ctx, out.session, cycle, nodes); err != nil {
-			return fmt.Errorf("start Huawei setting owners: %w", err)
+			settingErr = errors.Join(settingErr, fmt.Errorf("start Huawei setting owners: %w", err))
 		}
 	}
-	return nil
+	return settingErr
 }
 
 func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, owner *pv.Publisher, family string, cycle huawei.ProviderCycle, receipt storage.Receipt) ([]pv.Node, error) {

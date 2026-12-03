@@ -22,6 +22,7 @@ func (i *huaweiInstance) startHuaweiStorageLimits(ctx context.Context, out huawe
 	if err != nil || system == "" {
 		return err
 	}
+	var startErr error
 	for _, cfg := range options.Batteries {
 		if i.storageLimits[cfg.Unit] != nil {
 			continue
@@ -37,17 +38,19 @@ func (i *huaweiInstance) startHuaweiStorageLimits(ctx context.Context, out huawe
 			}
 			rows, err := huawei.Bound(card.Card)
 			if err != nil {
-				return err
+				startErr = errors.Join(startErr, err)
+				continue
 			}
 			if len(rows) == 0 {
 				continue
 			}
 			if err := i.startHuaweiStorageOwner(ctx, out, cycle, child.UnitID, card.Card, system, rows); err != nil {
-				return err
+				startErr = errors.Join(startErr, err)
+				continue
 			}
 		}
 	}
-	return nil
+	return startErr
 }
 
 func huaweiBatteryPresent(reading huawei.SUN2000MonitoringReading) bool {

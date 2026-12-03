@@ -47,12 +47,13 @@ func testManagedHuaweiPowerSettings(t *testing.T, late bool) {
 		if err := json.Unmarshal(config.Options, &options); err != nil {
 			t.Fatal(err)
 		}
+		options.Units = []uint8{1, 2}
 		options.Pacing = &tcpPacing{Cycle: time.Second, BackoffFloor: time.Second, BackoffCeiling: 30 * time.Second}
 		config.Options, err = json.Marshal(options)
 		if err != nil {
 			t.Fatal(err)
 		}
-		fixture.provider = &lateHuaweiProvider{activeHuaweiProvider: activeHuaweiProvider{cycle: fixture.cycle}, qualified: qualified, settling: settling}
+		fixture.provider = &lateHuaweiProvider{activeHuaweiProvider: activeHuaweiProvider{cycle: fixture.cycle}, qualified: qualified, settling: settling, second: activeHuaweiObservationForUnit(t, 2).Children[0]}
 	}
 	served := make(chan error, 1)
 	go func() {
@@ -62,16 +63,15 @@ func testManagedHuaweiPowerSettings(t *testing.T, late bool) {
 			return
 		}
 		defer func() { _ = peer.Close() }()
-		served <- serveHuaweiExchanges(peer, []huaweiExchange{
-			dongleWords(1, 40126, 0, 5000),
-			dongleWords(1, 47416, 0, 5000),
-			{1, []byte{16, 0x9c, 0xbe, 0, 2, 4, 0, 0, 0x11, 0x94}, []byte{16, 0x9c, 0xbe, 0, 2}},
-			dongleWords(1, 40126, 0, 4500),
-			{1, []byte{16, 0xb9, 0x37, 0, 1, 2, 0, 6}, []byte{16, 0xb9, 0x37, 0, 1}},
-			{1, []byte{16, 0xb9, 0x38, 0, 2, 4, 0, 0, 0x11, 0x94}, []byte{16, 0xb9, 0x38, 0, 2}},
-			dongleWords(1, 47415, 6),
-			dongleWords(1, 47416, 0, 4500),
-		})
+		script := []huaweiExchange{dongleWords(1, 40126, 0, 5000), dongleWords(1, 47416, 0, 5000)}
+		if late {
+			script = append(script, dongleWords(2, 40126, 0, 5000), dongleWords(2, 47416, 0, 5000))
+		}
+		script = append(script, huaweiPowerSettingExchanges(1)...)
+		if late {
+			script = append(script, huaweiPowerSettingExchanges(2)...)
+		}
+		served <- serveHuaweiExchanges(peer, script)
 	}()
 	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: "logger-east", Enabled: true, Config: config}},
@@ -79,7 +79,11 @@ func testManagedHuaweiPowerSettings(t *testing.T, late bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = host.Close(context.Background()) }()
+	defer func() {
+		if err := host.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}()
 	if err := host.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -100,8 +104,10 @@ func testManagedHuaweiPowerSettings(t *testing.T, late bool) {
 				t.Fatal(ctx.Err())
 			}
 		}
-		assertManagedWattSetting(t, ctx, start.session, "pv.operation.set_active_power_limit")
-		assertManagedWattSetting(t, ctx, start.session, "pv.operation.set_export_limit")
+		assertManagedHuaweiPowerUnit(t, ctx, start.session, "1")
+		if late {
+			assertManagedHuaweiPowerUnit(t, ctx, start.session, "2")
+		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
@@ -115,7 +121,29 @@ func testManagedHuaweiPowerSettings(t *testing.T, late bool) {
 	}
 }
 
+func huaweiPowerSettingExchanges(unit byte) []huaweiExchange {
+	return []huaweiExchange{
+		{unit, []byte{16, 0x9c, 0xbe, 0, 2, 4, 0, 0, 0x11, 0x94}, []byte{16, 0x9c, 0xbe, 0, 2}},
+		dongleWords(unit, 40126, 0, 4500),
+		{unit, []byte{16, 0xb9, 0x37, 0, 1, 2, 0, 6}, []byte{16, 0xb9, 0x37, 0, 1}},
+		{unit, []byte{16, 0xb9, 0x38, 0, 2, 4, 0, 0, 0x11, 0x94}, []byte{16, 0xb9, 0x38, 0, 2}},
+		dongleWords(unit, 47415, 6),
+		dongleWords(unit, 47416, 0, 4500),
+	}
+}
+
+func assertManagedHuaweiPowerUnit(t *testing.T, ctx context.Context, session semdriver.Session, label string) {
+	t.Helper()
+	assertManagedWattSettingForRoute(t, ctx, session, "pv.operation.set_active_power_limit", "huawei.controls.active_power_limit."+label)
+	assertManagedWattSettingForRoute(t, ctx, session, "pv.operation.set_export_limit", "huawei.controls.export_limit."+label)
+}
+
 func assertManagedWattSetting(t *testing.T, ctx context.Context, session semdriver.Session, op semreg.DefinitionID) {
+	t.Helper()
+	assertManagedWattSettingForRoute(t, ctx, session, op, "")
+}
+
+func assertManagedWattSettingForRoute(t *testing.T, ctx context.Context, session semdriver.Session, op semreg.DefinitionID, path string) {
 	t.Helper()
 	stamp, err := session.Prepare(nil)
 	if err != nil {
@@ -127,7 +155,7 @@ func assertManagedWattSetting(t *testing.T, ctx context.Context, session semdriv
 	}
 	var route semdriver.SettingRoute
 	for _, candidate := range cut.SettingRoutes {
-		if candidate.Operation.ID == op {
+		if candidate.Operation.ID == op && (path == "" || candidate.Owner.PathKey == path) {
 			route = candidate
 			break
 		}
@@ -171,6 +199,11 @@ func invokeManagedWattSetting(t *testing.T, ctx context.Context, session semdriv
 
 func activeHuaweiObservation(t *testing.T) huawei.ProviderCycle {
 	t.Helper()
+	return activeHuaweiObservationForUnit(t, 1)
+}
+
+func activeHuaweiObservationForUnit(t *testing.T, unit byte) huawei.ProviderCycle {
+	t.Helper()
 	id := uint16(471)
 	catalog := huawei.DecideHuaweiSUN2000CatalogSelection(huawei.SUN2000CatalogInput{
 		Scope: huawei.SUN2000ScopeInverterMap, ModelText: "SUN2000-50KTL-M3", ModelIdentifier: &id, SoftwareText: "V200R023C00SPC100",
@@ -184,16 +217,16 @@ func activeHuaweiObservation(t *testing.T) huawei.ProviderCycle {
 			continue
 		}
 		groups := []huawei.SUN2000GroupReading{}
-		for _, step := range profile.Plan(1) {
+		for _, step := range profile.Plan(unit) {
 			groups = append(groups, huawei.SUN2000GroupReading{Offset: step.Offset, Quantity: step.Quantity, Words: make([]uint16, step.Quantity), Outcome: huawei.SUN2000GroupAnswered, Cycle: 1})
 		}
-		reading, err := profile.Decode(1, groups)
+		reading, err := profile.Decode(unit, groups)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return huawei.ProviderCycle{ProviderID: huawei.SmartLoggerReadOnlyProviderID, Path: huawei.ProviderPathSmartLogger, Cycle: 1, Generation: 1, Outcome: huawei.ProviderCycleComplete,
 			Gateway:  huawei.ProviderGatewayIdentity{State: huawei.ProviderGatewayIdentified, Generation: 1},
-			Children: []huawei.ProviderChildObservation{{UnitID: 1, ProfileID: profile.ID(), Family: profile.Family(), Evidence: huawei.ProviderEvidenceCurrent, IdentifiedGeneration: 1, Catalog: &catalog, Reading: reading}},
+			Children: []huawei.ProviderChildObservation{{UnitID: unit, ProfileID: profile.ID(), Family: profile.Family(), Evidence: huawei.ProviderEvidenceCurrent, IdentifiedGeneration: 1, Catalog: &catalog, Reading: reading}},
 		}
 	}
 	t.Fatal("missing M3 profile")
@@ -250,6 +283,7 @@ type lateHuaweiProvider struct {
 	activeHuaweiProvider
 	qualified <-chan struct{}
 	settling  chan<- struct{}
+	second    huawei.ProviderChildObservation
 	cycles    uint64
 }
 
@@ -268,6 +302,9 @@ func (p *lateHuaweiProvider) Refresh(ctx context.Context) (huawei.ProviderCycle,
 	}
 	select {
 	case <-p.qualified:
+		if p.cycles >= 3 {
+			out.Children = append(append([]huawei.ProviderChildObservation(nil), out.Children...), p.second)
+		}
 		return out, err
 	case <-ctx.Done():
 		return huawei.ProviderCycle{}, ctx.Err()

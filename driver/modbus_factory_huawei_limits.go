@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"sync/atomic"
 
@@ -46,13 +47,15 @@ func (i *huaweiInstance) startHuaweiLimits(ctx context.Context, session semdrive
 	systems = i.gatewayExportSystem(cycle, nodes, systems)
 	access := &huaweiSettingAccess{tcpRegisterAccess: i.access, admitted: cycle, latest: &i.latest}
 
+	var startErr error
 	for _, inverter := range inverters {
 		if i.active[inverter.Resource] != nil {
 			continue
 		}
 		owner := &limits.HuaweiActive{Inverters: []limits.ActiveInverter{inverter}, Access: access}
 		if err := owner.Start(ctx, session); err != nil {
-			return err
+			startErr = errors.Join(startErr, err)
+			continue
 		}
 		if i.active == nil {
 			i.active = make(map[semreg.ResourceID]*limits.HuaweiActive)
@@ -65,14 +68,15 @@ func (i *huaweiInstance) startHuaweiLimits(ctx context.Context, session semdrive
 		}
 		owner := &limits.HuaweiExport{Systems: []limits.ExportSystem{system}, Access: access}
 		if err := owner.Start(ctx, session); err != nil {
-			return err
+			startErr = errors.Join(startErr, err)
+			continue
 		}
 		if i.export == nil {
 			i.export = make(map[semreg.ResourceID]*limits.HuaweiExport)
 		}
 		i.export[system.Resource] = owner
 	}
-	return nil
+	return startErr
 }
 
 func (i *huaweiInstance) gatewayExportSystem(cycle huawei.ProviderCycle, nodes []pv.Node, systems []limits.ExportSystem) []limits.ExportSystem {
