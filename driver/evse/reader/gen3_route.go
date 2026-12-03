@@ -11,7 +11,7 @@ func (p ChargerPublication) BindingIdentifier() semreg.NativeBindingID { return 
 // ServiceInstanceIdentifier is the identifier of the service instance the
 // provider publishes for the service a capability binds to.
 func (p ChargerPublication) ServiceInstanceIdentifier(c Capability) semreg.ServiceInstanceID {
-	return p.service(c).InstanceID
+	return p.service(c.Service).InstanceID
 }
 
 // CapabilityInstanceIdentifier is the identifier of the capability instance the

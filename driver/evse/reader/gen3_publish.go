@@ -125,6 +125,9 @@ func (p ChargerPublication) receiptEpoch(r Receipt) semreg.ClockEpochID {
 }
 
 func (p ChargerPublication) subject(role Role) (semreg.DefinitionID, string) {
+	if role == roleStation {
+		return "evse.dimension.asset", string(p.graphID(KindStation, "", p.Graph.Station))
+	}
 	if role == RoleConnector {
 		return "evse.dimension.connector", p.Connector
 	}
@@ -159,6 +162,9 @@ func (p ChargerPublication) evidence(kind semreg.DefinitionID, parts ...string) 
 }
 
 func evidenceKind(f Fact) semreg.DefinitionID {
+	if f.Role == roleStation {
+		return "native.tesla.wc3.lifetime_statistics"
+	}
 	if f.Element == ElementConnection {
 		return "native.tesla.wc3.vitals"
 	}
@@ -170,6 +176,8 @@ func evidenceKind(f Fact) semreg.DefinitionID {
 
 func (p ChargerPublication) value(f Fact) semreg.Value {
 	switch {
+	case f.Role == roleStation:
+		return semreg.Value{Kind: semreg.ValueQuantity, Quantity: &semreg.Quantity{Number: f.joules, Unit: "unit.joule"}}
 	case f.Element == ElementAllocatedExpiry:
 		tp := wall(f.Time)
 		return semreg.Value{Kind: semreg.ValueTime, Time: &tp}
@@ -230,10 +238,10 @@ func (p ChargerPublication) binding(version string, node byte, endpoint string) 
 		State:            semreg.BindingCurrent, Revision: "1"}
 }
 
-func (p ChargerPublication) service(c Capability) semreg.ServiceInstance {
+func (p ChargerPublication) service(service semreg.DefinitionID) semreg.ServiceInstance {
 	return semreg.ServiceInstance{
-		InstanceID: semreg.ServiceInstanceID(opaque("service:tesla-wc3", p.scoped(c.Service)...)),
-		AssetID:    p.Asset, Definition: defRef(c.Service), BindingID: p.bindingID(), SourceEpochID: p.Epoch,
+		InstanceID: semreg.ServiceInstanceID(opaque("service:tesla-wc3", p.scoped(service)...)),
+		AssetID:    p.Asset, Definition: defRef(service), BindingID: p.bindingID(), SourceEpochID: p.Epoch,
 		DriverGeneration: p.uint64(p.Generation), Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable, Revision: "1",
 	}
 }

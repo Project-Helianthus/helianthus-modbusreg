@@ -180,7 +180,7 @@ type NativeOnly struct {
 func NativeOnlyObservations() []NativeOnly {
 	const reason = "the specification states no field layout, unit, phase or episode boundary"
 	const vitalsReason = "typed vitals are served in the native record; the members without an admitted mapping stay native"
-	const lifetimeReason = "typed station lifetime counters are available without identifying an EVSE meter for the energy facts"
+	const lifetimeReason = "lifetime members without an admitted station energy mapping stay native"
 	return []NativeOnly{
 		{tesla.FC100OperationCommonSystemInfo, "terminal body", reason},
 		{tesla.FC100OperationWCGetVitals, "terminal body", vitalsReason},

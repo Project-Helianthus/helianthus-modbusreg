@@ -42,7 +42,7 @@ func (r *ChargerReader) batch(view View, at At) (semreg.PublicationBatch, map[se
 		for _, c := range Capabilities(false) {
 			service, ok := services[c.Service]
 			if !ok {
-				s := p.service(c)
+				s := p.service(c.Service)
 				b.ServiceUpserts = append(b.ServiceUpserts, s)
 				service = s.InstanceID
 				services[c.Service] = service
@@ -55,8 +55,18 @@ func (r *ChargerReader) batch(view View, at At) (semreg.PublicationBatch, map[se
 	for id, rev := range r.revisions {
 		revisions[id] = rev
 	}
+	_, chargedPublished := r.published[p.candidateID(elementStationCharged, roleStation)]
+	_, dischargedPublished := r.published[p.candidateID(elementStationDischarged, roleStation)]
+	stationPublished := chargedPublished || dischargedPublished
 	present := map[semreg.CandidateID]bool{}
 	for _, f := range items {
+		if f.Role == roleStation && !stationPublished {
+			service := p.service("evse.service.station")
+			station := p.graphID(KindStation, "", p.Graph.Station)
+			service.Resource = &station
+			b.ServiceUpserts = append(b.ServiceUpserts, service)
+			stationPublished = true
+		}
 		id := p.candidateID(f.Element, f.Role)
 		present[id] = true
 		if prior, ok := r.published[id]; ok && prior.fact == f {

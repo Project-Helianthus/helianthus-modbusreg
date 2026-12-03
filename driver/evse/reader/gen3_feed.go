@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 )
 
 // Role names the subject an element is published on.
@@ -113,6 +114,7 @@ type Fact struct {
 	Time    time.Time
 	Symbol  string
 	Receipt Receipt
+	joules  semreg.Decimal
 }
 
 // Disposition names why an element has no value in the view.
