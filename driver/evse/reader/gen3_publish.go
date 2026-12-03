@@ -33,7 +33,10 @@ type ChargerPublication struct {
 	Policy     semreg.FreshnessPolicy
 	// Graph is the configured station, EVSE, connectors and meter. A zero
 	// Graph states no resource or relation.
-	Graph GraphConfig
+	Graph             GraphConfig
+	stationResource   semreg.ResourceID
+	evseResource      semreg.ResourceID
+	connectorResource semreg.ResourceID
 	// FirstIncarnation selects the identifiers the gateway minted for the first
 	// admission of an asset and source: the binding from the asset and the
 	// source, the service and the capability from the asset and their
@@ -42,9 +45,7 @@ type ChargerPublication struct {
 	// scopes every identifier by its epoch and generation.
 	FirstIncarnation bool
 	// SourceStartedAt is the managed session stamp on the first source publication.
-	SourceStartedAt   semreg.TimePoint
-	evseResource      semreg.ResourceID
-	connectorResource semreg.ResourceID
+	SourceStartedAt semreg.TimePoint
 }
 
 // Capability binds one read or setter capability to the service the pack names.
@@ -134,6 +135,9 @@ func (p ChargerPublication) receiptEpoch(r Receipt) semreg.ClockEpochID {
 }
 
 func (p ChargerPublication) subject(role Role) (semreg.DefinitionID, string) {
+	if role == roleStation {
+		return "evse.dimension.asset", string(p.stationResource)
+	}
 	if role == RoleConnector {
 		if p.connectorResource != "" {
 			return "evse.dimension.connector", string(p.connectorResource)
@@ -174,6 +178,9 @@ func (p ChargerPublication) evidence(kind semreg.DefinitionID, parts ...string) 
 }
 
 func evidenceKind(f Fact) semreg.DefinitionID {
+	if f.Role == roleStation {
+		return "native.tesla.wc3.lifetime_statistics"
+	}
 	if f.Element == ElementConnection {
 		return "native.tesla.wc3.vitals"
 	}
@@ -185,6 +192,8 @@ func evidenceKind(f Fact) semreg.DefinitionID {
 
 func (p ChargerPublication) value(f Fact) semreg.Value {
 	switch {
+	case f.Role == roleStation:
+		return semreg.Value{Kind: semreg.ValueQuantity, Quantity: &semreg.Quantity{Number: f.joules, Unit: "unit.joule"}}
 	case f.Element == ElementAllocatedExpiry:
 		tp := p.wall(f.Time)
 		return semreg.Value{Kind: semreg.ValueTime, Time: &tp}
@@ -254,10 +263,15 @@ func (p ChargerPublication) sourceDescriptor(binding semreg.NativeBinding, versi
 	}
 }
 
-func (p ChargerPublication) service(c Capability) semreg.ServiceInstance {
-	resource := p.evseResource
-	if c.Service == ReadConnector.Service {
+func (p ChargerPublication) service(service semreg.DefinitionID) semreg.ServiceInstance {
+	var resource semreg.ResourceID
+	switch service {
+	case ReadEVSE.Service:
+		resource = p.evseResource
+	case ReadConnector.Service:
 		resource = p.connectorResource
+	case "evse.service.station":
+		resource = p.stationResource
 	}
 	var target *semreg.ResourceID
 	if resource != "" {
@@ -265,8 +279,8 @@ func (p ChargerPublication) service(c Capability) semreg.ServiceInstance {
 	}
 	return semreg.ServiceInstance{
 		Resource:   target,
-		InstanceID: semreg.ServiceInstanceID(opaque("service:tesla-wc3", p.scoped(c.Service)...)),
-		AssetID:    p.Asset, Definition: defRef(c.Service), BindingID: p.bindingID(), SourceEpochID: p.Epoch,
+		InstanceID: semreg.ServiceInstanceID(opaque("service:tesla-wc3", p.scoped(service)...)),
+		AssetID:    p.Asset, Definition: defRef(service), BindingID: p.bindingID(), SourceEpochID: p.Epoch,
 		DriverGeneration: p.uint64(p.Generation), Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable, Revision: "1",
 	}
 }

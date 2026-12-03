@@ -167,9 +167,8 @@ const (
 	UnknownReasonSession = "the specification states no start or end of a charging session"
 )
 
-// NativeOnly names an observation field that is served only as the native
-// record: the specification gives no field layout, unit, phase or episode
-// boundary for it, so nothing is interpreted from its bytes.
+// NativeOnly names an observation field that has a native record but no
+// admitted semantic projection. Its reason describes the missing mapping.
 type NativeOnly struct {
 	Operation tesla.FC100Operation
 	Field     string
@@ -181,10 +180,11 @@ type NativeOnly struct {
 func NativeOnlyObservations() []NativeOnly {
 	const reason = "the specification states no field layout, unit, phase or episode boundary"
 	const vitalsReason = "typed vitals are served in the native record; the members without an admitted mapping stay native"
+	const lifetimeReason = "lifetime members without an admitted station energy mapping stay native"
 	return []NativeOnly{
 		{tesla.FC100OperationCommonSystemInfo, "terminal body", reason},
 		{tesla.FC100OperationWCGetVitals, "terminal body", vitalsReason},
-		{tesla.FC100OperationWCGetLifetimeStats, "terminal body", reason},
+		{tesla.FC100OperationWCGetLifetimeStats, "terminal body", lifetimeReason},
 		{tesla.FC100OperationWCGetSystemInfo, "terminal body", reason},
 		{tesla.FC100OperationWCGetLoadSharingState, "terminal body", reason},
 	}

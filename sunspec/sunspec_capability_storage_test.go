@@ -68,3 +68,45 @@ func TestStorageStateSeparatesBatteryOccurrencesAndRepeatGroups(t *testing.T) {
 	requireCapabilityNumber(t, decisions[2].Facts(), "battery.module.index", "7", "none")
 	requireCapabilityNumber(t, decisions[2].Facts(), "battery.module.string_index", "12", "none")
 }
+
+func TestStorageMonitoringKeepsModeWithUnnamedBits(t *testing.T) {
+	r := mustStandardSunSpecRegistry(t)
+	common := commonOccurrence(t, r, "Synthetic maker", "Storage family", "Fixture", 1)
+	for _, item := range []struct {
+		name      string
+		mode      uint16
+		admitted  bool
+		canonical bool
+	}{
+		{"explicit flags", 0x0001, true, true},
+		{"unnamed bits", 0x8005, true, false},
+		{"not implemented sentinel", 0xffff, false, false},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			model := admittedOccurrence(124, 24, modelWords(t, r, 124, 24, map[string][]uint16{
+				"StorCtl_Mod": {item.mode}, "ChaState": {75},
+			}), 2)
+			decisions := evaluateFixtureCapabilities(t, snapshotFromOccurrences(common, model))
+			if len(decisions) != 1 || decisions[0].Admitted() != item.admitted {
+				t.Fatalf("Model 124 mode %#x: %+v", item.mode, decisions)
+			}
+			if !item.admitted {
+				return
+			}
+			facts := decisions[0].Facts()
+			requireCapabilityNumber(t, facts, "storage.status.state_of_charge", "75", "% AhrRtg")
+			mode, ok := capabilityFactByID(facts, "storage.control.mode")
+			if !ok {
+				t.Fatal("native mode omitted")
+			}
+			bits, unknown, ok := mode.SourceValue().Bitfield()
+			if !ok || bits != uint64(item.mode) || unknown != uint64(item.mode&^0x0003) {
+				t.Fatalf("source mode bits = %#x, unnamed = %#x", bits, unknown)
+			}
+			_, _, canonical := mode.Value().Bitfield()
+			if canonical != item.canonical {
+				t.Fatalf("unexpected canonical mode: %+v", mode.Value())
+			}
+		})
+	}
+}

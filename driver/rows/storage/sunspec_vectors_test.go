@@ -3,6 +3,7 @@ package storage
 import (
 	"crypto/sha256"
 	"fmt"
+	"os"
 	"reflect"
 	"testing"
 
@@ -107,13 +108,28 @@ func TestSunSpecPackCycleCountAndSelector(t *testing.T) {
 	model := storageModels(t, b)[0]
 	sel := SunSpecSelector{wire.FunctionReadHoldingRegisters, 802, model.Ordinal(), 14, 2}
 	a := storageInput(sel, "pack", "resource:synthetic-pack")
-	_, got, err := EvaluateSunSpec(model, a)
+	point, got, err := EvaluateSunSpec(model, a)
 	if err != nil || got.Candidate == nil || got.Native == nil || got.Native.Raw != 73 {
 		t.Fatalf("cycle count: %+v, %v", got, err)
 	}
 	assertStorageQuantity(t, got.Candidate, "storage.state.cycle_count", "storage.dimension.pack", "resource:synthetic-pack", "unit.one", "73", 0)
-	t.Logf("cycle count native expected=73 observed=%d; key expected=storage.state.cycle_count observed=%s; subject expected=resource:synthetic-pack observed=%s; value expected=73 observed=%+v",
-		got.Native.Raw, got.Candidate.Key.FactID, *got.Candidate.Key.Dimensions[0].Value.Text, got.Candidate.Value.Quantity.Number)
+	if caseID := os.Getenv("MANIFEST_CASE"); caseID != "" {
+		if caseID != "bb04-sunspec-802-cycle-count" || os.Getenv("MANIFEST_ROW") != "sunspec-802-cycle-count" || os.Getenv("MANIFEST_ASSERTION") != "binding" {
+			t.Fatalf("unexpected cycle-count comparison case %q", caseID)
+		}
+		words := point.Point.Value.RawWords()
+		if point.Selector.Occurrence != 2 || len(words) != 2 {
+			t.Fatalf("unexpected cycle-count selector %+v with %d raw words", point.Selector, len(words))
+		}
+		fact := got.Candidate
+		t.Log("MANIFEST_RESULT case=bb04-sunspec-802-cycle-count row=sunspec-802-cycle-count assertion=binding")
+		t.Logf("MANIFEST_INPUT raw=%04x%04x qualifiers=%s clock=%s state=%s", words[0], words[1], a.Template.Quality.Qualification, a.Template.Times.ReceivedAt.ClockID, a.Template.Quality.Assertion)
+		t.Logf("MANIFEST_META origin=%s quality=%s source=%s timing=%s:%s provenance=%s", fact.Origin.OriginID, fact.Quality.Validity, *fact.Origin.SourceID, fact.Times.EvaluateMonotonic.ClockEpochID, fact.Times.EvaluateMonotonic.Nanoseconds, fact.Evidence[0].Kind)
+		t.Logf("MANIFEST_FIELD field=native.cycle_count expected=73 observed=%d", got.Native.Raw)
+		t.Logf("MANIFEST_FIELD field=binding.key expected=storage.state.cycle_count observed=%s", fact.Key.FactID)
+		t.Logf("MANIFEST_FIELD field=binding.subject expected=resource:synthetic-pack observed=%s", *fact.Key.Dimensions[0].Value.Text)
+		t.Logf("MANIFEST_FIELD field=binding.value expected=73 observed=%s", fact.Value.Quantity.Number.Coefficient)
+	}
 
 	t.Run("subject", func(t *testing.T) {
 		changed := a
