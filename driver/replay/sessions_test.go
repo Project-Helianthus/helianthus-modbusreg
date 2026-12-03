@@ -89,7 +89,7 @@ func replaySunSpecSession(t *testing.T, source sunSpecReplaySession) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	polls := source.Input.Incarnations[0].Polls
 	cfg := sunSpecReplayConfig(t, listener, source.Input.Unit, time.Duration(polls[1].Millis-polls[0].Millis)*time.Millisecond)
 	replies := make(chan []sunSpecReplayRead, len(phases))
@@ -103,7 +103,11 @@ func replaySunSpecSession(t *testing.T, source sunSpecReplaySession) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer host.Close(context.Background())
+	defer func() {
+		if err := host.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}()
 	if err := host.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

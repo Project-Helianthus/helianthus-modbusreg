@@ -51,66 +51,7 @@ type huaweiReplayPeer struct {
 func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 	for _, family := range []string{"dongle-tcp", "logger-tcp"} {
 		t.Run(family, func(t *testing.T) {
-			raw, err := os.ReadFile("replay/testdata/" + family + ".json")
-			if err != nil {
-				t.Fatal(err)
-			}
-			peer := &huaweiReplayPeer{companion: map[string][]byte{
-				"1/039cbe0002": {3, 4, 0, 0, 0x13, 0x88}, "2/039cbe0002": {3, 4, 0, 0, 0x13, 0x88},
-				"1/03b9380002": {3, 4, 0, 0, 0x13, 0x88}, "2/03b9380002": {3, 4, 0, 0, 0x13, 0x88},
-			}, extra: map[string]bool{
-				"100/03927a0008": false, "100/03928c0002": false,
-				"0/039e490006": false, "0/039e700004": false, "1/0390880005": false,
-			}}
-			if err := json.Unmarshal(raw, &peer.baseline); err != nil {
-				t.Fatal(err)
-			}
-			if family == "dongle-tcp" {
-				for _, group := range [][2]uint16{{37100, 1}, {37101, 24}, {37125, 1}, {37126, 13}} {
-					key := fmt.Sprintf("1/03%04x%04x", group[0], group[1])
-					wordBytes := group[1] * 2
-					peer.companion[key] = append([]byte{3, byte(wordBytes)}, make([]byte, wordBytes)...)
-				}
-
-				peer.extra["1/0390880005"] = false
-				peer.extra["1/03908e0005"] = false
-				peer.extra["1/0390960005"] = false
-				peer.extra["1/03909d0002"] = false
-				peer.extra["1/0390a10001"] = false
-				peer.extra["1/0390b60004"] = false
-				peer.extra["1/0390ca0004"] = false
-				peer.extra["1/03936d0001"] = false
-				peer.extra["1/03936f0002"] = false
-				peer.extra["1/039372000b"] = false
-				peer.extra["1/03937e0003"] = false
-				peer.extra["1/0393820005"] = false
-				peer.extra["1/0393940008"] = false
-				peer.extra["1/0394200006"] = false
-				peer.extra["1/0395540002"] = false
-				peer.extra["1/0395590004"] = false
-				peer.extra["1/03955e0004"] = false
-				peer.extra["1/03957e0002"] = false
-				peer.extra["1/0395830004"] = false
-				peer.extra["1/0395880004"] = false
-				peer.extra["1/0395a80002"] = false
-				peer.extra["1/0395ad0004"] = false
-				peer.extra["1/0395b20004"] = false
-				peer.extra["1/0395d20002"] = false
-				peer.extra["1/0395d70004"] = false
-				peer.extra["1/0395dc0004"] = false
-				peer.extra["1/0395fc0002"] = false
-				peer.extra["1/0396010004"] = false
-				peer.extra["1/0396060004"] = false
-				peer.extra["1/0396260002"] = false
-				peer.extra["1/03962b0004"] = false
-				peer.extra["1/0396300004"] = false
-				peer.extra["1/0396340002"] = false
-				peer.extra["1/0396360002"] = false
-				peer.extra["1/0396380002"] = false
-				peer.extra["1/03963a0002"] = false
-				peer.extra["1/03963c0002"] = false
-				peer.extra["1/03963e0002"] = false
-			}
+			peer := loadHuaweiReplayPeer(t, family)
 			ctx, cancel := context.WithTimeout(context.Background(), 110*time.Second)
 			defer cancel()
 			listener := mixedReplayListener(t)
@@ -121,7 +62,7 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 						return
 					}
 					peer.serve(conn)
-					conn.Close()
+					_ = conn.Close()
 				}
 			}()
 			cfg := dongleReplayConfig(mixedReplayTransport(t, listener))
@@ -137,10 +78,11 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 				options.Family = "huawei.smartlogger"
 				options.Units = append(options.Units, byte(peer.baseline.Input.VictimUnit))
 			}
-			cfg.Options, err = json.Marshal(options)
+			encodedOptions, err := json.Marshal(options)
 			if err != nil {
 				t.Fatal(err)
 			}
+			cfg.Options = encodedOptions
 
 			clock := &huaweiReplayClock{origin: time.Now()}
 			trigger := make(chan struct{})
@@ -168,7 +110,11 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer host.Close(context.Background())
+			defer func() {
+				if err := host.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			}()
 			if err := host.Start(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -256,42 +202,119 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 					}
 				}
 			}
-			retained := 0
-			fresh := 0
-			for _, snapshot := range cut.Snapshots {
-				for _, f := range snapshot.Facts {
-					for _, c := range f.Candidates {
-						old, ok := prior[c.CandidateID]
-						if !ok {
-							continue
-						}
-						if c.Quality.Availability == semreg.AvailabilityDegraded {
-							if c.Times.ReceivedAt != old.Times.ReceivedAt || c.Times.ReceiptMonotonic != old.Times.ReceiptMonotonic {
-								t.Fatalf("retained %s receipt advanced: before %v after %v", f.Key.FactID, old.Times, c.Times)
-							}
-							retained++
-						} else if c.Times.ReceivedAt != old.Times.ReceivedAt {
-							fresh++
-						}
-					}
-				}
-			}
-			t.Logf("%d retained candidates keep original receipts, %d healthy sibling candidates received new observations", retained, fresh)
-			wantRetained, wantFresh := 20, 20
-			if family == "dongle-tcp" {
-				wantRetained, wantFresh = 11, 0
-			}
-			if retained != wantRetained || fresh != wantFresh {
-				t.Fatalf("unexpected retained=%d healthy=%d", retained, fresh)
-			}
+			assertHuaweiReplayReceipts(t, family, cut, prior)
 			peer.mu.Lock()
 			defer peer.mu.Unlock()
-			t.Logf("explicit synthetic exceptions for documented companion reads: %v", peer.extra)
+			for request, observed := range peer.extra {
+				if !observed {
+					t.Errorf("expected companion refusal was not exercised: %s", request)
+				}
+			}
 			if peer.difference != nil || peer.consumed != len(peer.baseline.Sends) {
 				t.Fatalf("actual startup matched %d/%d exchanges, wire=%v", peer.consumed, len(peer.baseline.Sends), peer.difference)
 			}
 			t.Logf("%d exact donor request/response PDUs", peer.consumed)
 		})
+	}
+}
+
+func loadHuaweiReplayPeer(t *testing.T, family string) *huaweiReplayPeer {
+	t.Helper()
+	raw, err := os.ReadFile("replay/testdata/" + family + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := &huaweiReplayPeer{companion: map[string][]byte{
+		"1/039cbe0002": {3, 4, 0, 0, 0x13, 0x88}, "2/039cbe0002": {3, 4, 0, 0, 0x13, 0x88},
+		"1/03b9380002": {3, 4, 0, 0, 0x13, 0x88}, "2/03b9380002": {3, 4, 0, 0, 0x13, 0x88},
+	}, extra: map[string]bool{}}
+	if err := json.Unmarshal(raw, &peer.baseline); err != nil {
+		t.Fatal(err)
+	}
+	if family == "logger-tcp" {
+		peer.extra["0/039e490006"] = false
+		peer.extra["0/039e700004"] = false
+	}
+	if family == "dongle-tcp" {
+		peer.extra["100/03927a0008"] = false
+		peer.extra["100/03928c0002"] = false
+		for _, group := range [][2]uint16{{37100, 1}, {37101, 24}, {37125, 1}, {37126, 13}} {
+			key := fmt.Sprintf("1/03%04x%04x", group[0], group[1])
+			wordBytes := group[1] * 2
+			peer.companion[key] = append([]byte{3, byte(wordBytes)}, make([]byte, wordBytes)...)
+		}
+
+		peer.extra["1/0390880005"] = false
+		peer.extra["1/03908e0005"] = false
+		peer.extra["1/0390960005"] = false
+		peer.extra["1/03909d0002"] = false
+		peer.extra["1/0390a10001"] = false
+		peer.extra["1/0390b60004"] = false
+		peer.extra["1/0390ca0004"] = false
+		peer.extra["1/03936d0001"] = false
+		peer.extra["1/03936f0002"] = false
+		peer.extra["1/039372000b"] = false
+		peer.extra["1/03937e0003"] = false
+		peer.extra["1/0393820005"] = false
+		peer.extra["1/0393940008"] = false
+		peer.extra["1/0394200006"] = false
+		peer.extra["1/0395540002"] = false
+		peer.extra["1/0395590004"] = false
+		peer.extra["1/03955e0004"] = false
+		peer.extra["1/03957e0002"] = false
+		peer.extra["1/0395830004"] = false
+		peer.extra["1/0395880004"] = false
+		peer.extra["1/0395a80002"] = false
+		peer.extra["1/0395ad0004"] = false
+		peer.extra["1/0395b20004"] = false
+		peer.extra["1/0395d20002"] = false
+		peer.extra["1/0395d70004"] = false
+		peer.extra["1/0395dc0004"] = false
+		peer.extra["1/0395fc0002"] = false
+		peer.extra["1/0396010004"] = false
+		peer.extra["1/0396060004"] = false
+		peer.extra["1/0396260002"] = false
+		peer.extra["1/03962b0004"] = false
+		peer.extra["1/0396300004"] = false
+		peer.extra["1/0396340002"] = false
+		peer.extra["1/0396360002"] = false
+		peer.extra["1/0396380002"] = false
+		peer.extra["1/03963a0002"] = false
+		peer.extra["1/03963c0002"] = false
+		peer.extra["1/03963e0002"] = false
+	}
+	return peer
+}
+
+func assertHuaweiReplayReceipts(t *testing.T, family string, cut semdriver.SemanticCut, prior map[semreg.CandidateID]semreg.FactCandidate) {
+	t.Helper()
+	retained := 0
+	fresh := 0
+	for _, snapshot := range cut.Snapshots {
+		for _, f := range snapshot.Facts {
+			for _, c := range f.Candidates {
+				old, ok := prior[c.CandidateID]
+				if !ok {
+					continue
+				}
+				if c.Quality.Availability == semreg.AvailabilityDegraded {
+					if c.Times.ReceivedAt != old.Times.ReceivedAt || c.Times.ReceiptMonotonic != old.Times.ReceiptMonotonic {
+						t.Fatalf("retained %s receipt advanced: before %v after %v", f.Key.FactID, old.Times, c.Times)
+					}
+					retained++
+				} else if c.Times.ReceivedAt != old.Times.ReceivedAt {
+					fresh++
+				}
+			}
+		}
+	}
+	t.Logf("%d retained candidates keep original receipts, %d healthy sibling candidates received new observations", retained, fresh)
+	wantRetained, wantFresh := 20, 20
+	if family == "dongle-tcp" {
+		wantRetained, wantFresh = 11, 0
+	}
+	if retained != wantRetained || fresh != wantFresh {
+		t.Fatalf("unexpected retained=%d healthy=%d", retained, fresh)
 	}
 }
 
