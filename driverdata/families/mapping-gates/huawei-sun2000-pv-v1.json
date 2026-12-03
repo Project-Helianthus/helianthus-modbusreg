@@ -740,9 +740,9 @@
       "description": "the contract defines eight string inputs; the words past them are not facts",
       "reversible": false
     },
-    "pv.reason.no_pack_fact_for_dc_input_energy": {
-      "loss_kind": "capability",
-      "description": "the pack defines no DC-input energy fact; the counter stays native evidence",
+    "pv.reason.dc_input_energy_outside_legacy_projection": {
+      "loss_kind": "policy",
+      "description": "the legacy Gateway projection keeps the inverter DC-input counter as native evidence",
       "reversible": false
     },
     "pv.reason.statistics_time_domain_unresolved": {
@@ -1130,7 +1130,7 @@
       "native": null,
       "disposition": {
         "outcome": "native_only",
-        "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+        "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
       },
       "grade_ceiling": {
         "m3": "unknown",
@@ -2671,7 +2671,7 @@
             {
               "native_id": "dc_input_energy_counter",
               "outcome": "native_only",
-              "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+              "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
             },
             {
               "native_id": "statistics_time_words",
@@ -3103,7 +3103,7 @@
             {
               "native_id": "dc_input_energy_counter",
               "outcome": "native_only",
-              "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+              "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
             },
             {
               "native_id": "statistics_time_words",
@@ -3436,7 +3436,7 @@
             {
               "native_id": "dc_input_energy_counter",
               "outcome": "native_only",
-              "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+              "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
             },
             {
               "native_id": "statistics_time_words",
@@ -3843,7 +3843,7 @@
             {
               "native_id": "dc_input_energy_counter",
               "outcome": "native_only",
-              "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+              "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
             },
             {
               "native_id": "statistics_time_words",
@@ -4160,7 +4160,7 @@
             {
               "native_id": "dc_input_energy_counter",
               "outcome": "native_only",
-              "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+              "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
             },
             {
               "native_id": "statistics_time_words",
@@ -4462,7 +4462,7 @@
             {
               "native_id": "dc_input_energy_counter",
               "outcome": "native_only",
-              "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+              "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
             },
             {
               "native_id": "statistics_time_words",
@@ -4732,7 +4732,7 @@
             {
               "native_id": "dc_input_energy_counter",
               "outcome": "native_only",
-              "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+              "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
             },
             {
               "native_id": "statistics_time_words",
@@ -5048,7 +5048,7 @@
             {
               "native_id": "dc_input_energy_counter",
               "outcome": "native_only",
-              "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+              "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
             },
             {
               "native_id": "statistics_time_words",
@@ -5575,7 +5575,7 @@
             {
               "native_id": "dc_input_energy_counter",
               "outcome": "native_only",
-              "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+              "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
             },
             {
               "native_id": "statistics_time_words",
@@ -5898,7 +5898,7 @@
             {
               "native_id": "dc_input_energy_counter",
               "outcome": "native_only",
-              "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+              "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
             },
             {
               "native_id": "statistics_time_words",
@@ -6244,7 +6244,7 @@
             {
               "native_id": "dc_input_energy_counter",
               "outcome": "native_only",
-              "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+              "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
             },
             {
               "native_id": "statistics_time_words",
@@ -7216,7 +7216,7 @@
             {
               "native_id": "dc_input_energy_counter",
               "outcome": "native_only",
-              "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+              "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
             },
             {
               "native_id": "statistics_time_words",
@@ -7554,7 +7554,7 @@
             {
               "native_id": "dc_input_energy_counter",
               "outcome": "native_only",
-              "reason": "pv.reason.no_pack_fact_for_dc_input_energy"
+              "reason": "pv.reason.dc_input_energy_outside_legacy_projection"
             },
             {
               "native_id": "statistics_time_words",

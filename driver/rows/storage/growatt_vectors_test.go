@@ -126,6 +126,7 @@ func assertGrowattSpreadKeepsBothDiagnosticExtrema(t *testing.T, cells GrowattCe
 	t.Helper()
 	selector := RegisterSelector{wire.HoldingRegisters, 0x0071, 32}
 	a := storageInput(selector, "pack", "resource:synthetic-pack")
+	observed := a.Template
 	setDerivedTemplate(&a.Template)
 	got, err := EvaluateGrowattSpread(cells, a)
 	if err != nil || got.Native == nil || got.Native.Raw != uint64(3111)<<16|3472 || got.Native.Unit != "mV" ||
@@ -142,9 +143,24 @@ func assertGrowattSpreadKeepsBothDiagnosticExtrema(t *testing.T, cells GrowattCe
 		t.Fatalf("spread binding changed native evidence: %+v %v", projected, err)
 	}
 	assertStorageQuantity(t, projected.Candidate, spread, "storage.dimension.pack", "resource:synthetic-pack", "unit.volt", "361", -3)
+	if projected.Candidate.Quality.Assertion != semreg.AssertionInferred || projected.Candidate.Derivation == nil {
+		t.Fatalf("spread lost derivation: %+v", projected.Candidate)
+	}
+	unlinked, wrongOrigin := a.Template, a.Template
+	unlinked.Derivation = nil
+	wrongOrigin.Origin = observed.Origin
+	for name, template := range map[string]semreg.FactCandidate{
+		"observed": observed, "without derivation": unlinked, "non-derived origin": wrongOrigin,
+	} {
+		incomplete := a
+		incomplete.Template = template
+		nativeOnly, err := EvaluateGrowattSpread(cells, incomplete)
+		if err != nil || !reflect.DeepEqual(nativeOnly.Native, got.Native) || nativeOnly.Candidate != nil {
+			t.Errorf("%s provenance: %+v %v", name, nativeOnly, err)
+		}
+	}
 	tied := cells
 	tied.Maximum = tied.Minimum
-	tied.SpreadMillivolts = 0
 	got, err = EvaluateGrowattSpread(tied, a)
 	if err != nil || got.Native == nil || got.Native.Value == nil || got.Native.Value.Quantity == nil ||
 		got.Native.Value.Quantity.Number.Coefficient != "0" {
@@ -175,6 +191,9 @@ func TestGrowattWarningAndProtectionCandidates(t *testing.T) {
 		{"simultaneous", 0x0001, 0x8200, "present", "active"},
 		{"ternary lithium", 0x4001, 0, "present", "clear"},
 		{"unqualified chemistry", 0x8001, 0x0200, "", "active"},
+		{"other named conditions", 0x0020, 0x0100, "native", "native"},
+		{"opaque extension condition", 0, 0x8000, "clear", "native"},
+		{"opaque base condition", 0xc000, 0, "", "clear"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reader := growattStatusVectorReader(tc.base, tc.extension)
@@ -289,6 +308,12 @@ func assertGrowattCondition(t *testing.T, status producer.NativeStatus, offset, 
 	got, err := EvaluateGrowattCondition(status, a)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if token == "native" {
+		if got.Candidate != nil || got.Reason != roweval.ReasonNoBinding || got.Native == nil || got.Native.Raw != uint64(word) {
+			t.Fatalf("%s expected native-only status word %#04x, got %+v", fact, word, got)
+		}
+		return
 	}
 	if token == "" {
 		if got.Candidate != nil || got.Reason != roweval.ReasonNoMatch {

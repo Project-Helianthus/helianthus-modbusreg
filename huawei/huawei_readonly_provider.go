@@ -705,7 +705,7 @@ type ProviderConfig struct {
 	Source string
 	// AllowedUnits is the operator allowlist of routed units. The SmartLogger
 	// provider reads only units in its intersection with the validated
-	// listing; the S-Dongle provider requires it to name exactly one configured child unit.
+	// listing; the S-Dongle provider uses it as the list of configured child units.
 	AllowedUnits []uint8
 	// Clock is monotonic and nonblocking; nil uses time.Now.
 	Clock func() time.Time
@@ -856,7 +856,7 @@ type huaweiProviderState struct {
 	endpointFailures   int
 	listing            []GatewayInventoryChild
 	smartLogger        *SmartLoggerObservedQualificationInput
-	sdongle            *SDongleObservedQualificationInput
+	sdongle            map[uint8]*SDongleObservedQualificationInput
 	children           map[uint8]*huaweiChildState
 	plant              [2]huaweiPlantState
 	emmaSite           [len(huaweiEMMASite)]huaweiPlantState

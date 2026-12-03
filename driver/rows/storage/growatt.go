@@ -87,12 +87,16 @@ func EvaluateGrowattExtrema(cells GrowattCells, maximum bool, a roweval.Acquired
 // in that order; cells retains their individual selectors and indices.
 func EvaluateGrowattSpread(cells GrowattCells, a roweval.Acquired[RegisterSelector]) (roweval.Evaluation, error) {
 	at := RegisterSelector{wire.HoldingRegisters, 0x0071, 32}
-	if a.Selector != at || cells.Minimum.Index == 0 || cells.Maximum.Index == 0 {
+	if a.Selector != at || cells.Minimum.Index == 0 || cells.Maximum.Index == 0 ||
+		cells.Maximum.Millivolts < cells.Minimum.Millivolts {
 		return roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
 	}
-	number := normalizedDecimal(strconv.Itoa(int(cells.SpreadMillivolts)), 0)
+	number := normalizedDecimal(strconv.Itoa(int(cells.Maximum.Millivolts-cells.Minimum.Millivolts)), 0)
 	words := []uint16{cells.Minimum.Millivolts, cells.Maximum.Millivolts}
 	const id = "cell_voltage_spread_millivolts"
+	if a.Template.Quality.Assertion != semreg.AssertionInferred || a.Template.Origin.Kind != semreg.OriginDerived || a.Template.Derivation == nil {
+		return evaluateWords(a, id, "mV", words, number, pointBinding{})
+	}
 	spread := pointBinding{"storage.cell.voltage_spread", "unit.volt", "pack", affine(1, 1000)}
 	ref := storageBinding(id, id, spread, a.Template.FreshnessPolicy.PolicyID).Read.Fact
 	for _, index := range a.Roles.Catalog {
@@ -113,8 +117,8 @@ var growattConditionBindings = map[RegisterSelector]struct {
 }
 
 // EvaluateGrowattCondition projects one applicable DD06 condition on the pack.
-// A clear symbol describes the selected condition. Opaque words alone do
-// not establish warning, protection or alarm state.
+// A clear symbol requires the selected word to have no named or opaque
+// condition bits set.
 func EvaluateGrowattCondition(status producer.NativeStatus, a roweval.Acquired[RegisterSelector]) (roweval.Evaluation, error) {
 	binding, ok := growattConditionBindings[a.Selector]
 	if !ok {
@@ -134,12 +138,19 @@ func EvaluateGrowattCondition(status producer.NativeStatus, a roweval.Acquired[R
 		return roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
 	}
 	value := semreg.Decimal{Coefficient: "0"}
+	raw := []uint16{words.RawWords[index].Word}
 	if words.Conditions[condition].Set {
 		value.Coefficient = "1"
+	} else if slices.ContainsFunc(words.Conditions, func(bit growatt.BMSNamedBit) bool {
+		return bit.Offset == a.Selector.Offset && bit.Set
+	}) || slices.ContainsFunc(words.RawBits, func(bit growatt.BMSRawBit) bool {
+		return bit.Offset == a.Selector.Offset
+	}) {
+		return evaluateWords(a, binding.name, "unit.one", raw, value, pointBinding{})
 	}
 	projection := pointBinding{binding.element, binding.element, "pack", roweval.Convert{Symbols: map[string]string{
 		"0": string(binding.element) + ".clear",
 		"1": binding.active,
 	}}}
-	return evaluateWords(a, binding.name, "unit.one", []uint16{words.RawWords[index].Word}, value, projection)
+	return evaluateWords(a, binding.name, "unit.one", raw, value, projection)
 }
