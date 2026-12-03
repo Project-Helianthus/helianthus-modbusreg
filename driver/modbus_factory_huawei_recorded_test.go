@@ -88,6 +88,8 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 
 			clock := &huaweiReplayClock{origin: time.Now()}
 			trigger := make(chan struct{})
+			injected := make(chan huawei.ProviderCycle, 1)
+			waiting := make(chan struct{}, 1)
 			ended := make(chan huawei.ProviderCycle, 4)
 			var instance *huaweiInstance
 			factory := huaweiReplayHostFactory{Factory: new(Factory), ready: make(chan semdriver.Session, 1)}
@@ -105,7 +107,7 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				h.provider = &huaweiReplayGatedProvider{huaweiReplayTimedProvider: native, trigger: trigger, ended: ended}
+				h.provider = &huaweiReplayGatedProvider{huaweiReplayTimedProvider: native, trigger: trigger, ended: ended, injected: injected, waiting: waiting}
 				return nil
 			}
 			host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(), Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: ref.Instance, Enabled: true, Config: cfg}}}, runtime.HostOptions{}, factory)
@@ -134,7 +136,7 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 				defer peer.mu.Unlock()
 				t.Fatalf("managed endpoints unavailable: %+v (%d/%d, %v)", status, peer.consumed, len(peer.baseline.Sends), peer.difference)
 			}
-			<-ended
+			initialCycle := <-ended
 			initial, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
 			if err != nil {
 				t.Fatal(err)
@@ -152,7 +154,9 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 				refreshes = 2
 			}
 			var cut semdriver.SemanticCut
+			var timeoutCycle huawei.ProviderCycle
 			for n := 0; n < refreshes; n++ {
+				awaitHuaweiReplayPoll(t, ctx, waiting)
 				ready := instance.provider.(*huaweiReplayGatedProvider).huaweiReplayTimedProvider.NextRefreshAt()
 				if gap := ready.Sub(clock.Now()); gap > 0 {
 					clock.advance(gap)
@@ -166,6 +170,7 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 				case c := <-ended:
 					t.Logf("%s refresh %d: outcome=%s reason=%s children=%v", family, n+1, c.Outcome, c.Reason, huaweiReplayChildEvidence(c))
 					if n+1 == refreshes {
+						timeoutCycle = c
 						assertHuaweiReplayCycleOutcome(t, peer.baseline.TimeoutOutcome, peer.baseline.TimeoutChildDifference, c)
 					}
 				case <-ctx.Done():
@@ -208,19 +213,27 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 				}
 			}
 			assertHuaweiReplayReceipts(t, family, cut, prior)
-			peer.mu.Lock()
-			defer peer.mu.Unlock()
-			for request, observed := range peer.extra {
-				if !observed {
-					t.Errorf("expected companion refusal was not exercised: %s", request)
-				}
+			assertHuaweiReplayWire(t, peer)
+			if family == "logger-tcp" {
+				assertHuaweiReplayIdentityTransitions(t, ctx, session, initial, initialCycle, timeoutCycle, trigger, injected, waiting, ended)
 			}
-			if peer.difference != nil || peer.consumed != len(peer.baseline.Sends) {
-				t.Fatalf("actual startup matched %d/%d exchanges, wire=%v", peer.consumed, len(peer.baseline.Sends), peer.difference)
-			}
-			t.Logf("%d exact donor request/response PDUs", peer.consumed)
 		})
 	}
+}
+
+func assertHuaweiReplayWire(t *testing.T, peer *huaweiReplayPeer) {
+	t.Helper()
+	peer.mu.Lock()
+	defer peer.mu.Unlock()
+	for request, observed := range peer.extra {
+		if !observed {
+			t.Errorf("expected companion refusal was not exercised: %s", request)
+		}
+	}
+	if peer.difference != nil || peer.consumed != len(peer.baseline.Sends) {
+		t.Fatalf("actual startup matched %d/%d exchanges, wire=%v", peer.consumed, len(peer.baseline.Sends), peer.difference)
+	}
+	t.Logf("%d exact donor request/response PDUs", peer.consumed)
 }
 
 func loadHuaweiReplayPeer(t *testing.T, family string) *huaweiReplayPeer {
@@ -437,9 +450,11 @@ type huaweiReplayTimedProvider interface {
 }
 type huaweiReplayGatedProvider struct {
 	huaweiReplayTimedProvider
-	trigger <-chan struct{}
-	ended   chan<- huawei.ProviderCycle
-	calls   int
+	trigger  <-chan struct{}
+	ended    chan<- huawei.ProviderCycle
+	injected <-chan huawei.ProviderCycle
+	waiting  chan<- struct{}
+	calls    int
 }
 
 // The host paces this test in wall time; the test releases each native
@@ -448,13 +463,24 @@ func (*huaweiReplayGatedProvider) NextRefreshAt() time.Time { return time.Time{}
 func (p *huaweiReplayGatedProvider) Refresh(ctx context.Context) (huawei.ProviderCycle, error) {
 	if p.calls > 0 {
 		select {
+		case p.waiting <- struct{}{}:
+		case <-ctx.Done():
+			return huawei.ProviderCycle{}, ctx.Err()
+		}
+		select {
 		case <-p.trigger:
 		case <-ctx.Done():
 			return huawei.ProviderCycle{}, ctx.Err()
 		}
 	}
 	p.calls++
-	c, err := p.huaweiReplayTimedProvider.Refresh(ctx)
+	var c huawei.ProviderCycle
+	var err error
+	select {
+	case c = <-p.injected:
+	default:
+		c, err = p.huaweiReplayTimedProvider.Refresh(ctx)
+	}
 	// Preserve the provider's relative cadence, but carry a real replay
 	// receipt across the managed publication boundary.
 	if !c.CompletedAt.IsZero() {
