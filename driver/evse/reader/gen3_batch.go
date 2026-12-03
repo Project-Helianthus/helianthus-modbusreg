@@ -61,8 +61,12 @@ func (r *ChargerReader) batch(view View, at At) (semreg.PublicationBatch, map[se
 	present := map[semreg.CandidateID]bool{}
 	for _, f := range items {
 		if f.Role == roleStation && !stationPublished {
+			b.IdentityLinkUpserts = append(b.IdentityLinkUpserts, semreg.IdentityLink{
+				AssetID: p.Asset, BindingID: p.bindingID(), State: semreg.LinkQualified, Revision: "1",
+				Resource: &p.stationResource, Basis: p.graphOrigin("binding", string(p.stationResource)).Evidence,
+			})
 			service := p.service("evse.service.station")
-			station := p.graphID(KindStation, "", p.Graph.Station)
+			station := p.stationResource
 			service.Resource = &station
 			b.ServiceUpserts = append(b.ServiceUpserts, service)
 			stationPublished = true

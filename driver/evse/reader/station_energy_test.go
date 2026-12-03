@@ -3,12 +3,15 @@ package reader
 import (
 	"context"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/graph"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/packs/evse"
 )
 
 func TestLifetimeReadPublishesOnTheConfiguredStation(t *testing.T) {
@@ -46,7 +49,15 @@ func TestLifetimeReadPublishesOnTheConfiguredStation(t *testing.T) {
 		return false
 	})
 	first := session.committed()
-	station := pub.graphID(KindStation, "", pub.Graph.Station)
+	var station semreg.ResourceID
+	for _, resource := range first[0].ResourceUpserts {
+		if resource.Kind == KindStation {
+			station = resource.ResourceID
+		}
+	}
+	if station == "" {
+		t.Fatal("configured station resource was not published")
+	}
 	charge := candidateOf(t, first, elementStationCharged)
 	discharge := candidateOf(t, first, elementStationDischarged)
 	assertStationEnergy(t, charge, station, semreg.Decimal{Coefficient: "45", Exponent10: 2})
@@ -88,9 +99,39 @@ func TestLifetimeReadPublishesOnTheConfiguredStation(t *testing.T) {
 		newCharge.Times.ReceiptMonotonic == charge.Times.ReceiptMonotonic {
 		t.Fatalf("new total did not preserve the candidate with its own receipt: %+v", newCharge)
 	}
+	snapshot := applyStationBatches(t, pub, batches)
+	retained := candidateByID(snapshot)
+	assertStationEnergy(t, retained[charge.CandidateID], station, semreg.Decimal{Coefficient: "18", Exponent10: 2})
+	assertStationEnergy(t, retained[discharge.CandidateID], station, semreg.Decimal{Coefficient: "0"})
+
 	if err := reader.IngestPolled(ctx, previous.LastGood); err != nil || len(session.committed()) != len(batches) {
 		t.Fatalf("older lifetime read changed publication: %v", err)
 	}
+}
+
+// The compatibility reader still emits unscoped EVSE and connector
+// services. Exercise the station output and its graph in isolation.
+func applyStationBatches(t *testing.T, pub ChargerPublication, batches []semreg.PublicationBatch) semreg.Snapshot {
+	t.Helper()
+	catalog, err := graph.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kernel, err := semreg.NewGraphPublicationKernel(pub.Asset, catalog, evse.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	batches = slices.Clone(batches)
+	first := &batches[0]
+	first.ServiceUpserts = slices.DeleteFunc(slices.Clone(first.ServiceUpserts), func(service semreg.ServiceInstance) bool {
+		return service.Definition.ID != "evse.service.station"
+	})
+	first.CapabilityUpserts = []semreg.CapabilityInstance{}
+	snapshot, _, err := applyKernelBatches(kernel, syntheticSources(t, pub), batches)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snapshot
 }
 
 func lifetimeEnergyMember(tag uint64, value float32, accumulation byte) []byte {

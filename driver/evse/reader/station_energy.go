@@ -81,7 +81,7 @@ func stationEnergyJoules(member tesla.WCVitalsField[tesla.WCLifetimeAccumulatedE
 
 func (r *ChargerReader) ingestStationEnergy(record tesla.Gen3ReadRecord) bool {
 	const operation = tesla.FC100OperationWCGetLifetimeStats
-	if r.pub.Graph.IsZero() || !r.correlated(record, operation) {
+	if r.pub.stationResource == "" || !r.correlated(record, operation) {
 		return false
 	}
 	latest, ok := r.acq.Retained(operation)

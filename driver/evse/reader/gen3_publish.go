@@ -33,7 +33,8 @@ type ChargerPublication struct {
 	Policy     semreg.FreshnessPolicy
 	// Graph is the configured station, EVSE, connectors and meter. A zero
 	// Graph states no resource or relation.
-	Graph GraphConfig
+	Graph           GraphConfig
+	stationResource semreg.ResourceID
 	// FirstIncarnation selects the identifiers the gateway minted for the first
 	// admission of an asset and source: the binding from the asset and the
 	// source, the service and the capability from the asset and their
@@ -126,7 +127,7 @@ func (p ChargerPublication) receiptEpoch(r Receipt) semreg.ClockEpochID {
 
 func (p ChargerPublication) subject(role Role) (semreg.DefinitionID, string) {
 	if role == roleStation {
-		return "evse.dimension.asset", string(p.graphID(KindStation, "", p.Graph.Station))
+		return "evse.dimension.asset", string(p.stationResource)
 	}
 	if role == RoleConnector {
 		return "evse.dimension.connector", p.Connector
