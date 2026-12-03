@@ -35,6 +35,10 @@ func (r *ChargerReader) batch(view View, at At) (semreg.PublicationBatch, map[se
 	if r.seq == 0 {
 		b.BindingUpserts = append(b.BindingUpserts, p.binding(r.cfg.Version, r.cfg.Node, r.cfg.Endpoint))
 		if !r.graph.empty() {
+			b.IdentityLinkUpserts = append(b.IdentityLinkUpserts, semreg.IdentityLink{
+				AssetID: p.Asset, BindingID: p.bindingID(), State: semreg.LinkQualified, Revision: "1",
+				Resource: &p.stationResource, Basis: p.graphOrigin("binding", string(p.stationResource)).Evidence,
+			})
 			b.ResourceUpserts = append(b.ResourceUpserts, r.graph.resources...)
 			b.RelationUpserts = append(b.RelationUpserts, r.graph.relations...)
 		}
@@ -42,7 +46,7 @@ func (r *ChargerReader) batch(view View, at At) (semreg.PublicationBatch, map[se
 		for _, c := range Capabilities(false) {
 			service, ok := services[c.Service]
 			if !ok {
-				s := p.service(c)
+				s := p.service(c.Service)
 				b.ServiceUpserts = append(b.ServiceUpserts, s)
 				service = s.InstanceID
 				services[c.Service] = service
@@ -55,8 +59,15 @@ func (r *ChargerReader) batch(view View, at At) (semreg.PublicationBatch, map[se
 	for id, rev := range r.revisions {
 		revisions[id] = rev
 	}
+	_, chargedPublished := r.published[p.candidateID(elementStationCharged, roleStation)]
+	_, dischargedPublished := r.published[p.candidateID(elementStationDischarged, roleStation)]
+	stationPublished := chargedPublished || dischargedPublished
 	present := map[semreg.CandidateID]bool{}
 	for _, f := range items {
+		if f.Role == roleStation && !stationPublished {
+			b.ServiceUpserts = append(b.ServiceUpserts, p.service("evse.service.station"))
+			stationPublished = true
+		}
 		id := p.candidateID(f.Element, f.Role)
 		present[id] = true
 		if prior, ok := r.published[id]; ok && prior.fact == f {
