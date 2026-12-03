@@ -79,6 +79,7 @@ func TestRecordedWallConnectorActiveTransport(t *testing.T) {
 				tags := map[tesla.FC100Operation][2]uint64{tesla.FC100OperationCommonSystemInfo: {4, 3}, tesla.FC100OperationWCGetVitals: {6, 2}, tesla.FC100OperationWCGetLifetimeStats: {6, 4}, tesla.FC100OperationWCGetSystemInfo: {6, 10}, tesla.FC100OperationWCGetLoadSharingState: {6, 12}}
 				ops := make([]tesla.FC100Operation, 0, len(source.Ordinary.Operations))
 				replies := make(map[string]string, len(source.Ordinary.Operations))
+				requests := make([]string, 0, len(source.Ordinary.Operations))
 				for _, op := range source.Ordinary.Operations {
 					tag, ok := tags[op.Name]
 					if !ok {
@@ -90,17 +91,18 @@ func TestRecordedWallConnectorActiveTransport(t *testing.T) {
 					message := append([]byte{byte(len(inner) + 2), byte(tag[0]<<3 | 2), byte(len(inner))}, inner...)
 					replies[op.Request] = hex.EncodeToString(message)
 					ops = append(ops, op.Name)
+					requests = append(requests, op.Request)
 				}
-				replayWallConnectorActiveOperand(t, ops, replies)
+				replayWallConnectorActiveOperand(t, ops, requests, replies)
 			})
 			t.Run("configured-current", func(t *testing.T) {
-				replayWallConnectorActiveOperand(t, []tesla.FC100Operation{tesla.FC100OperationWCGetProvisional}, map[string]string{source.Current.Request: source.Current.Terminal})
+				replayWallConnectorActiveOperand(t, []tesla.FC100Operation{tesla.FC100OperationWCGetProvisional}, []string{source.Current.Request}, map[string]string{source.Current.Request: source.Current.Terminal})
 			})
 		})
 	}
 }
 
-func replayWallConnectorActiveOperand(t *testing.T, ops []tesla.FC100Operation, replies map[string]string) {
+func replayWallConnectorActiveOperand(t *testing.T, ops []tesla.FC100Operation, requests []string, replies map[string]string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -148,16 +150,18 @@ func replayWallConnectorActiveOperand(t *testing.T, ops []tesla.FC100Operation, 
 		t.Fatal(err)
 	}
 	defer instance.Stop(context.Background())
-	seen := make(map[string]bool, len(ops))
-	for range ops {
+	var previousReceipt uint64
+	for _, request := range requests {
 		select {
 		case observed := <-results:
-			reply, ok := replies[observed.request]
-			if !ok || seen[observed.request] || observed.err != nil || !observed.receipt.IntegrityValid || len(observed.terminal) < 8 || observed.terminal[4:len(observed.terminal)-4] != reply || observed.receipt.ReceiptWall.IsZero() {
-				t.Fatalf("indexed exchange failed (%s): terminal %s, error %v", observed.request, observed.terminal, observed.err)
+			reply := replies[request]
+			if observed.request != request || observed.err != nil || !observed.receipt.IntegrityValid ||
+				len(observed.terminal) < 8 || observed.terminal[4:len(observed.terminal)-4] != reply ||
+				observed.receipt.ReceiptWall.IsZero() || observed.receipt.RequestID <= previousReceipt {
+				t.Fatalf("expected request %s and terminal %s, observed %+v", request, reply, observed)
 			}
-			seen[observed.request] = true
-			t.Logf("accepted request=%s terminal=%s evidence generation=%d id=%d", observed.request, reply, observed.receipt.Generation, observed.receipt.RequestID)
+			previousReceipt = observed.receipt.RequestID
+			t.Logf("accepted request=%s terminal=%s evidence generation=%d id=%d", request, reply, observed.receipt.Generation, previousReceipt)
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
