@@ -1,5 +1,5 @@
 {
-  "provenance": "Synthetic vectors. Meter points use the Model 203 layout and meter replay expectations; EMMA exchanges are hand-authored from the managed factory register-image fixture. No device captures.",
+  "provenance": "Synthetic vectors. Meter points use the Model 203 layout and meter replay expectations; EMMA exchanges are hand-authored from the managed factory register-image fixture. Battery limits use the MA-V200 managed storage fixture and independently specified command and reread exchanges. No device captures.",
   "meter": {
     "unit": 1,
     "position": 2,
@@ -76,5 +76,19 @@
       "storage.state.soc": "3/5 unit.ratio",
       "pv.system.active_power": "2500 unit.watt"
     }
-  }
+  },
+  "battery_limits": [
+    {
+      "operation": "storage.operation.set_charge_limit",
+      "write": "3/10b88f00020400001194",
+      "read": "3/03b88f0002",
+      "reply": "030400001194"
+    },
+    {
+      "operation": "storage.operation.set_discharge_limit",
+      "write": "3/10b89100020400001194",
+      "read": "3/03b8910002",
+      "reply": "030400001194"
+    }
+  ]
 }

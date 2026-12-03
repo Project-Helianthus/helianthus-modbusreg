@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/operation"
@@ -430,4 +432,162 @@ func (p *smartLoggerLimitPeer) serve(peer net.Conn) error {
 			return nil
 		}
 	}
+}
+
+type batteryLimitVector struct {
+	Operation semreg.DefinitionID
+	Write     string
+	Read      string
+	Reply     string
+}
+
+func TestManagedHuaweiBatteryLimitsConfirmBothRegisters(t *testing.T) {
+	const replayBudget = 3 * time.Minute
+	ctx, cancel := context.WithTimeout(context.Background(), replayBudget)
+	t.Cleanup(cancel)
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	replies := make(chan error, 1)
+	wire := huaweiBatteryLimitReplies(t)
+	expected := loadNewFeedVectors(t).BatteryLimits
+	if len(expected) != 2 || expected[0].Operation == expected[1].Operation {
+		t.Fatal("fixture must exercise both Huawei battery limits")
+	}
+	go func() {
+		peer, err := listener.Accept()
+		if err != nil {
+			replies <- err
+			return
+		}
+		defer func() { _ = peer.Close() }()
+		deadline, _ := ctx.Deadline()
+		if err := peer.SetDeadline(deadline); err != nil {
+			replies <- err
+			return
+		}
+		replies <- serveHuaweiBatteryLimit(peer, wire, expected)
+	}()
+	config := sunSpecReplayConfig(t, listener, 3, time.Hour)
+	config.Instance = "logger-battery-limits"
+	config.Options = json.RawMessage(`{
+		"label":"battery-east","family":"huawei.smartlogger","units":[3],
+		"pacing":{"cycle":3600000000000,"backoff_floor":1000000000,"backoff_ceiling":30000000000},
+		"huawei_storage":{"system":"storage-east","batteries":[{"unit":3,"battery":"battery-east"}],
+		  "freshness":{"policy_id":"test.storage","version":"1.0.0","fresh_for_ns":"60000000000",
+		     "retain_for_ns":"120000000000","max_wall_uncertainty_ns":"0"}}
+	}`)
+	session := startManagedFeedWithOptions(t, ctx, config, runtime.HostOptions{RetainedObservationCapacity: 118, StartupBudget: replayBudget})
+	for _, vector := range expected {
+		id := vector.Operation
+		refused := invokeLimitCommand(t, ctx, session, id, semreg.Decimal{Coefficient: "5", Exponent10: 9})
+		if refused.Delivery != operation.DeliveryNotSent {
+			t.Fatalf("%s overflow reached delivery: %+v", id, refused)
+		}
+		result := invokeLimitCommand(t, ctx, session, id, semreg.Decimal{Coefficient: "45", Exponent10: 2})
+		if result.KernelOutcome != operation.OutcomeApplied {
+			t.Fatalf("%s did not confirm the requested power: %+v", id, result)
+		}
+	}
+	select {
+	case err := <-replies:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+// These are synthetic startup replies for the same MA-V200 card selection
+// used in the registry's managed storage fixture. Exact limit requests and
+// their later readbacks are asserted independently of the monitoring plan.
+func huaweiBatteryLimitReplies(t *testing.T) map[string]string {
+	t.Helper()
+	const model, software = "SUN2000-12K-MAP0", "V200R024C00SPC100"
+	object := func(id byte, value string) []byte {
+		return append([]byte{id, byte(len(value))}, value...)
+	}
+	page := []byte{0x2b, 0x0e, 3, 3, 0, 0, 3}
+	page = append(page, 0x87, 1, 2)
+	page = append(page, object(0x88, "1=Smart Logger;2=V300R023C10SPC620;5=0;8=SmartLogger")...)
+	page = append(page, object(0x89, "1="+model+";2="+software+";5=3;8=SUN2000")...)
+	basic := []byte{0x2b, 0x0e, 1, 1, 0, 0, 3}
+	basic = append(basic, object(0, "HUAWEI")...)
+	basic = append(basic, object(1, "Smart Logger")...)
+	basic = append(basic, object(2, "V300R023C10SPC620")...)
+	reply := map[string]string{
+		"0/03fff10001": "03020007", "0/2b0e0387": hex.EncodeToString(page),
+		"0/2b0e0100":   hex.EncodeToString(basic),
+		"0/039e490006": "030c00000064000000c80000012c", "0/039e700004": "030800000190000001f4",
+		"3/0375760001": "030203ee",
+	}
+	for addr, identity := range map[uint16]string{30000: model, 30050: software, 30035: software} {
+		payload := make([]byte, 32)
+		payload[0], payload[1] = 3, 30
+		copy(payload[2:], identity)
+		reply[fmt.Sprintf("3/03%04x000f", addr)] = hex.EncodeToString(payload)
+	}
+	profiles, err := huawei.CatalogMonitoringProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, profile := range profiles {
+		if profile.Card() != "MA-V200" {
+			continue
+		}
+		for _, step := range profile.Plan(3) {
+			payload := make([]byte, 2+2*step.Quantity)
+			payload[0], payload[1] = 3, byte(2*step.Quantity)
+			if step.Offset == 37000 {
+				binary.BigEndian.PutUint16(payload[2:], 2)
+				binary.BigEndian.PutUint16(payload[8:], 5120)
+				binary.BigEndian.PutUint16(payload[10:], 600)
+			}
+			reply[fmt.Sprintf("3/03%04x%04x", step.Offset, step.Quantity)] = hex.EncodeToString(payload)
+		}
+	}
+	return reply
+}
+
+func serveHuaweiBatteryLimit(peer net.Conn, wire map[string]string, expected []batteryLimitVector) error {
+	header := make([]byte, 7)
+	writes, reads := 0, 0
+	for reads < len(expected) {
+		if _, err := io.ReadFull(peer, header); err != nil {
+			return err
+		}
+		length := int(binary.BigEndian.Uint16(header[4:6])) - 1
+		if length < 1 || length > 253 {
+			return fmt.Errorf("invalid Huawei battery request size %d", length)
+		}
+		request := make([]byte, length)
+		if _, err := io.ReadFull(peer, request); err != nil {
+			return err
+		}
+		key := fmt.Sprintf("%d/%x", header[6], request)
+		response := wire[key]
+		switch {
+		case request[0] == 16:
+			if writes != reads || writes >= len(expected) || key != expected[writes].Write {
+				return fmt.Errorf("unexpected Huawei battery write %d: %s", writes+1, key)
+			}
+			response = hex.EncodeToString(request[:5])
+			writes++
+		case reads < writes && key == expected[reads].Read:
+			response = expected[reads].Reply
+			reads++
+		}
+		raw, err := hex.DecodeString(response)
+		if response == "" || err != nil {
+			return fmt.Errorf("no Huawei battery response for %s", key)
+		}
+		binary.BigEndian.PutUint16(header[4:6], uint16(1+len(raw)))
+		if _, err := peer.Write(append(header, raw...)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

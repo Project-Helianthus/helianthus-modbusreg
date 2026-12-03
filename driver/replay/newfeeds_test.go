@@ -132,8 +132,9 @@ type managerFeedVector struct {
 }
 
 type newFeedVectors struct {
-	Meter   meterFeedVector
-	Manager managerFeedVector
+	Meter         meterFeedVector
+	Manager       managerFeedVector
+	BatteryLimits []batteryLimitVector `json:"battery_limits"`
 }
 
 func loadNewFeedVectors(t *testing.T) newFeedVectors {
@@ -151,12 +152,17 @@ func loadNewFeedVectors(t *testing.T) newFeedVectors {
 
 func startManagedFeed(t *testing.T, ctx context.Context, config semdriver.Config) semdriver.Session {
 	t.Helper()
+	return startManagedFeedWithOptions(t, ctx, config, runtime.HostOptions{})
+}
+
+func startManagedFeedWithOptions(t *testing.T, ctx context.Context, config semdriver.Config, options runtime.HostOptions) semdriver.Session {
+	t.Helper()
 	factory := sunSpecReplaySessionFactory{
 		Factory: new(modbus.Factory), ready: make(chan semdriver.Session, 1), stopped: make(chan semdriver.CloseReport, 1),
 	}
 	installation := life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: "modbusreg", Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}}}
-	host, err := runtime.OpenHost(ctx, installation, runtime.HostOptions{}, factory)
+	host, err := runtime.OpenHost(ctx, installation, options, factory)
 	if err != nil {
 		t.Fatal(err)
 	}
