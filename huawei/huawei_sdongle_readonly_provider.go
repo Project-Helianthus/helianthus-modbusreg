@@ -24,8 +24,8 @@ const (
 // including the refusal of basic identification at the gateway unit, and the
 // child's admission reads the model identifier, the software text and the
 // firmware text at the child unit, before the M1 series groups are read there
-// once its catalog decision selects the M1 series row. Only the gateway unit
-// and the observed child unit are addressed. The two plant power groups are
+// once its catalog decision selects the M1 series row. The provider addresses
+// the gateway unit and its configured child units. The two plant power groups are
 // read at the gateway after its identity or guard is confirmed. Meter groups
 // are read at the admitted inverter child. Do not copy it.
 type SDongleReadOnlyProvider struct {
