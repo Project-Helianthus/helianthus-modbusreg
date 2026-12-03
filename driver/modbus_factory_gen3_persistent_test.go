@@ -80,7 +80,12 @@ func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { instance.Stop(context.Background()) })
-	waitChargerCurrent(t, ctx, charger.reader.Load())
+	active := charger.reader.Load()
+	waitChargerCurrent(t, ctx, active)
+	prior, ok := active.View().Fact(reader.ElementConfiguredCurrent)
+	if !ok || prior.Amps != 32 {
+		t.Fatalf("initial t28 configured current = %+v, want 32 A", prior)
+	}
 	if session.method == nil {
 		t.Fatal("configured method was not registered")
 	}
@@ -92,7 +97,7 @@ func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
 			reply.Native.ReturnedMaxOutputCurrentAmps != tc.Returned || reply.PublicationError != "" || len(reply.RequestADU) == 0 || len(reply.ResponseADUs) != 2 {
 			t.Fatalf("%s result: %+v", tc.Identity, reply)
 		}
-		current, ok := charger.reader.Load().View().Fact(reader.ElementConfiguredCurrent)
+		current, ok := active.View().Fact(reader.ElementConfiguredCurrent)
 		if !ok || current.Amps != uint32(tc.Returned) {
 			t.Fatalf("configured current = %+v, want returned %d A", current, tc.Returned)
 		}
@@ -144,7 +149,11 @@ func readPersistentReplay(t *testing.T) []persistentReplayCase {
 
 func persistentReplayResponse(t *testing.T, cases []persistentReplayCase) func(modbus.PrivateFunctionRequest) ([]byte, bool) {
 	t.Helper()
-	payloads := map[string][]byte{}
+	read, err := tesla.BuildTeslaFC100OperationRequest(tesla.HSCFC100OperationCompatibilityV1, tesla.FC100OperationWCGetProvisional, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payloads := map[string][]byte{string(read.Payload()): provisionalReadbackPayload(12)}
 	for _, tc := range cases {
 		request, err := hex.DecodeString(tc.RequestHex)
 		if err != nil {
