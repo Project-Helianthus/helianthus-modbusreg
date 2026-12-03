@@ -38,7 +38,7 @@ type BMSRawWord struct {
 // topology and extension view of one typed BMS observation.
 // Conditions holds only bits the contract names as warning, protection or
 // error. The public contract names none of those bits, so Conditions is empty
-// and those words stay in RawWords.
+// and those words stay in RawWords. Flags includes the Error byte validity.
 type BMSStatusWords struct {
 	Conditions     []BMSNamedBit
 	Flags          []BMSNamedBit
@@ -48,6 +48,8 @@ type BMSStatusWords struct {
 	RawBits        []BMSRawBit
 	RawWords       []BMSRawWord
 }
+
+const growattBMSErrorValid = 1 << 2
 
 // bmsConditionRow is a documented warning, protection or error bit.
 // The public BMS contract names no such bit; the slice stays empty.
@@ -129,6 +131,12 @@ func growattBMSStatusWords(wordsByOffset map[uint16][]uint16) BMSStatusWords {
 				out.RawBits = append(out.RawBits, BMSRawBit{Offset: 0x001F, Bit: bit, Word: word})
 			}
 		}
+	}
+	if len(status) > 0x0013-0x000d {
+		word := status[0x0013-0x000d]
+		out.Flags = append(out.Flags, BMSNamedBit{
+			Offset: 0x0013, Bit: 2, Name: "error_byte_valid", Set: word&growattBMSErrorValid != 0,
+		})
 	}
 	for _, row := range growattBMSConditionRows {
 		word := growattBMSWordAt(status, extension, tail, row.Offset)

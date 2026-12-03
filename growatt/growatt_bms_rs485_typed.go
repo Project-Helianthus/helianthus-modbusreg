@@ -89,7 +89,7 @@ func DecodeGrowattBMSTypedReadOnlyStatus(input BMSReadOnlyInput) (BMSTypedReadOn
 	if temperature < -127 || temperature > 127 {
 		return BMSTypedReadOnlyStatus{}, fmt.Errorf("growatt BMS typed temperature is invalid")
 	}
-	operatingState, ok := growattBMSOperatingState(uint8(stateWord))
+	operatingState, ok := growattBMSOperatingState(uint8(stateWord &^ growattBMSErrorValid))
 	if !ok {
 		return BMSTypedReadOnlyStatus{}, fmt.Errorf("growatt BMS typed operating state is invalid")
 	}
