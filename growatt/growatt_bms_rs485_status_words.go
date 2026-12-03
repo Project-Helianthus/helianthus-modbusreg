@@ -8,8 +8,8 @@ type BMSNamedBit struct {
 	Set    bool
 }
 
-// BMSRawBit is a bit the BMS contract does not define. Offset and Bit keep
-// its position; the word is the native register value.
+// BMSRawBit is a set bit whose meaning or applicability is unresolved.
+// Offset and Bit keep its position in the original register word.
 type BMSRawBit struct {
 	Offset uint16
 	Bit    uint8
@@ -36,9 +36,9 @@ type BMSRawWord struct {
 
 // BMSStatusWords is the warning, protection, error, status, capability,
 // topology and extension view of one typed BMS observation.
-// Conditions holds only bits the contract names as warning, protection or
-// error. The public contract names none of those bits, so Conditions is empty
-// and those words stay in RawWords. Flags includes the Error byte validity.
+// Conditions holds observed, applicable warnings, protection and extension
+// faults with documented state encodings. Flags includes Error byte validity.
+// RawWords keeps the original condition, status and error words.
 type BMSStatusWords struct {
 	Conditions     []BMSNamedBit
 	Flags          []BMSNamedBit
@@ -49,18 +49,38 @@ type BMSStatusWords struct {
 	RawWords       []BMSRawWord
 }
 
-const growattBMSErrorValid = 1 << 2
-
-// bmsConditionRow is a documented warning, protection or error bit.
-// The public BMS contract names no such bit; the slice stays empty.
-type bmsConditionRow struct {
-	Offset uint16
-	Bit    uint8
-	Name   string
+// The Growatt 1xSxxP ESS V2.02 Warning Code and FaultCodeTab1/2 tables
+// define clear at 0 and the named condition at 1 for these bits.
+var growattBMSConditionWords = []struct {
+	offset uint16
+	names  []string
+}{
+	{0x0022, []string{
+		"cell_overvoltage_warning", "cell_undervoltage_warning",
+		"pack_overvoltage_warning", "pack_undervoltage_warning",
+		"discharge_overcurrent_warning", "charge_overcurrent_warning",
+		"discharge_overtemperature_warning", "discharge_undertemperature_warning",
+		"charge_overtemperature_warning", "charge_undertemperature_warning",
+		"mosfet_overtemperature_warning", "ambient_overtemperature_warning",
+		"ambient_undertemperature_warning", "low_pack_voltage_shutdown_warning",
+	}},
+	{0x0107, []string{
+		"external_can_communication_fault", "internal_can_communication_fault",
+		"low_state_of_charge_level_one_fault", "low_state_of_charge_level_two_fault",
+		"short_circuit_fault", "precharge_fault",
+		"external_rs485_communication_fault", "internal_serial_communication_fault",
+		"leakage_current_fault", "frontend_chip_fault",
+		"main_power_supply_fault", "sensor_power_supply_fault",
+		"eeprom_fault", "real_time_clock_fault", "cell_missing_fault", "temperature_sample_missing_fault",
+	}},
+	{0x0108, []string{
+		"pack_voltage_sample_fault", "pack_current_sample_fault", "load_voltage_sample_fault",
+		"external_flash_fault", "calibration_parameter_load_fault",
+		"charge_mosfet_close_fault", "charge_mosfet_open_fault",
+		"discharge_mosfet_close_fault", "discharge_mosfet_open_fault",
+		"mosfet_overtemperature_protection", "mosfet_overtemperature_warning",
+	}},
 }
-
-// growattBMSConditionRows is the warning, protection and error bit table.
-var growattBMSConditionRows = []bmsConditionRow{}
 
 // bmsExtensionRow is one extension word. Num and Den are the scale as a
 // rational multiplier. Opaque rows have no scale.
@@ -132,15 +152,13 @@ func growattBMSStatusWords(wordsByOffset map[uint16][]uint16) BMSStatusWords {
 			}
 		}
 	}
-	if len(status) > 0x0013-0x000d {
-		word := status[0x0013-0x000d]
-		out.Flags = append(out.Flags, BMSNamedBit{
-			Offset: 0x0013, Bit: 2, Name: "error_byte_valid", Set: word&growattBMSErrorValid != 0,
-		})
+	if word, observed := growattBMSWordAt(status, extension, tail, 0x0013); observed {
+		out.Flags = append(out.Flags, BMSNamedBit{Offset: 0x0013, Bit: 2, Name: "error_byte_valid", Set: word&(1<<2) != 0})
 	}
-	for _, row := range growattBMSConditionRows {
-		word := growattBMSWordAt(status, extension, tail, row.Offset)
-		out.Conditions = append(out.Conditions, BMSNamedBit{Offset: row.Offset, Bit: row.Bit, Name: row.Name, Set: word&(1<<row.Bit) != 0})
+	for _, entry := range growattBMSConditionWords {
+		if word, observed := growattBMSWordAt(status, extension, tail, entry.offset); observed {
+			out.appendConditionWord(entry.offset, word, entry.names)
+		}
 	}
 	if len(extension) > 0x0109-0x0100 {
 		word := extension[0x0109-0x0100]
@@ -149,7 +167,7 @@ func growattBMSStatusWords(wordsByOffset map[uint16][]uint16) BMSStatusWords {
 		}
 	}
 	for _, row := range growattBMSExtensionRows {
-		word := growattBMSWordAt(status, extension, tail, row.Offset)
+		word, _ := growattBMSWordAt(status, extension, tail, row.Offset)
 		if row.Opaque {
 			out.RawWords = append(out.RawWords, BMSRawWord{Offset: row.Offset, Name: row.Name, Word: word})
 			continue
@@ -161,15 +179,41 @@ func growattBMSStatusWords(wordsByOffset map[uint16][]uint16) BMSStatusWords {
 	return out
 }
 
-func growattBMSWordAt(status, extension, tail []uint16, offset uint16) uint16 {
+func (out *BMSStatusWords) appendConditionWord(offset, word uint16, names []string) {
+	raw := word
+	firstBit := 0
+	if offset == 0x0022 {
+		// Voltage warnings use the qualified LFP and ternary-lithium
+		// branch. Later warnings have no individual chemistry qualifier.
+		chemistry := word >> 14
+		if chemistry >= 2 {
+			firstBit = 4
+		}
+		if chemistry < 3 {
+			raw &^= 0xc000
+		}
+	}
+	for index, name := range names[firstBit:] {
+		bit := uint8(firstBit + index)
+		out.Conditions = append(out.Conditions, BMSNamedBit{Offset: offset, Bit: bit, Name: name, Set: word&(1<<bit) != 0})
+		raw &^= 1 << bit
+	}
+	for bit := uint8(0); bit < 16; bit++ {
+		if raw&(1<<bit) != 0 {
+			out.RawBits = append(out.RawBits, BMSRawBit{Offset: offset, Bit: bit, Word: word})
+		}
+	}
+}
+
+func growattBMSWordAt(status, extension, tail []uint16, offset uint16) (uint16, bool) {
 	switch {
 	case offset >= 0x000d && int(offset-0x000d) < len(status):
-		return status[offset-0x000d]
+		return status[offset-0x000d], true
 	case offset >= 0x0100 && int(offset-0x0100) < len(extension):
-		return extension[offset-0x0100]
+		return extension[offset-0x0100], true
 	case offset >= 0x010d && int(offset-0x010d) < len(tail):
-		return tail[offset-0x010d]
+		return tail[offset-0x010d], true
 	default:
-		return 0
+		return 0, false
 	}
 }

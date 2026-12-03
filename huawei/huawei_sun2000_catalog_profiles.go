@@ -62,8 +62,9 @@ type catalogField struct {
 }
 
 type catalogRegisterFile struct {
-	Card string               `json:"card"`
-	Rows []catalogRegisterRow `json:"rows"`
+	Card    string               `json:"card"`
+	Edition string               `json:"edition"`
+	Rows    []catalogRegisterRow `json:"rows"`
 }
 
 type catalogRegisterRow struct {
