@@ -2,6 +2,7 @@ package growatt
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -26,6 +27,42 @@ func TestGrowattBMSStatusWordsNamedConditions(t *testing.T) {
 		if !found {
 			t.Fatalf("bit %s was not named", row.Name)
 		}
+	}
+}
+
+func TestGrowattBMSErrorValidityFlagIsSeparateFromOperatingState(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		word uint16
+		set  bool
+	}{
+		{"valid", 0x0006, true},
+		{"invalid", 0x0002, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			input := validGrowattBMSTypedReadOnlyInput()
+			growattBMSSetWord(&input, 0x0013, test.word)
+			const rawError = 0x8731
+			growattBMSSetWord(&input, 0x0014, rawError)
+			status, err := DecodeGrowattBMSTypedReadOnlyStatus(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status.OperatingState != BMSStateCharging {
+				t.Fatalf("operating state = %q, want charging", status.OperatingState)
+			}
+			want := BMSNamedBit{Offset: 0x0013, Bit: 2, Name: "error_byte_valid", Set: test.set}
+			if !slices.Contains(status.StatusWords.Flags, want) || len(status.StatusWords.Conditions) != 0 {
+				t.Fatalf("flags %#v, conditions %#v, want flag %#v and no error interpretation", status.StatusWords.Flags, status.StatusWords.Conditions, want)
+			}
+			if raw, ok := bmsRawWord(status.StatusWords.RawWords, 0x0014); !ok || raw.Word != rawError {
+				t.Fatalf("raw error word %#v, want %#04x", raw, rawError)
+			}
+		})
+	}
+	withoutStatus := make([]uint16, 0x0013-0x000d)
+	if got := growattBMSStatusWords(map[uint16][]uint16{0x000d: withoutStatus}); len(got.Flags) != 0 {
+		t.Fatalf("missing status word produced %#v", got.Flags)
 	}
 }
 
