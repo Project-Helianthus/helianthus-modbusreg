@@ -3,10 +3,12 @@ package replay
 import (
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -286,5 +288,146 @@ func verifyStorageLimitWire(t *testing.T, events <-chan limitWireEvent, rate, mo
 	want := [][2]int{{rate, 500}, {mode, int(expectedMode)}}
 	if !slices.Equal(writes, want) || lastRead[rate] != 500 || lastRead[mode] != expectedMode {
 		t.Fatalf("storage writes = %v, want %v; final readbacks = %v", writes, want, lastRead)
+	}
+}
+
+func TestManagedSmartLoggerLimitsUseQualifiedChild(t *testing.T) {
+	reply := smartLoggerLimitIdentification(t)
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	t.Cleanup(cancel)
+
+	// These are the FC16 requests for the qualified unit 1 M3 profile at
+	// 4500 W. The logger's routed write and re-read keep the child unit.
+	writes := []string{"109cbe00020400001194", "10b9370001020006", "10b93800020400001194"}
+	server := &smartLoggerLimitPeer{reply: reply, expected: writes}
+	served := make(chan error, 1)
+	go func() {
+		peer, err := listener.Accept()
+		if err != nil {
+			served <- err
+			return
+		}
+		defer func() { _ = peer.Close() }()
+		served <- server.serve(peer)
+	}()
+
+	config := sunSpecReplayConfig(t, listener, 1, time.Hour)
+	config.Instance = "logger-limits"
+	config.Options = json.RawMessage(`{
+		"label":"alpha","family":"huawei.smartlogger","units":[1],
+		"pacing":{"cycle":3600000000000,"backoff_floor":1000000000,"backoff_ceiling":30000000000},
+		"pv":{"system":"solar-east","freshness":{"policy_id":"test.solar","version":"1.0.0",
+		   "fresh_for_ns":"60000000000","retain_for_ns":"120000000000","max_wall_uncertainty_ns":"0"}}
+	}`)
+	session := startManagedFeed(t, ctx, config)
+	for _, id := range []semreg.DefinitionID{"pv.operation.set_active_power_limit", "pv.operation.set_export_limit"} {
+		refused := invokeLimitCommand(t, ctx, session, id, semreg.Decimal{Coefficient: "5", Exponent10: 9})
+		if refused.Delivery != operation.DeliveryNotSent {
+			t.Fatalf("%s overflow reached delivery: %+v", id, refused)
+		}
+		result := invokeLimitCommand(t, ctx, session, id, semreg.Decimal{Coefficient: "45", Exponent10: 2})
+		if result.KernelOutcome != operation.OutcomeApplied {
+			t.Fatalf("%s did not confirm the requested power: %+v", id, result)
+		}
+	}
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+// The startup exchanges are the existing sanitized MM07 donor. The limit
+// requests and replacement readbacks are synthetic companion exchanges.
+func smartLoggerLimitIdentification(t *testing.T) map[string]string {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/logger-tcp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var startup struct {
+		Sends []struct {
+			Step string
+			Unit byte
+			PDU  string `json:"pdu_hex"`
+		}
+		Acquisitions []struct {
+			PDU string `json:"response_pdu_hex"`
+		}
+	}
+	if err := json.Unmarshal(raw, &startup); err != nil {
+		t.Fatal(err)
+	}
+	reply := map[string]string{
+		"0/039e490006": "8302", "0/039e700004": "8302",
+		"1/039cbe0002": "030400001388", "1/03b9380002": "030400001388",
+		"1/03b9370001": "03020006",
+	}
+	for index, send := range startup.Sends {
+		if send.Step == "refresh-identification" && startup.Acquisitions[index].PDU != "" {
+			reply[fmt.Sprintf("%d/%s", send.Unit, send.PDU)] = startup.Acquisitions[index].PDU
+		}
+	}
+	return reply
+}
+
+type smartLoggerLimitPeer struct {
+	reply    map[string]string
+	expected []string
+	writes   int
+}
+
+func (p *smartLoggerLimitPeer) serve(peer net.Conn) error {
+	header := make([]byte, 7)
+	for {
+		if _, err := io.ReadFull(peer, header); err != nil {
+			return err
+		}
+		length := int(binary.BigEndian.Uint16(header[4:6])) - 1
+		if length < 1 || length > 253 {
+			return fmt.Errorf("invalid logger request size %d", length)
+		}
+		request := make([]byte, length)
+		if _, err := io.ReadFull(peer, request); err != nil {
+			return err
+		}
+		pdu := hex.EncodeToString(request)
+		key := fmt.Sprintf("%d/%s", header[6], pdu)
+		wire := p.reply[key]
+		if request[0] == 16 {
+			if header[6] != 1 || p.writes >= len(p.expected) || pdu != p.expected[p.writes] {
+				return fmt.Errorf("unexpected logger write number %d: %s", p.writes+1, key)
+			}
+			wire = pdu[:10]
+			p.writes++
+			switch p.writes {
+			case 1:
+				p.reply["1/039cbe0002"] = "030400001194"
+			case 3:
+				p.reply["1/03b9380002"] = "030400001194"
+			}
+		}
+		if wire == "" {
+			return fmt.Errorf("no scripted logger response for %s", key)
+		}
+		response, err := hex.DecodeString(wire)
+		if err != nil {
+			return err
+		}
+		binary.BigEndian.PutUint16(header[4:6], uint16(1+len(response)))
+		if _, err := peer.Write(append(header, response...)); err != nil {
+			return err
+		}
+		if p.writes == len(p.expected) && key == "1/03b9380002" {
+			return nil
+		}
 	}
 }
