@@ -152,6 +152,10 @@ func decodeWCLifetimeEnergy(field WCVitalsField[[]byte]) (WCVitalsField[WCLifeti
 	if err != nil {
 		return WCVitalsField[WCLifetimeAccumulatedEnergy]{}, err
 	}
+	accumulation := wcVitalsVarint(fields[2])
+	if accumulation > math.MaxInt32 && accumulation < math.MaxUint64-math.MaxInt32 {
+		return WCVitalsField[WCLifetimeAccumulatedEnergy]{}, fmt.Errorf("WC lifetime accumulation type is outside int32 range")
+	}
 	period, err := decodeWCVitalsMember(fields[3], map[uint64]uint8{1: 0}, func(value WCVitalsField[[]byte]) (WCVitalsField[uint64], error) {
 		return wcVitalsInteger[uint64](value), nil
 	})

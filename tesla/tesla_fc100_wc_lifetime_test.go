@@ -132,11 +132,13 @@ func TestWCLifetimeReplayPreservesQualifiedCounterPresence(t *testing.T) {
 
 func TestWCLifetimeReplayRejectsMalformedKnownMembers(t *testing.T) {
 	for name, body := range map[string][]byte{
-		"duplicate lifetime": {0x1a, 0, 0x1a, 0},
-		"counter overflow":   {0x1a, 6, 0x10, 0x80, 0x80, 0x80, 0x80, 0x10},
-		"energy wrong wire":  {0x1a, 4, 0x52, 2, 0x08, 0},
-		"duplicate energy":   {0x1a, 4, 0x52, 0, 0x52, 0},
-		"malformed unknown":  {0x1a, 2, 0x62, 4},
+		"duplicate lifetime":          {0x1a, 0, 0x1a, 0},
+		"counter overflow":            {0x1a, 6, 0x10, 0x80, 0x80, 0x80, 0x80, 0x10},
+		"accumulation overflow":       {0x1a, 8, 0x52, 6, 0x10, 0x81, 0x80, 0x80, 0x80, 0x10},
+		"accumulation truncated sign": {0x1a, 8, 0x52, 6, 0x10, 0xff, 0xff, 0xff, 0xff, 0x0f},
+		"energy wrong wire":           {0x1a, 4, 0x52, 2, 0x08, 0},
+		"duplicate energy":            {0x1a, 4, 0x52, 0, 0x52, 0},
+		"malformed unknown":           {0x1a, 2, 0x62, 4},
 	} {
 		t.Run(name, func(t *testing.T) {
 			payload := wallConnectorTerminalPayload(0x22, body)
@@ -148,6 +150,18 @@ func TestWCLifetimeReplayRejectsMalformedKnownMembers(t *testing.T) {
 				t.Fatalf("opaque compatibility path = %+v, %v", replay, err)
 			}
 		})
+	}
+}
+
+func TestWCLifetimeReplayPreservesNegativeAccumulationType(t *testing.T) {
+	body := []byte{0x1a, 13, 0x52, 11, 0x10, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01}
+	replay, err := DecodeWCLifetimeReplayForFirmware(wallConnectorTerminalPayload(0x22, body), "26.42.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, ok := replay.LifetimeStats()
+	if !ok || !stats.ChargingEnergy.Present || stats.ChargingEnergy.Value.AccumulationType != (WCVitalsField[int32]{Value: -1, Present: true}) {
+		t.Fatalf("negative accumulation type was not preserved: %+v", stats)
 	}
 }
 
