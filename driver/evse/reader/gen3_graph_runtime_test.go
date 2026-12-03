@@ -294,10 +294,32 @@ func TestNothingPendingLeavesTheBatchWithoutGraphMembers(t *testing.T) {
 	if len(withGraph.IdentityLinkUpserts) != 1 || withGraph.IdentityLinkUpserts[0].Resource == nil {
 		t.Fatal("configured graph lacks its binding anchor")
 	}
-	for i, service := range withGraph.ServiceUpserts {
-		if service.Resource == nil || plain.ServiceUpserts[i].Resource != nil {
-			t.Fatalf("unexpected resource scope for %s", service.Definition.ID)
+	stripped := withGraph
+	stripped.ResourceUpserts, stripped.RelationUpserts, stripped.BatchDigest = nil, nil, ""
+	stripped.IdentityLinkUpserts = plain.IdentityLinkUpserts
+	stripped.ServiceUpserts = append([]semreg.ServiceInstance{}, withGraph.ServiceUpserts...)
+	for i := range stripped.ServiceUpserts {
+		if stripped.ServiceUpserts[i].Resource == nil {
+			t.Fatalf("missing resource scope for %s", stripped.ServiceUpserts[i].Definition.ID)
 		}
+		stripped.ServiceUpserts[i].Resource = nil
+	}
+	baseline := plain
+	baseline.BatchDigest = ""
+	plainValues := map[semreg.DefinitionID]*semreg.Value{}
+	for _, fact := range baseline.FactUpserts {
+		plainValues[fact.Key.FactID] = fact.Value
+	}
+	graphValues := map[semreg.DefinitionID]*semreg.Value{}
+	for _, fact := range stripped.FactUpserts {
+		graphValues[fact.Key.FactID] = fact.Value
+	}
+	if len(stripped.FactUpserts) != len(baseline.FactUpserts) || !bytes.Equal(mustJSON(t, plainValues), mustJSON(t, graphValues)) {
+		t.Fatal("configured graph changed observation values")
+	}
+	stripped.FactUpserts, baseline.FactUpserts = nil, nil
+	if !bytes.Equal(mustJSON(t, stripped), mustJSON(t, baseline)) {
+		t.Fatal("the graph changed more than resources, relations and their scopes")
 	}
 
 	pub := graphPublication()
