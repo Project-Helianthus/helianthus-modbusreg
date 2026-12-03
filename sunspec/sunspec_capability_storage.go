@@ -1,8 +1,25 @@
 package sunspec
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 func projectStorage(model DecodedModel) (capabilityProjection, bool) {
+	// Model 124 mode is a required native read. A valid word with unnamed
+	// bits is still observed, but has no complete canonical bitfield.
+	if model.Key().ModelID == 124 {
+		for index, point := range model.facts {
+			if point.FieldID != "storage.control.mode" || point.Value.State() != ValueValid {
+				continue
+			}
+			if _, unnamed, ok := point.Value.Bitfield(); ok && unnamed != 0 {
+				model.facts = slices.Clone(model.facts)
+				model.facts[index].Required = false
+			}
+			break
+		}
+	}
 	return projectCapabilityPoints(model, "", "", func(point Fact) (string, string, MeterSignConvention) {
 		if !strings.HasPrefix(point.FieldID, "storage.") {
 			return "", "", ""
