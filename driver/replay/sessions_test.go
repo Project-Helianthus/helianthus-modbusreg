@@ -59,12 +59,11 @@ type sunSpecReplayIncarnation struct {
 }
 
 type sunSpecReplayPhase struct {
-	name        string
-	expected    []sunSpecReplayRead
-	patchIndex  int
-	patch       []byte
-	revision    semreg.Uint64
-	initialRead chan struct{}
+	name       string
+	expected   []sunSpecReplayRead
+	patchIndex int
+	patch      []byte
+	revision   semreg.Uint64
 }
 
 func TestSunSpecSessions(t *testing.T) {
@@ -100,7 +99,7 @@ func replaySunSpecSession(t *testing.T, source sunSpecReplaySession) {
 	replies := make(chan []sunSpecReplayRead, len(phases))
 	go serveSunSpecReplayPhases(ctx, listener, source.Input.Base, image, phases, replies)
 
-	factory := sunSpecReplaySessionFactory{Factory: new(modbus.Factory), ready: make(chan semdriver.Session, 1), stopped: make(chan semdriver.CloseReport, len(phases))}
+	factory := sunSpecReplaySessionFactory{Factory: new(modbus.Factory), ready: make(chan semdriver.Session, 1), stopped: make(chan semdriver.CloseReport, len(phases)), initial: make(chan sunSpecReplayInitial, len(phases))}
 	ref := life.Ref{Driver: "modbusreg", Instance: semdriver.InstanceKey(cfg.Instance)}
 	installation := life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: ref.Driver, Instance: ref.Instance, Enabled: true, Config: cfg}}}
@@ -138,8 +137,19 @@ func replaySunSpecSession(t *testing.T, source sunSpecReplaySession) {
 			t.Fatal(ctx.Err())
 		}
 		recorded := source.Publications[phase.name]
-		initialCut, initial := awaitSunSpecPublication(t, ctx, session, "1", previous.SourceEpochID)
-		close(phase.initialRead)
+		var observation sunSpecReplayInitial
+		select {
+		case observation = <-factory.initial:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if observation.err != nil {
+			t.Fatal(observation.err)
+		}
+		initialCut, initial := observation.cut, observation.candidate
+		if initial.SourceEpochID == nil || previous.SourceEpochID != nil && *initial.SourceEpochID == *previous.SourceEpochID {
+			t.Fatal("first cut lacks the successor epoch")
+		}
 		compareSunSpecPublication(t, source.Name+"/"+phase.name, recorded[0], initialCut)
 
 		select {
@@ -177,7 +187,7 @@ func sunSpecReplayPhases(t *testing.T, source sunSpecReplaySession) []sunSpecRep
 	t.Helper()
 	phases := make([]sunSpecReplayPhase, 0, len(source.Input.Incarnations))
 	for _, incarnation := range source.Input.Incarnations {
-		phase := sunSpecReplayPhase{name: incarnation.Name, revision: semreg.Uint64(fmt.Sprint(len(incarnation.Polls))), initialRead: make(chan struct{})}
+		phase := sunSpecReplayPhase{name: incarnation.Name, revision: semreg.Uint64(fmt.Sprint(len(incarnation.Polls)))}
 		if len(incarnation.Polls) > 1 && len(incarnation.Polls[1].Patches) > 0 {
 			patch := incarnation.Polls[1].Patches[0]
 			words, err := hex.DecodeString(patch.Words)
@@ -210,7 +220,7 @@ func serveSunSpecReplayPhases(ctx context.Context, listener net.Listener, base u
 		if err != nil {
 			return
 		}
-		actual := serveSunSpecSessionReads(ctx, peer, base, slices.Clone(image), phase)
+		actual := serveSunSpecSessionReads(peer, base, slices.Clone(image), phase)
 		replies <- actual
 		_, _ = io.Copy(io.Discard, peer)
 		_ = peer.Close()
@@ -271,16 +281,11 @@ func sunSpecWireOutputs(t *testing.T, reads []sunSpecReplayRead) map[string]json
 	return map[string]json.RawMessage{"acquisitions": acquisitions, "sends": sends}
 }
 
-func serveSunSpecSessionReads(ctx context.Context, peer net.Conn, base uint16, image []byte, phase sunSpecReplayPhase) []sunSpecReplayRead {
+func serveSunSpecSessionReads(peer net.Conn, base uint16, image []byte, phase sunSpecReplayPhase) []sunSpecReplayRead {
 	var reads []sunSpecReplayRead
 	request := make([]byte, 12)
 	for len(reads) < len(phase.expected) {
 		if phase.revision != "1" && len(reads) == len(phase.expected)/2 {
-			select {
-			case <-phase.initialRead:
-			case <-ctx.Done():
-				return reads
-			}
 			copy(image[phase.patchIndex*2:], phase.patch)
 		}
 		if _, err := io.ReadFull(peer, request); err != nil {
@@ -312,6 +317,7 @@ type sunSpecReplaySessionFactory struct {
 	*modbus.Factory
 	ready   chan semdriver.Session
 	stopped chan semdriver.CloseReport
+	initial chan sunSpecReplayInitial
 }
 
 func (f sunSpecReplaySessionFactory) Construct(ctx context.Context, plan semdriver.InstancePlan) (semdriver.Instance, error) {
@@ -319,16 +325,24 @@ func (f sunSpecReplaySessionFactory) Construct(ctx context.Context, plan semdriv
 	if err != nil {
 		return nil, err
 	}
-	return sunSpecReplaySessionInstance{Instance: instance, ready: f.ready, stopped: f.stopped}, nil
+	return sunSpecReplaySessionInstance{Instance: instance, ready: f.ready, stopped: f.stopped, initial: f.initial}, nil
 }
 
 type sunSpecReplaySessionInstance struct {
 	semdriver.Instance
 	ready   chan semdriver.Session
 	stopped chan semdriver.CloseReport
+	initial chan sunSpecReplayInitial
 }
 
 func (i sunSpecReplaySessionInstance) Start(ctx context.Context, session semdriver.Session) error {
+	if i.initial != nil {
+		identity, ok := session.(semdriver.ResourceIdentitySession)
+		if !ok {
+			return fmt.Errorf("replay host session lacks resource identity")
+		}
+		session = sunSpecReplayObservedSession{ResourceIdentitySession: identity, initial: i.initial}
+	}
 	if err := i.Instance.Start(ctx, session); err != nil {
 		return err
 	}
@@ -366,5 +380,77 @@ func (i sunSpecReplaySessionInstance) TerminalFailure() <-chan struct{} {
 	if source, ok := i.Instance.(semdriver.TerminalFailureSource); ok {
 		return source.TerminalFailure()
 	}
+	return nil
+}
+
+type sunSpecReplayInitial struct {
+	cut       semdriver.SemanticCut
+	candidate semreg.FactCandidate
+	err       error
+}
+
+// Capture the real first public cut on return from its Commit, before the
+// managed driver starts polling. The peer can advance its image at the
+// recorded acquisition boundary without holding a transport read open for
+// the host's asynchronous startup and the test's own snapshot reads.
+type sunSpecReplayObservedSession struct {
+	semdriver.ResourceIdentitySession
+	initial chan<- sunSpecReplayInitial
+}
+
+func (s sunSpecReplayObservedSession) Publisher() semdriver.Publisher {
+	return sunSpecReplayObservedPublisher{Publisher: s.ResourceIdentitySession.Publisher(), session: s}
+}
+
+type sunSpecReplayObservedPublisher struct {
+	semdriver.Publisher
+	session sunSpecReplayObservedSession
+}
+
+func (p sunSpecReplayObservedPublisher) Begin(ctx context.Context) (semdriver.PublicationTransaction, error) {
+	tx, err := p.Publisher.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &sunSpecReplayObservedTransaction{PublicationTransaction: tx, session: p.session}, nil
+}
+
+type sunSpecReplayObservedTransaction struct {
+	semdriver.PublicationTransaction
+	session sunSpecReplayObservedSession
+	initial bool
+}
+
+func (tx *sunSpecReplayObservedTransaction) Stage(batch semreg.PublicationBatch) error {
+	if err := tx.PublicationTransaction.Stage(batch); err != nil {
+		return err
+	}
+	for _, candidate := range batch.FactUpserts {
+		if candidate.Key.FactID == "pv.ac.aggregate_active_power" && candidate.Revision == "1" && candidate.Value != nil {
+			tx.initial = true
+		}
+	}
+	return nil
+}
+
+func (tx *sunSpecReplayObservedTransaction) Commit(ctx context.Context) error {
+	if err := tx.PublicationTransaction.Commit(ctx); err != nil {
+		return err
+	}
+	if !tx.initial {
+		return nil
+	}
+	cut, err := tx.session.SemanticInput().Capture(ctx, semdriver.Filter{})
+	result := sunSpecReplayInitial{cut: cut, err: err}
+	if err == nil {
+		for _, snapshot := range cut.Snapshots {
+			for _, fact := range snapshot.Facts {
+				if fact.Key.FactID == "pv.ac.aggregate_active_power" && len(fact.Candidates) == 1 {
+					result.candidate = fact.Candidates[0]
+				}
+			}
+		}
+	}
+	tx.session.initial <- result
 	return nil
 }
