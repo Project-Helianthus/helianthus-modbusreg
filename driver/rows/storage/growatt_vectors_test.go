@@ -126,6 +126,7 @@ func assertGrowattSpreadKeepsBothDiagnosticExtrema(t *testing.T, cells GrowattCe
 	t.Helper()
 	selector := RegisterSelector{wire.HoldingRegisters, 0x0071, 32}
 	a := storageInput(selector, "pack", "resource:synthetic-pack")
+	observed := a.Template
 	setDerivedTemplate(&a.Template)
 	got, err := EvaluateGrowattSpread(cells, a)
 	if err != nil || got.Native == nil || got.Native.Raw != uint64(3111)<<16|3472 || got.Native.Unit != "mV" ||
@@ -142,6 +143,19 @@ func assertGrowattSpreadKeepsBothDiagnosticExtrema(t *testing.T, cells GrowattCe
 		t.Fatalf("spread binding changed native evidence: %+v %v", projected, err)
 	}
 	assertStorageQuantity(t, projected.Candidate, spread, "storage.dimension.pack", "resource:synthetic-pack", "unit.volt", "361", -3)
+	if projected.Candidate.Quality.Assertion != semreg.AssertionInferred || projected.Candidate.Derivation == nil {
+		t.Fatalf("spread lost derivation: %+v", projected.Candidate)
+	}
+	unlinked := a.Template
+	unlinked.Derivation = nil
+	for name, template := range map[string]semreg.FactCandidate{"observed": observed, "without derivation": unlinked} {
+		incomplete := a
+		incomplete.Template = template
+		nativeOnly, err := EvaluateGrowattSpread(cells, incomplete)
+		if err != nil || !reflect.DeepEqual(nativeOnly.Native, got.Native) || nativeOnly.Candidate != nil {
+			t.Errorf("%s provenance: %+v %v", name, nativeOnly, err)
+		}
+	}
 	tied := cells
 	tied.Maximum = tied.Minimum
 	tied.SpreadMillivolts = 0

@@ -93,6 +93,9 @@ func EvaluateGrowattSpread(cells GrowattCells, a roweval.Acquired[RegisterSelect
 	number := normalizedDecimal(strconv.Itoa(int(cells.SpreadMillivolts)), 0)
 	words := []uint16{cells.Minimum.Millivolts, cells.Maximum.Millivolts}
 	const id = "cell_voltage_spread_millivolts"
+	if a.Template.Quality.Assertion != semreg.AssertionInferred || a.Template.Derivation == nil {
+		return evaluateWords(a, id, "mV", words, number, pointBinding{})
+	}
 	spread := pointBinding{"storage.cell.voltage_spread", "unit.volt", "pack", affine(1, 1000)}
 	ref := storageBinding(id, id, spread, a.Template.FreshnessPolicy.PolicyID).Read.Fact
 	for _, index := range a.Roles.Catalog {
