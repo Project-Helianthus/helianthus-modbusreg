@@ -3,8 +3,10 @@ package replay
 import (
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"slices"
@@ -27,14 +29,7 @@ type meterFeedVector struct {
 }
 
 func TestManagedMeterPublishesQualifiedQuantities(t *testing.T) {
-	raw, err := os.ReadFile("testdata/newfeeds.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var vector struct{ Meter meterFeedVector }
-	if err := json.Unmarshal(raw, &vector); err != nil {
-		t.Fatal(err)
-	}
+	vector := loadNewFeedVectors(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -48,9 +43,6 @@ func TestManagedMeterPublishesQualifiedQuantities(t *testing.T) {
 	go serveSunSpecReplayPhases(ctx, listener, 40000, image,
 		[]sunSpecReplayPhase{{revision: "1", expected: make([]sunSpecReplayRead, len(vector.Meter.Reads))}}, replies)
 
-	factory := sunSpecReplaySessionFactory{
-		Factory: new(modbus.Factory), ready: make(chan semdriver.Session, 1), stopped: make(chan semdriver.CloseReport, 1),
-	}
 	config := sunSpecReplayConfig(t, listener, vector.Meter.Unit, time.Hour)
 	config.Instance = "site-meter"
 	config.Options = json.RawMessage(fmt.Sprintf(`{
@@ -61,33 +53,8 @@ func TestManagedMeterPublishesQualifiedQuantities(t *testing.T) {
 			"freshness":{"policy_id":"test.meter","version":"1.0.0","fresh_for_ns":"60000000000",
 			  "retain_for_ns":"120000000000","max_wall_uncertainty_ns":"0"}}
 	}`, vector.Meter.Unit, vector.Meter.Position))
-	installation := life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
-		Instances: []life.InstanceConfig{{Driver: "modbusreg", Instance: "site-meter", Enabled: true, Config: config}}}
-	host, err := runtime.OpenHost(ctx, installation, runtime.HostOptions{}, factory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := host.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	}()
-	if err := host.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := host.WaitInitial(ctx); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case session := <-factory.ready:
-		got := awaitMeterFeed(t, ctx, session, vector.Meter.Publications)
-		if err := compareSessionOutputs("meter", []string{"publications"},
-			publicationClass(t, vector.Meter.Publications), publicationClass(t, got), nil); err != nil {
-			t.Fatal(err)
-		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	session := startManagedFeed(t, ctx, config)
+	verifyManagedFeed(t, ctx, session, "meter", vector.Meter.Publications)
 	select {
 	case reads := <-replies:
 		addresses := make([][2]uint16, 0, len(reads))
@@ -119,7 +86,7 @@ func meterFeedImage(t *testing.T, points map[string][]uint16) []byte {
 	return image
 }
 
-func awaitMeterFeed(t *testing.T, ctx context.Context, session semdriver.Session, want map[string]string) map[string]string {
+func awaitManagedFeed(t *testing.T, ctx context.Context, session semdriver.Session, want map[string]string) map[string]string {
 	t.Helper()
 	ticks := time.NewTicker(5 * time.Millisecond)
 	defer ticks.Stop()
@@ -140,7 +107,7 @@ func awaitMeterFeed(t *testing.T, ctx context.Context, session semdriver.Session
 						continue
 					}
 					if _, duplicate := values[id]; duplicate {
-						t.Fatalf("multiple meter values for %s", id)
+						t.Fatalf("multiple managed values for %s", id)
 					}
 					values[id] = sunSpecPhysicalValue(t, *candidate.Value)
 				}
@@ -151,8 +118,150 @@ func awaitMeterFeed(t *testing.T, ctx context.Context, session semdriver.Session
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatalf("incomplete meter publication: %v", values)
+			t.Fatalf("incomplete managed publication: %v", values)
 		case <-ticks.C:
 		}
 	}
+}
+
+type managerFeedVector struct {
+	WireUnit     byte `json:"wire_unit"`
+	Unit         byte
+	Exchanges    []struct{ Request, Response string }
+	Publications map[string]string
+}
+
+type newFeedVectors struct {
+	Meter   meterFeedVector
+	Manager managerFeedVector
+}
+
+func loadNewFeedVectors(t *testing.T) newFeedVectors {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/newfeeds.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors newFeedVectors
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	return vectors
+}
+
+func startManagedFeed(t *testing.T, ctx context.Context, config semdriver.Config) semdriver.Session {
+	t.Helper()
+	factory := sunSpecReplaySessionFactory{
+		Factory: new(modbus.Factory), ready: make(chan semdriver.Session, 1), stopped: make(chan semdriver.CloseReport, 1),
+	}
+	installation := life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
+		Instances: []life.InstanceConfig{{Driver: "modbusreg", Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}}}
+	host, err := runtime.OpenHost(ctx, installation, runtime.HostOptions{}, factory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := host.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := host.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.WaitInitial(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case session := <-factory.ready:
+		return session
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+		return nil
+	}
+}
+
+func verifyManagedFeed(t *testing.T, ctx context.Context, session semdriver.Session, source string, want map[string]string) {
+	t.Helper()
+	got := awaitManagedFeed(t, ctx, session, want)
+	if err := compareSessionOutputs(source, []string{"publications"}, publicationClass(t, want), publicationClass(t, got), nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestManagedEnergyManagerPublishesQualifiedSiteFacts(t *testing.T) {
+	vector := loadNewFeedVectors(t).Manager
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	replies := make(chan error, 1)
+	go func() {
+		peer, err := listener.Accept()
+		if err != nil {
+			replies <- err
+			return
+		}
+		defer func() { _ = peer.Close() }()
+		deadline, _ := ctx.Deadline()
+		if err := peer.SetDeadline(deadline); err != nil {
+			replies <- err
+			return
+		}
+		replies <- serveManagerFeed(peer, vector)
+		_, _ = io.Copy(io.Discard, peer)
+	}()
+
+	config := sunSpecReplayConfig(t, listener, vector.Unit, time.Hour)
+	config.Instance = "site-manager"
+	config.Options = json.RawMessage(fmt.Sprintf(`{
+		"label":"Site manager","family":"huawei.emma","units":[%d],
+		"pacing":{"cycle":3600000000000,"backoff_floor":1000000000,"backoff_ceiling":30000000000},
+		"pv":{"system":"solar-east","freshness":{"policy_id":"test.manager","version":"1.0.0",
+		   "fresh_for_ns":"60000000000","retain_for_ns":"120000000000","max_wall_uncertainty_ns":"0"}},
+		"huawei_storage":{"emma_site":"battery-east","freshness":{"policy_id":"test.manager","version":"1.0.0",
+		   "fresh_for_ns":"60000000000","retain_for_ns":"120000000000","max_wall_uncertainty_ns":"0"}}
+	}`, vector.Unit))
+	session := startManagedFeed(t, ctx, config)
+	select {
+	case err := <-replies:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	verifyManagedFeed(t, ctx, session, "energy-manager", vector.Publications)
+}
+
+func serveManagerFeed(peer net.Conn, vector managerFeedVector) error {
+	for index, exchange := range vector.Exchanges {
+		header := make([]byte, 7)
+		if _, err := io.ReadFull(peer, header); err != nil {
+			return err
+		}
+		size := int(binary.BigEndian.Uint16(header[4:6])) - 1
+		if binary.BigEndian.Uint16(header[2:4]) != 0 || header[6] != vector.WireUnit || size != len(exchange.Request)/2 {
+			return fmt.Errorf("exchange %d: unexpected request header %x", index, header)
+		}
+		request := make([]byte, size)
+		if _, err := io.ReadFull(peer, request); err != nil {
+			return err
+		}
+		if hex.EncodeToString(request) != exchange.Request {
+			return fmt.Errorf("exchange %d: request %x, want %s", index, request, exchange.Request)
+		}
+		response, err := hex.DecodeString(exchange.Response)
+		if err != nil {
+			return err
+		}
+		binary.BigEndian.PutUint16(header[4:6], uint16(1+len(response)))
+		if _, err := peer.Write(append(header, response...)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
