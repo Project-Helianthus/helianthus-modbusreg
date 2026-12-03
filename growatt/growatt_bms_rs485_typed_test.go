@@ -90,7 +90,7 @@ func TestDecodeGrowattBMSTypedReadOnlyStatusRejectsUnlistedOperatingState(t *tes
 		t.Fatal("native capacity observation was replaced")
 	}
 
-	for _, word := range []uint16{4, 5, 6, 7, 0x0100} {
+	for _, word := range []uint16{0x0008, 0x000a, 0x000c, 0x0100} {
 		rejected := validGrowattBMSTypedReadOnlyInput()
 		rejected.Slices[1].Words[6] = word
 		got, err := DecodeGrowattBMSTypedReadOnlyStatus(rejected)

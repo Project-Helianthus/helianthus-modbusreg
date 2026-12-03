@@ -21,6 +21,9 @@ func (p ChargerPublication) graphOrigin(parts ...string) semreg.OriginRef {
 }
 
 type graphRecords struct {
+	station   semreg.ResourceID
+	evse      semreg.ResourceID
+	connector semreg.ResourceID
 	resources []semreg.Resource
 	relations []semreg.RelationInstance
 }
@@ -39,7 +42,6 @@ func (p ChargerPublication) graphRecords(plan GraphPlan) graphRecords {
 	type endKey struct{ kind, label string }
 	ids := map[endKey]semreg.ResourceID{}
 	var out graphRecords
-	var station, evse semreg.ResourceID
 	for _, r := range plan.Resources {
 		var anchor semreg.ResourceAnchor
 		slot := r.Label
@@ -49,9 +51,9 @@ func (p ChargerPublication) graphRecords(plan GraphPlan) graphRecords {
 		case KindStation, KindMeter:
 			class = semreg.AnchorEquipment
 		case KindEVSE:
-			parent = &station
+			parent = &out.station
 		case KindConn:
-			parent, slot = &evse, r.Slot
+			parent, slot = &out.evse, r.Slot
 		}
 		parentID := semreg.ResourceID("")
 		if parent != nil {
@@ -67,9 +69,13 @@ func (p ChargerPublication) graphRecords(plan GraphPlan) graphRecords {
 		ids[endKey{r.Kind, r.Label}] = id
 		switch r.Kind {
 		case KindStation:
-			station = id
+			out.station = id
 		case KindEVSE:
-			evse = id
+			out.evse = id
+		case KindConn:
+			if r.Label == p.Connector {
+				out.connector = id
+			}
 		}
 	}
 	for _, r := range plan.Relations {

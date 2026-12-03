@@ -1,0 +1,110 @@
+{
+  "source": "https://github.com/Project-Helianthus/helianthus-docs-semantic/tree/ef525d2a166000be1321ae111dfe46195d687a89/acceptance/vectors/current/sessions/modbus",
+  "exchanges": [
+    {
+      "CorrelationID": 1,
+      "DriverGeneration": 7,
+      "EndpointID": "tesla-hsc-public-a",
+      "Node": 16,
+      "Operation": "wc.configure_settings",
+      "OperationVersion": "wc3_24_44_3",
+      "ReceiptMonotonic": 1000000000,
+      "ReceiptWall": "2027-01-15T08:00:01Z",
+      "RequestADU": "EGQIMgY6BAoCCBDDzA==",
+      "RequestPayload": "CDIGOgQKAggQ",
+      "SourceEpoch": "epoch:tesla-wc3-a",
+      "SourceID": "source:tesla-wc3-a",
+      "TerminalOutcome": "success",
+      "ResponseFrames": [
+        {
+          "Payload": "CDIGQgQKAggQ",
+          "ADU": "EGQIMgZCBAoCCBDJtA=="
+        }
+      ]
+    },
+    {
+      "CorrelationID": 2,
+      "DriverGeneration": 7,
+      "EndpointID": "tesla-hsc-public-a",
+      "Node": 16,
+      "Operation": "wc.set_provisional",
+      "OperationVersion": "wc3_24_44_3",
+      "ReceiptMonotonic": 2000000000,
+      "ReceiptWall": "2027-01-15T08:00:02Z",
+      "RequestADU": "EGQOMgzKAQkKBwgMENgEGAAyBg==",
+      "RequestPayload": "DjIMygEJCgcIDBDYBBgA",
+      "SourceEpoch": "epoch:tesla-wc3-a",
+      "SourceID": "source:tesla-wc3-a",
+      "TerminalOutcome": "success",
+      "ResponseFrames": [
+        {
+          "Payload": "BTID0gEA",
+          "ADU": "EGQFMgPSAQD8vQ=="
+        }
+      ]
+    },
+    {
+      "CorrelationID": 3,
+      "DriverGeneration": 7,
+      "EndpointID": "tesla-hsc-public-a",
+      "Node": 16,
+      "Operation": "wc.get_provisional",
+      "OperationVersion": "wc3_24_44_3",
+      "ReceiptMonotonic": 3000000000,
+      "ReceiptWall": "2027-01-15T08:00:03Z",
+      "RequestADU": "EGQFMgPaAQB9fw==",
+      "RequestPayload": "BTID2gEA",
+      "SourceEpoch": "epoch:tesla-wc3-a",
+      "SourceID": "source:tesla-wc3-a",
+      "TerminalOutcome": "success",
+      "ResponseFrames": [
+        {
+          "Payload": "EDIO4gELCgcIDBDYBBgAECA=",
+          "ADU": "EGQQMg7iAQsKBwgMENgEGAAQIKMy"
+        }
+      ]
+    },
+    {
+      "CorrelationID": 4,
+      "DriverGeneration": 7,
+      "EndpointID": "tesla-hsc-public-a",
+      "Node": 16,
+      "Operation": "wc.configure_settings",
+      "OperationVersion": "wc3_24_44_3",
+      "ReceiptMonotonic": 4000000000,
+      "ReceiptWall": "2027-01-15T08:00:06Z",
+      "RequestADU": "EGQIMgY6BAoCCBJCDQ==",
+      "RequestPayload": "CDIGOgQKAggS",
+      "SourceEpoch": "epoch:tesla-wc3-a",
+      "SourceID": "source:tesla-wc3-a",
+      "TerminalOutcome": "success",
+      "ResponseFrames": [
+        {
+          "Payload": "CDIGQgQKAggS",
+          "ADU": "EGQIMgZCBAoCCBJIdQ=="
+        }
+      ]
+    },
+    {
+      "CorrelationID": 1,
+      "DriverGeneration": 8,
+      "EndpointID": "tesla-hsc-public-a",
+      "Node": 16,
+      "Operation": "wc.configure_settings",
+      "OperationVersion": "wc3_24_44_3",
+      "ReceiptMonotonic": 1000000000,
+      "ReceiptWall": "2023-11-14T22:13:21.000000123Z",
+      "RequestADU": "EGQIMgY6BAoCCBJCDQ==",
+      "RequestPayload": "CDIGOgQKAggS",
+      "SourceEpoch": "epoch:tesla-wc3-b",
+      "SourceID": "source:tesla-wc3-a",
+      "TerminalOutcome": "success",
+      "ResponseFrames": [
+        {
+          "Payload": "CDIGQgQKAggS",
+          "ADU": "EGQIMgZCBAoCCBJIdQ=="
+        }
+      ]
+    }
+  ]
+}
