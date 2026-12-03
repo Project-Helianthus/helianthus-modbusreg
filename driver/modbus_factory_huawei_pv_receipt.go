@@ -3,6 +3,7 @@ package driver
 import semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 
 type huaweiPVReceipt struct {
+	value            *semreg.Value
 	receivedAt       semreg.TimePoint
 	receiptMonotonic semreg.MonotonicPoint
 	evidence         []semreg.EvidenceRef
@@ -10,7 +11,7 @@ type huaweiPVReceipt struct {
 }
 
 // The Huawei PV projector marks last-known-good values degraded. A retained
-// value uses the receipt and evidence of the original committed observation.
+// value comes from the same committed observation as its receipt and evidence.
 func preserveHuaweiPVReceipts(facts []semreg.FactCandidate, receipts map[semreg.CandidateID]huaweiPVReceipt) []semreg.FactCandidate {
 	kept := facts[:0]
 	for _, fact := range facts {
@@ -19,6 +20,7 @@ func preserveHuaweiPVReceipts(facts []semreg.FactCandidate, receipts map[semreg.
 			if !ok {
 				continue
 			}
+			fact.Value = receipt.value
 			fact.Times.ReceivedAt = receipt.receivedAt
 			fact.Times.ReceiptMonotonic = receipt.receiptMonotonic
 			fact.Evidence = receipt.evidence
@@ -39,7 +41,7 @@ func (s *endpointPublicationSession) rememberHuaweiPVReceipts(facts []semreg.Fac
 	for _, fact := range facts {
 		if fact.Quality.Availability != semreg.AvailabilityDegraded {
 			s.huaweiPVReceipts[fact.CandidateID] = huaweiPVReceipt{
-				receivedAt: fact.Times.ReceivedAt, receiptMonotonic: fact.Times.ReceiptMonotonic,
+				value: fact.Value, receivedAt: fact.Times.ReceivedAt, receiptMonotonic: fact.Times.ReceiptMonotonic,
 				evidence: fact.Evidence, originEvidence: fact.Origin.Evidence,
 			}
 		}

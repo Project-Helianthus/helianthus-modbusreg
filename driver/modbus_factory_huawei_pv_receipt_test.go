@@ -43,11 +43,18 @@ func TestHuaweiPVTimeoutPreservesCommittedObservationReceipt(t *testing.T) {
 	recovery := huaweiPVReceiptCandidate("timed-out", "80", semreg.AvailabilityAvailable)
 	failed := huaweiPVReceiptCandidate("timed-out", "90", semreg.AvailabilityAvailable)
 	timeout := huaweiPVReceiptCandidate("timed-out", "100", semreg.AvailabilityDegraded)
+	// The provider did see the failed publication's value and may reoffer
+	// it as retained. It has no matching receipt in committed state.
+	staleUncommitted := true
+	failed.Value = &semreg.Value{Kind: semreg.ValueBoolean, Boolean: &staleUncommitted}
+	timeout.Value = failed.Value
 	// Preparing another read without committing it does not change the cache.
 	session.rememberHuaweiPVReceipts([]semreg.FactCandidate{recovery})
 	preserveHuaweiPVReceipts([]semreg.FactCandidate{failed}, session.huaweiPVReceipts)
 	result := preserveHuaweiPVReceipts([]semreg.FactCandidate{timeout}, session.huaweiPVReceipts)
-	if len(result) != 1 || result[0].Times.ReceivedAt != recovery.Times.ReceivedAt {
+	if len(result) != 1 || result[0].Times.ReceivedAt != recovery.Times.ReceivedAt ||
+		result[0].Value == nil || *result[0].Value.Boolean != *recovery.Value.Boolean ||
+		!slices.Equal(result[0].Evidence, recovery.Evidence) {
 		t.Fatalf("timeout did not use last successful recovery: %+v", result)
 	}
 	if got := preserveHuaweiPVReceipts([]semreg.FactCandidate{timeout}, nil); len(got) != 0 {
@@ -59,8 +66,10 @@ func huaweiPVReceiptCandidate(id semreg.CandidateID, when semreg.Uint64, availab
 	wall := semreg.TimePoint{UnixNanoseconds: semreg.Int64(when), ClockID: "wall.utc", UncertaintyNS: "0"}
 	monotonic := semreg.MonotonicPoint{ClockEpochID: "clock:huawei:test", Nanoseconds: when}
 	evidence := []semreg.EvidenceRef{{Kind: semreg.DefinitionID("evidence:" + string(when))}}
+	observed := false
 	return semreg.FactCandidate{
 		CandidateID: id,
+		Value:       &semreg.Value{Kind: semreg.ValueBoolean, Boolean: &observed},
 		Times: semreg.Times{
 			ReceivedAt: wall, ReceiptMonotonic: monotonic,
 			EvaluatedAt: wall, EvaluateMonotonic: monotonic,
