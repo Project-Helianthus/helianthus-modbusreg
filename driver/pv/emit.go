@@ -42,11 +42,11 @@ func symbol(el element, token string) semreg.Value {
 }
 
 // source says where a value came from: the path of its native reading, the
-// native value and unit, and whether the reading is a retained last-known-good.
+// native value and unit, and the native reason when a prior reading is retained.
 type source struct {
-	path     string
-	native   Native
-	retained bool
+	path            string
+	native          Native
+	retentionReason semreg.DefinitionID
 }
 
 // emit publishes one fact. dimText names the subject of the dimension.
@@ -58,7 +58,11 @@ func (r *run) emit(node driver.NodeRef, el element, dimText string, value semreg
 	native := evidence("evidence.native", src.path, src.native.Unit, src.native.Value.Coefficient, fmt.Sprint(src.native.Value.Exponent10))
 	c.Evidence = withEvidence(c.Evidence, native)
 	c.Quality.Reasons = []semreg.DefinitionID{}
-	if src.retained {
+	switch src.retentionReason {
+	case huaweiChildStale:
+		c.Quality.Freshness = semreg.FreshnessStale
+		c.Quality.Reasons = append(c.Quality.Reasons, src.retentionReason)
+	case huaweiPlantRetained:
 		c.Quality.Availability = semreg.AvailabilityDegraded
 	}
 	if err := c.Validate(); err != nil {
