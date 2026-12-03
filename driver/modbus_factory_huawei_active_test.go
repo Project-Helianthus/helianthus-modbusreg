@@ -16,6 +16,15 @@ import (
 )
 
 func TestManagedHuaweiPowerSettingsReachTheIdentifiedNativeOwners(t *testing.T) {
+	testManagedHuaweiPowerSettings(t, false)
+}
+
+func TestManagedHuaweiRegistersPowerSettingsAfterLateQualification(t *testing.T) {
+	testManagedHuaweiPowerSettings(t, true)
+}
+
+func testManagedHuaweiPowerSettings(t *testing.T, late bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -32,6 +41,19 @@ func TestManagedHuaweiPowerSettingsReachTheIdentifiedNativeOwners(t *testing.T) 
   "pv":{"system":"solar-east","freshness":{"policy_id":"test.solar","version":"1.0.0","fresh_for_ns":"60000000000","retain_for_ns":"120000000000","max_wall_uncertainty_ns":"0"}}
  }`)}
 	fixture := activeHuaweiFixture{Factory: new(Factory), cycle: activeHuaweiObservation(t), started: make(chan activeHuaweiStart, 1)}
+	qualified, settling := make(chan struct{}), make(chan struct{})
+	if late {
+		var options tcpOptions
+		if err := json.Unmarshal(config.Options, &options); err != nil {
+			t.Fatal(err)
+		}
+		options.Pacing = &tcpPacing{Cycle: time.Second, BackoffFloor: time.Second, BackoffCeiling: 30 * time.Second}
+		config.Options, err = json.Marshal(options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture.provider = &lateHuaweiProvider{activeHuaweiProvider: activeHuaweiProvider{cycle: fixture.cycle}, qualified: qualified, settling: settling}
+	}
 	served := make(chan error, 1)
 	go func() {
 		peer, err := listener.Accept()
@@ -65,6 +87,18 @@ func TestManagedHuaweiPowerSettingsReachTheIdentifiedNativeOwners(t *testing.T) 
 	case start := <-fixture.started:
 		if start.err != nil {
 			t.Fatal(start.err)
+		}
+		if late {
+			initial, err := start.session.SemanticInput().Capture(ctx, semdriver.Filter{})
+			if err != nil || len(initial.SettingRoutes) != 0 {
+				t.Fatalf("unqualified startup routes=%v error=%v", initial.SettingRoutes, err)
+			}
+			close(qualified)
+			select {
+			case <-settling:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
 		}
 		assertManagedWattSetting(t, ctx, start.session, "pv.operation.set_active_power_limit")
 		assertManagedWattSetting(t, ctx, start.session, "pv.operation.set_export_limit")
@@ -210,4 +244,32 @@ func (p activeHuaweiProvider) Refresh(context.Context) (huawei.ProviderCycle, er
 	out.StartedAt = time.Now()
 	out.CompletedAt = out.StartedAt
 	return out, nil
+}
+
+type lateHuaweiProvider struct {
+	activeHuaweiProvider
+	qualified <-chan struct{}
+	settling  chan<- struct{}
+	cycles    uint64
+}
+
+func (p *lateHuaweiProvider) Refresh(ctx context.Context) (huawei.ProviderCycle, error) {
+	out, err := p.activeHuaweiProvider.Refresh(ctx)
+	p.cycles++
+	out.Cycle = p.cycles
+	if p.cycles == 1 {
+		out.Children = nil
+		return out, err
+	}
+	if p.cycles == 4 {
+		close(p.settling)
+		<-ctx.Done()
+		return huawei.ProviderCycle{}, ctx.Err()
+	}
+	select {
+	case <-p.qualified:
+		return out, err
+	case <-ctx.Done():
+		return huawei.ProviderCycle{}, ctx.Err()
+	}
 }

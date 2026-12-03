@@ -10,6 +10,7 @@ import (
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/limits"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
@@ -45,19 +46,31 @@ func (i *huaweiInstance) startHuaweiLimits(ctx context.Context, session semdrive
 	systems = i.gatewayExportSystem(cycle, nodes, systems)
 	access := &huaweiSettingAccess{tcpRegisterAccess: i.access, admitted: cycle, latest: &i.latest}
 
-	if len(inverters) > 0 {
-		owner := &limits.HuaweiActive{Inverters: inverters, Access: access}
+	for _, inverter := range inverters {
+		if i.active[inverter.Resource] != nil {
+			continue
+		}
+		owner := &limits.HuaweiActive{Inverters: []limits.ActiveInverter{inverter}, Access: access}
 		if err := owner.Start(ctx, session); err != nil {
 			return err
 		}
-		i.active = owner
+		if i.active == nil {
+			i.active = make(map[semreg.ResourceID]*limits.HuaweiActive)
+		}
+		i.active[inverter.Resource] = owner
 	}
-	if len(systems) > 0 {
-		owner := &limits.HuaweiExport{Systems: systems, Access: access}
+	for _, system := range systems {
+		if i.export[system.Resource] != nil {
+			continue
+		}
+		owner := &limits.HuaweiExport{Systems: []limits.ExportSystem{system}, Access: access}
 		if err := owner.Start(ctx, session); err != nil {
 			return err
 		}
-		i.export = owner
+		if i.export == nil {
+			i.export = make(map[semreg.ResourceID]*limits.HuaweiExport)
+		}
+		i.export[system.Resource] = owner
 	}
 	return nil
 }

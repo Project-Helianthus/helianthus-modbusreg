@@ -23,6 +23,9 @@ func (i *huaweiInstance) startHuaweiStorageLimits(ctx context.Context, out huawe
 		return err
 	}
 	for _, cfg := range options.Batteries {
+		if i.storageLimits[cfg.Unit] != nil {
+			continue
+		}
 		for _, child := range cycle.Children {
 			if child.UnitID != cfg.Unit || child.Evidence != huawei.ProviderEvidenceCurrent || child.IdentifiedGeneration != cycle.Generation ||
 				child.Catalog == nil || !huaweiBatteryPresent(child.Reading) {
@@ -98,7 +101,10 @@ func (i *huaweiInstance) startHuaweiStorageOwner(ctx context.Context, out huawei
 	if err := owner.Start(ctx, out.session); err != nil {
 		return err
 	}
-	i.storageLimits = append(i.storageLimits, owner)
+	if i.storageLimits == nil {
+		i.storageLimits = make(map[uint8]*limits.Family)
+	}
+	i.storageLimits[unit] = owner
 	return nil
 }
 

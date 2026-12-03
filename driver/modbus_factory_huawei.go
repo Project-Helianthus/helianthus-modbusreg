@@ -30,9 +30,9 @@ type huaweiInstance struct {
 	config        resolvedTCP
 	plan          semdriver.InstancePlan
 	provider      huaweiReadProvider
-	active        *limits.HuaweiActive
-	export        *limits.HuaweiExport
-	storageLimits []*limits.Family
+	active        map[semreg.ResourceID]*limits.HuaweiActive
+	export        map[semreg.ResourceID]*limits.HuaweiExport
+	storageLimits map[uint8]*limits.Family
 	poll          *tcpPoll
 	latest        atomic.Pointer[huawei.ProviderCycle]
 	fenced        atomic.Bool
@@ -109,7 +109,7 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 		}
 	}
 	first := time.Now()
-	if err := i.observeHuawei(ctx, session.Native(), publishers, read, true); err != nil {
+	if err := i.observeHuawei(ctx, session.Native(), publishers, read); err != nil {
 		return errors.Join(err, i.close(ctx))
 	}
 	if pacing := i.config.options.Pacing; pacing != nil {
@@ -120,7 +120,7 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 		i.poll = startTCPPoll(pacing.Cycle, first, &i.fenced, ready, func(ctx context.Context) {
 			read = i.recoverHuawei(ctx, read)
 			if read != nil {
-				_ = i.observeHuawei(ctx, session.Native(), publishers, read, false)
+				_ = i.observeHuawei(ctx, session.Native(), publishers, read)
 			}
 		})
 	}
@@ -148,7 +148,7 @@ func (i *huaweiInstance) recoverHuawei(ctx context.Context, read *huaweiProvider
 	return next
 }
 
-func (i *huaweiInstance) observeHuawei(ctx context.Context, native semdriver.NativeRegistry, out huaweiPublishers, read *huaweiProviderSession, start bool) error {
+func (i *huaweiInstance) observeHuawei(ctx context.Context, native semdriver.NativeRegistry, out huaweiPublishers, read *huaweiProviderSession) error {
 	read.evidence = nil
 	cycle, err := i.provider.Refresh(ctx)
 	if err != nil {
@@ -159,7 +159,7 @@ func (i *huaweiInstance) observeHuawei(ctx context.Context, native semdriver.Nat
 	if err := registerHuaweiCycle(native, cycle); err != nil {
 		return err
 	}
-	return i.publishCycle(ctx, out, cycle, read.evidence, start)
+	return i.publishCycle(ctx, out, cycle, read.evidence)
 }
 
 func (i *huaweiInstance) makePublishers(session semdriver.Session) (huaweiPublishers, error) {
@@ -219,14 +219,14 @@ func (i *huaweiInstance) Stop(ctx context.Context) semdriver.CloseReport {
 func (i *huaweiInstance) close(ctx context.Context) error {
 	if i.access != nil {
 		i.FenceWithdrawal()
-		if i.active != nil {
-			i.closeErr = errors.Join(i.closeErr, i.active.Stop(ctx).Err)
-			i.active = nil
+		for _, owner := range i.active {
+			i.closeErr = errors.Join(i.closeErr, owner.Stop(ctx).Err)
 		}
-		if i.export != nil {
-			i.closeErr = errors.Join(i.closeErr, i.export.Stop(ctx).Err)
-			i.export = nil
+		i.active = nil
+		for _, owner := range i.export {
+			i.closeErr = errors.Join(i.closeErr, owner.Stop(ctx).Err)
 		}
+		i.export = nil
 		for _, owner := range i.storageLimits {
 			i.closeErr = errors.Join(i.closeErr, owner.Stop(ctx).Err)
 		}
@@ -246,7 +246,7 @@ func registerHuaweiCycle(native semdriver.NativeRegistry, cycle huawei.ProviderC
 	return native.ReadMember(ref, member, func(context.Context) ([]byte, error) { return json.Marshal(cycle) })
 }
 
-func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers, cycle huawei.ProviderCycle, evidence []string, start bool) error {
+func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers, cycle huawei.ProviderCycle, evidence []string) error {
 	if out.session == nil {
 		return nil
 	}
@@ -263,10 +263,8 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 		if err := registerStorageMembers(out.session.Native(), "native.huawei.storage.observation", out.storage); err != nil {
 			return err
 		}
-		if start {
-			if err := i.startHuaweiStorageLimits(ctx, out, cycle); err != nil {
-				return fmt.Errorf("start Huawei storage setting owners: %w", err)
-			}
+		if err := i.startHuaweiStorageLimits(ctx, out, cycle); err != nil {
+			return fmt.Errorf("start Huawei storage setting owners: %w", err)
 		}
 	}
 	if out.meter != nil {
@@ -279,10 +277,8 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 		if err != nil {
 			return fmt.Errorf("publish Huawei PV: %w", err)
 		}
-		if start {
-			if err := i.startHuaweiLimits(ctx, out.session, cycle, nodes); err != nil {
-				return fmt.Errorf("start Huawei setting owners: %w", err)
-			}
+		if err := i.startHuaweiLimits(ctx, out.session, cycle, nodes); err != nil {
+			return fmt.Errorf("start Huawei setting owners: %w", err)
 		}
 	}
 	return nil
