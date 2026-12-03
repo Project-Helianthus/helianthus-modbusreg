@@ -81,11 +81,15 @@ func TestManagedStorageReplaysDirectionTransitions(t *testing.T) {
 		batch := session.batch
 		nextOperating := checkGrowattDirectionSymbol(t, batch, step.Key, "storage.status.operating", step.Coarse, &pack)
 		nextDirection := checkGrowattDirectionSymbol(t, batch, step.Key, "storage.status.charge_direction", step.Direction, &pack)
-		if operating != "" && nextOperating == "" && !slices.Contains(batch.FactWithdrawals, operating) {
-			t.Fatalf("%s: previous operating candidate %s was not withdrawn", step.Key, operating)
+		var withdrawn []semreg.CandidateID
+		if operating != "" && nextOperating == "" {
+			withdrawn = append(withdrawn, operating)
 		}
-		if direction != "" && nextDirection == "" && !slices.Contains(batch.FactWithdrawals, direction) {
-			t.Fatalf("%s: previous direction candidate %s was not withdrawn", step.Key, direction)
+		if direction != "" && nextDirection == "" {
+			withdrawn = append(withdrawn, direction)
+		}
+		if !slices.Equal(batch.FactWithdrawals, withdrawn) {
+			t.Fatalf("%s: withdrawn candidates %v, want %v", step.Key, batch.FactWithdrawals, withdrawn)
 		}
 		operating, direction = nextOperating, nextDirection
 	}
