@@ -36,13 +36,13 @@ type sunSpecInstance struct {
 
 type endpointPublicationSession struct {
 	semdriver.Session
-	source   semreg.SourceDescriptor
-	bindings map[semreg.NativeBindingID]bool
-	facts    map[semreg.CandidateID]semreg.Uint64
+	source          semreg.SourceDescriptor
+	sunSpecRevision sunspec.SchemaRevision
+	bindings        map[semreg.NativeBindingID]bool
+	facts           map[semreg.CandidateID]semreg.Uint64
 }
 
-func sunSpecSource(stamp semreg.PublicationBatch) semreg.SourceDescriptor {
-	revision := string(sunspec.ModelsRevisionV1)
+func sunSpecSource(stamp semreg.PublicationBatch, revision sunspec.SchemaRevision) semreg.SourceDescriptor {
 	return semreg.SourceDescriptor{
 		SourceID: stamp.SourceID, SourceEpochID: stamp.SourceEpochID,
 		ProtocolID: "modbus.sunspec", ProfileID: "sunspec.endpoint", ProfileVersion: "1",
@@ -115,7 +115,7 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 		if i.config.options.Pacing != nil && i.config.options.Pacing.Cycle > 0 {
 			session = newRetainedNativeSession(session)
 		}
-		publication = &endpointPublicationSession{Session: session, source: sunSpecSource(stamp)}
+		publication = &endpointPublicationSession{Session: session, source: sunSpecSource(stamp, i.config.sunSpecPlan.SchemaRevision()), sunSpecRevision: i.config.sunSpecPlan.SchemaRevision()}
 		session = publication
 		if options := i.config.options.Storage; options != nil {
 			storagePublisher, err = makeSunSpecStoragePublisher(session, identity, stamp, options)
