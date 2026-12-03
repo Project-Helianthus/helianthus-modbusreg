@@ -168,6 +168,11 @@ func huaweiInputs(facts []hw.SUN2000Fact) map[int]bool {
 
 func nameOf(key string) string { return key[strings.LastIndex(key, ".")+1:] }
 
+const (
+	huaweiChildStale    semreg.DefinitionID = "native.huawei.child_stale"
+	huaweiPlantRetained semreg.DefinitionID = "native.huawei.retained_observation"
+)
+
 func (r *run) reading(slot string, f hw.SUN2000Fact, system, inv driver.NodeRef, phases map[string]driver.NodeRef, inputs map[int]bool) error {
 	name := nameOf(f.Key)
 	local := f.Key
@@ -188,7 +193,10 @@ func (r *run) reading(slot string, f hw.SUN2000Fact, system, inv driver.NodeRef,
 	r.member(slot, local, point)
 	path := joinPath(slot, local)
 	native := Native{Source: f.Key, Unit: f.Unit, Value: d}
-	src := source{path: path, native: native, retained: f.Retained}
+	src := source{path: path, native: native}
+	if f.Retained {
+		src.retentionReason = huaweiChildStale
+	}
 	switch name {
 	case "status":
 		return r.status(slot, f, inv, src)
@@ -334,7 +342,11 @@ func (r *run) plant(c hw.ProviderCycle) error {
 				}
 				system = &n
 			}
-			if err := r.publish(*system, rw, string(system.ID), v.rat, source{path: path, native: Native{Source: v.key, Unit: v.unit, Value: v.native}, retained: v.retained}); err != nil {
+			src := source{path: path, native: Native{Source: v.key, Unit: v.unit, Value: v.native}}
+			if v.retained {
+				src.retentionReason = huaweiPlantRetained
+			}
+			if err := r.publish(*system, rw, string(system.ID), v.rat, src); err != nil {
 				return err
 			}
 		}
