@@ -41,7 +41,9 @@ type sunSpecReplaySession struct {
 		Incarnations []sunSpecReplayIncarnation
 	}
 	Acquisitions, Sends []sunSpecReplayRead
-	Publications        map[string]sunSpecRecordedPublication
+	Publications        map[string][]sunSpecRecordedPublication
+	Withdrawals         map[string]sunSpecRecordedWithdrawal
+	Outcomes            map[string]sunSpecRecordedOutcome
 }
 
 type sunSpecReplayIncarnation struct {
@@ -56,11 +58,12 @@ type sunSpecReplayIncarnation struct {
 }
 
 type sunSpecReplayPhase struct {
-	name       string
-	expected   []sunSpecReplayRead
-	patchIndex int
-	patch      []byte
-	revision   semreg.Uint64
+	name        string
+	expected    []sunSpecReplayRead
+	patchIndex  int
+	patch       []byte
+	revision    semreg.Uint64
+	initialRead chan struct{}
 }
 
 func TestSunSpecSessions(t *testing.T) {
@@ -94,9 +97,9 @@ func replaySunSpecSession(t *testing.T, source sunSpecReplaySession) {
 	polls := source.Input.Incarnations[0].Polls
 	cfg := sunSpecReplayConfig(t, listener, source.Input.Unit, time.Duration(polls[1].Millis-polls[0].Millis)*time.Millisecond)
 	replies := make(chan []sunSpecReplayRead, len(phases))
-	go serveSunSpecReplayPhases(listener, source.Input.Base, image, phases, replies)
+	go serveSunSpecReplayPhases(ctx, listener, source.Input.Base, image, phases, replies)
 
-	factory := sunSpecReplaySessionFactory{Factory: new(modbus.Factory), ready: make(chan semdriver.Session, 1)}
+	factory := sunSpecReplaySessionFactory{Factory: new(modbus.Factory), ready: make(chan semdriver.Session, 1), stopped: make(chan semdriver.CloseReport, len(phases))}
 	ref := life.Ref{Driver: "modbusreg", Instance: semdriver.InstanceKey(cfg.Instance)}
 	installation := life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: ref.Driver, Instance: ref.Instance, Enabled: true, Config: cfg}}}
@@ -133,6 +136,11 @@ func replaySunSpecSession(t *testing.T, source sunSpecReplaySession) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
+		recorded := source.Publications[phase.name]
+		initialCut, initial := awaitSunSpecPublication(t, ctx, session, "1", previous.SourceEpochID)
+		close(phase.initialRead)
+		compareSunSpecPublication(t, source.Name+"/"+phase.name, recorded[0], initialCut)
+
 		select {
 		case actual := <-replies:
 			if err := compareSessionOutputs(source.Name+"/"+phase.name, []string{"acquisitions", "sends"}, sunSpecWireOutputs(t, phase.expected), sunSpecWireOutputs(t, actual), nil); err != nil {
@@ -141,21 +149,34 @@ func replaySunSpecSession(t *testing.T, source sunSpecReplaySession) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		cut, candidate := awaitSunSpecPublication(t, ctx, session, phase.revision, previous.SourceEpochID)
-		compareSunSpecPublication(t, source.Name+"/"+phase.name, source.Publications[phase.name], cut)
-		if previous.BindingID != nil && *candidate.BindingID == *previous.BindingID {
-			t.Fatalf("%s: replacement reuses the previous binding %s", phase.name, *previous.BindingID)
+		candidate := initial
+		if len(recorded) > 1 {
+			var cut semdriver.SemanticCut
+			cut, candidate = awaitSunSpecPublication(t, ctx, session, phase.revision, previous.SourceEpochID)
+			compareSunSpecPublication(t, source.Name+"/"+phase.name, recorded[len(recorded)-1], cut)
+		}
+		if previous.BindingID != nil {
+			if *candidate.BindingID == *previous.BindingID {
+				t.Fatalf("%s: replacement reuses the previous binding %s", phase.name, *previous.BindingID)
+			}
+			older := phases[index-1].name
+			compareSunSpecWithdrawal(t, ctx, host, source.Name+"/"+older, source.Withdrawals[older], *previous.BindingID)
+			compareSunSpecLifecycle(t, ctx, factory.stopped, source.Name+"/"+older, source.Outcomes[older])
 		}
 		previous = candidate
 		t.Logf("%s: %d equal request/response exchanges and managed inverter publication", phase.name, len(phase.expected))
 	}
+	stopSunSpecReplay(t, ctx, host, ref)
+	lastPhase := phases[len(phases)-1].name
+	compareSunSpecWithdrawal(t, ctx, host, source.Name+"/"+lastPhase, source.Withdrawals[lastPhase], *previous.BindingID)
+	compareSunSpecLifecycle(t, ctx, factory.stopped, source.Name+"/"+lastPhase, source.Outcomes[lastPhase])
 }
 
 func sunSpecReplayPhases(t *testing.T, source sunSpecReplaySession) []sunSpecReplayPhase {
 	t.Helper()
 	phases := make([]sunSpecReplayPhase, 0, len(source.Input.Incarnations))
 	for _, incarnation := range source.Input.Incarnations {
-		phase := sunSpecReplayPhase{name: incarnation.Name, revision: semreg.Uint64(fmt.Sprint(len(incarnation.Polls)))}
+		phase := sunSpecReplayPhase{name: incarnation.Name, revision: semreg.Uint64(fmt.Sprint(len(incarnation.Polls))), initialRead: make(chan struct{})}
 		if len(incarnation.Polls) > 1 && len(incarnation.Polls[1].Patches) > 0 {
 			patch := incarnation.Polls[1].Patches[0]
 			words, err := hex.DecodeString(patch.Words)
@@ -181,14 +202,14 @@ func sunSpecReplayPhases(t *testing.T, source sunSpecReplaySession) []sunSpecRep
 	return phases
 }
 
-func serveSunSpecReplayPhases(listener net.Listener, base uint16, image []byte, phases []sunSpecReplayPhase, replies chan<- []sunSpecReplayRead) {
+func serveSunSpecReplayPhases(ctx context.Context, listener net.Listener, base uint16, image []byte, phases []sunSpecReplayPhase, replies chan<- []sunSpecReplayRead) {
 	defer close(replies)
 	for _, phase := range phases {
 		peer, err := listener.Accept()
 		if err != nil {
 			return
 		}
-		actual := serveSunSpecSessionReads(peer, base, slices.Clone(image), phase.patchIndex, phase.patch, len(phase.expected))
+		actual := serveSunSpecSessionReads(ctx, peer, base, slices.Clone(image), phase)
 		replies <- actual
 		_, _ = io.Copy(io.Discard, peer)
 		_ = peer.Close()
@@ -249,12 +270,17 @@ func sunSpecWireOutputs(t *testing.T, reads []sunSpecReplayRead) map[string]json
 	return map[string]json.RawMessage{"acquisitions": acquisitions, "sends": sends}
 }
 
-func serveSunSpecSessionReads(peer net.Conn, base uint16, image []byte, patchIndex int, refreshWords []byte, total int) []sunSpecReplayRead {
+func serveSunSpecSessionReads(ctx context.Context, peer net.Conn, base uint16, image []byte, phase sunSpecReplayPhase) []sunSpecReplayRead {
 	var reads []sunSpecReplayRead
 	request := make([]byte, 12)
-	for len(reads) < total {
-		if len(reads) == total/2 {
-			copy(image[patchIndex*2:], refreshWords)
+	for len(reads) < len(phase.expected) {
+		if phase.revision != "1" && len(reads) == len(phase.expected)/2 {
+			select {
+			case <-phase.initialRead:
+			case <-ctx.Done():
+				return reads
+			}
+			copy(image[phase.patchIndex*2:], phase.patch)
 		}
 		if _, err := io.ReadFull(peer, request); err != nil {
 			return reads
@@ -283,7 +309,8 @@ func serveSunSpecSessionReads(peer net.Conn, base uint16, image []byte, patchInd
 
 type sunSpecReplaySessionFactory struct {
 	*modbus.Factory
-	ready chan semdriver.Session
+	ready   chan semdriver.Session
+	stopped chan semdriver.CloseReport
 }
 
 func (f sunSpecReplaySessionFactory) Construct(ctx context.Context, plan semdriver.InstancePlan) (semdriver.Instance, error) {
@@ -291,12 +318,13 @@ func (f sunSpecReplaySessionFactory) Construct(ctx context.Context, plan semdriv
 	if err != nil {
 		return nil, err
 	}
-	return sunSpecReplaySessionInstance{Instance: instance, ready: f.ready}, nil
+	return sunSpecReplaySessionInstance{Instance: instance, ready: f.ready, stopped: f.stopped}, nil
 }
 
 type sunSpecReplaySessionInstance struct {
 	semdriver.Instance
-	ready chan semdriver.Session
+	ready   chan semdriver.Session
+	stopped chan semdriver.CloseReport
 }
 
 func (i sunSpecReplaySessionInstance) Start(ctx context.Context, session semdriver.Session) error {
@@ -322,4 +350,20 @@ func sunSpecReplayConfig(t *testing.T, listener net.Listener, unit byte, cycle t
             "fresh_for_ns":"60000000000","retain_for_ns":"120000000000","max_wall_uncertainty_ns":"0"}}}`,
 		unit, cycle, time.Second, 30*time.Second)
 	return semdriver.Config{Instance: "solar-east", Enabled: true, Transport: transport, Options: json.RawMessage(options)}
+}
+
+func (i sunSpecReplaySessionInstance) Stop(ctx context.Context) semdriver.CloseReport {
+	report := i.Instance.Stop(ctx)
+	select {
+	case i.stopped <- report:
+	case <-ctx.Done():
+	}
+	return report
+}
+
+func (i sunSpecReplaySessionInstance) TerminalFailure() <-chan struct{} {
+	if source, ok := i.Instance.(semdriver.TerminalFailureSource); ok {
+		return source.TerminalFailure()
+	}
+	return nil
 }
