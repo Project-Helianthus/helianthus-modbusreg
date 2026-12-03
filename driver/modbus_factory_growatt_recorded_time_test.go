@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -27,7 +28,7 @@ type growattRecordedPublicTime struct {
 }
 
 func TestGrowattRecordedPublicTime(t *testing.T) {
-	cfg, endpoint, expected := growattRecordedTimeInput(t)
+	cfg, endpoint, serial, expected := growattRecordedTimeInput(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	factory := mixedReplayFactory{Factory: new(Factory), battery: endpoint, started: make(chan mixedStart, 1)}
@@ -57,6 +58,12 @@ func TestGrowattRecordedPublicTime(t *testing.T) {
 	if start.err != nil {
 		t.Fatal(start.err)
 	}
+	if endpoint.serial != serial {
+		t.Fatalf("managed endpoint opened with %+v, want the recorded serial settings %+v", endpoint.serial, serial)
+	}
+	if endpoint.opens != 1 {
+		t.Fatalf("serial opens = %d, want the single recorded open", endpoint.opens)
+	}
 	assertManagedGrowattRefresh(t, ctx, host, start.session, endpoint, 7)
 	assertManagedGrowattRefresh(t, ctx, host, start.session, endpoint, 14)
 	cut, err := start.session.SemanticInput().Capture(ctx, semdriver.Filter{})
@@ -81,14 +88,20 @@ func TestGrowattRecordedPublicTime(t *testing.T) {
 	}
 }
 
-func growattRecordedTimeInput(t *testing.T) (semdriver.Config, *recordedGrowattEndpoint, []growattRecordedPublicTime) {
+func growattRecordedTimeInput(t *testing.T) (semdriver.Config, *recordedGrowattEndpoint, modbus.RTUSerialConfig, []growattRecordedPublicTime) {
 	t.Helper()
 	raw, err := os.ReadFile("replay/testdata/rs485-storage.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var fixture struct {
-		Config    struct{ UnitID byte }
+		Config struct {
+			UnitID   byte
+			Baud     uint32
+			DataBits uint8
+			Parity   modbus.RTUParity
+			StopBits uint8
+		}
 		Exchanges []struct {
 			Name     string
 			Request  string `json:"request_hex"`
@@ -118,13 +131,22 @@ func growattRecordedTimeInput(t *testing.T) (semdriver.Config, *recordedGrowattE
 		if len(response) != count*2+5 || int(response[2]) != count*2 {
 			t.Fatalf("invalid recorded response length for %s", exchange.Name)
 		}
-		window := recordedGrowattWindow{Offset: binary.BigEndian.Uint16(request[2:4]), Words: make([]uint16, count)}
+		window := recordedGrowattWindow{Unit: request[0], Offset: binary.BigEndian.Uint16(request[2:4]), Words: make([]uint16, count)}
 		for index := range window.Words {
 			window.Words[index] = binary.BigEndian.Uint16(response[3+2*index:])
 		}
 		endpoint.windows = append(endpoint.windows, window)
 	}
 	cfg := growattTestConfig()
+	var transport serialOperand
+	if err := json.Unmarshal(cfg.Transport, &transport); err != nil {
+		t.Fatal(err)
+	}
+	transport.Baud, transport.Parity, transport.StopBits = fixture.Config.Baud, fixture.Config.Parity, fixture.Config.StopBits
+	cfg.Transport, err = json.Marshal(transport)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var opts factoryOptions
 	if err := json.Unmarshal(cfg.Options, &opts); err != nil {
 		t.Fatal(err)
@@ -134,7 +156,11 @@ func growattRecordedTimeInput(t *testing.T) (semdriver.Config, *recordedGrowattE
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cfg, endpoint, fixture.PublicTime
+	serial := modbus.RTUSerialConfig{
+		Path: transport.SerialPath, Baud: fixture.Config.Baud, DataBits: fixture.Config.DataBits,
+		Parity: fixture.Config.Parity, StopBits: fixture.Config.StopBits,
+	}
+	return cfg, endpoint, serial, fixture.PublicTime
 }
 
 func compareGrowattRecordedTime(t *testing.T, snapshot semreg.Snapshot, frozen growattRecordedPublicTime) {

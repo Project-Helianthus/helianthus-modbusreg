@@ -3,6 +3,8 @@
   "config": {
     "UnitID": 7,
     "Baud": 9600,
+    "DataBits": 8,
+    "Parity": "even",
     "StopBits": 1,
     "ResponseTimeout": 1000000000,
     "MaxResponseDelay": 100000000,

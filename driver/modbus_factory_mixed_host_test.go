@@ -328,6 +328,8 @@ func (f mixedReplayFactory) Construct(ctx context.Context, plan semdriver.Instan
 	case *growattInstance:
 		parsed.open = func(cfg modbus.RTUProductionConfig) (growattEndpoint, error) {
 			f.battery.admission = cfg.Admission
+			f.battery.serial = cfg.Serial
+			f.battery.opens++
 			return f.battery, nil
 		}
 	}
