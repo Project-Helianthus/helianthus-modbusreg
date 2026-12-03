@@ -25,11 +25,13 @@ type Factory struct {
 }
 
 type factoryPlan struct {
-	plan    semdriver.InstancePlan
-	enabled bool
-	growatt *resolvedGrowatt
-	tcp     *resolvedTCP
-	gen3    *gen3Options
+	plan       semdriver.InstancePlan
+	enabled    bool
+	growatt    *resolvedGrowatt
+	tcp        *resolvedTCP
+	gen3       *gen3Options
+	protocolII *resolvedProtocolII
+	legacy     *resolvedLegacy
 }
 
 var _ semdriver.Factory = (*Factory)(nil)
@@ -50,19 +52,32 @@ func (f *Factory) Plan(config semdriver.Config) ([]semdriver.InstancePlan, error
 	}
 	var record factoryPlan
 	var err error
-	if options.Growatt != nil || options.TeslaHSC != nil {
-		if options.hasTCP() || options.Growatt != nil && options.TeslaHSC != nil {
-			return nil, errors.New("select one configured Modbus family")
+	selection := 0
+	for _, selected := range []bool{options.hasTCP(), options.Growatt != nil, options.TeslaHSC != nil, options.ProtocolII != nil, options.Legacy != nil} {
+		if selected {
+			selection++
 		}
-		if options.TeslaHSC != nil {
-			record.plan, err = planCharger(config, options.TeslaHSC)
-			record.gen3 = options.TeslaHSC
-		} else {
-			var resolved resolvedGrowatt
-			record.plan, resolved, err = planGrowatt(config, *options.Growatt)
-			record.growatt = &resolved
-		}
-	} else {
+	}
+	if selection > 1 {
+		return nil, errors.New("select one configured Modbus family")
+	}
+	switch {
+	case options.Legacy != nil:
+		var resolved resolvedLegacy
+		record.plan, resolved, err = planLegacy(config, *options.Legacy)
+		record.legacy = &resolved
+	case options.ProtocolII != nil:
+		var resolved resolvedProtocolII
+		record.plan, resolved, err = planProtocolII(config, *options.ProtocolII)
+		record.protocolII = &resolved
+	case options.TeslaHSC != nil:
+		record.plan, err = planCharger(config, options.TeslaHSC)
+		record.gen3 = options.TeslaHSC
+	case options.Growatt != nil:
+		var resolved resolvedGrowatt
+		record.plan, resolved, err = planGrowatt(config, *options.Growatt)
+		record.growatt = &resolved
+	default:
 		var resolved resolvedTCP
 		record.plan, resolved, err = planModbus(config, options.tcpOptions)
 		record.tcp = &resolved
@@ -90,6 +105,12 @@ func (f *Factory) Construct(_ context.Context, plan semdriver.InstancePlan) (sem
 	if !ok || !record.enabled || plan.Driver != record.plan.Driver || plan.RetryPolicy != record.plan.RetryPolicy ||
 		len(plan.Transports) != 1 || plan.Transports[0] != record.plan.Transports[0] {
 		return nil, errors.New("instance does not match an enabled Modbus plan")
+	}
+	if record.legacy != nil {
+		return &legacyInstance{config: *record.legacy}, nil
+	}
+	if record.protocolII != nil {
+		return &protocolIIInstance{instance: plan.Instance, config: *record.protocolII, open: openGrowatt}, nil
 	}
 	if record.growatt != nil {
 		return &growattInstance{instance: plan.Instance, config: *record.growatt, open: openGrowatt}, nil
