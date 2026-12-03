@@ -10,12 +10,14 @@ import (
 	"net"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbusreg/driver"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
@@ -32,34 +34,56 @@ type sunSpecReplayInput struct {
 	Chain string `json:"chain_words_hex"`
 }
 
-func TestSunSpecSessionRefresh(t *testing.T) {
+type sunSpecReplaySession struct {
+	Name  string
+	Input struct {
+		sunSpecReplayInput
+		Incarnations []sunSpecReplayIncarnation
+	}
+	Acquisitions, Sends []sunSpecReplayRead
+}
+
+type sunSpecReplayIncarnation struct {
+	Name  string
+	Polls []struct {
+		Millis  int `json:"clock_offset_ms"`
+		Patches []struct {
+			Index int
+			Words string `json:"words_hex"`
+		} `json:"patch_words"`
+	}
+}
+
+type sunSpecReplayPhase struct {
+	name       string
+	expected   []sunSpecReplayRead
+	patchIndex int
+	patch      []byte
+	revision   semreg.Uint64
+}
+
+func TestSunSpecSessions(t *testing.T) {
 	raw, err := os.ReadFile("testdata/sessions.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var source struct {
-		Input struct {
-			sunSpecReplayInput
-			Incarnations []struct {
-				Polls []struct {
-					Millis  int `json:"clock_offset_ms"`
-					Patches []struct {
-						Index int
-						Words string `json:"words_hex"`
-					} `json:"patch_words"`
-				}
-			}
-		}
-		Acquisitions, Sends []sunSpecReplayRead
-	}
-	if err := json.Unmarshal(raw, &source); err != nil {
+	var sources []sunSpecReplaySession
+	if err := json.Unmarshal(raw, &sources); err != nil {
 		t.Fatal(err)
 	}
+	for _, source := range sources {
+		t.Run(source.Name, func(t *testing.T) { replaySunSpecSession(t, source) })
+	}
+}
+
+func replaySunSpecSession(t *testing.T, source sunSpecReplaySession) {
+	t.Helper()
 	image, err := hex.DecodeString(source.Input.Chain)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	phases := sunSpecReplayPhases(t, source)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -67,25 +91,15 @@ func TestSunSpecSessionRefresh(t *testing.T) {
 	}
 	defer listener.Close()
 	polls := source.Input.Incarnations[0].Polls
-	patch := polls[1].Patches[0]
-	refreshWords, err := hex.DecodeString(patch.Words)
-	if err != nil {
-		t.Fatal(err)
-	}
 	cfg := sunSpecReplayConfig(t, listener, source.Input.Unit, time.Duration(polls[1].Millis-polls[0].Millis)*time.Millisecond)
-	done := make(chan []sunSpecReplayRead, 1)
-	go func() {
-		peer, err := listener.Accept()
-		if err != nil {
-			done <- nil
-			return
-		}
-		defer peer.Close()
-		done <- serveSunSpecSessionReads(peer, source.Input.Base, image, patch.Index, refreshWords, len(source.Sends))
-	}()
+	replies := make(chan []sunSpecReplayRead, len(phases))
+	go serveSunSpecReplayPhases(listener, source.Input.Base, image, phases, replies)
 
 	factory := sunSpecReplaySessionFactory{Factory: new(modbus.Factory), ready: make(chan semdriver.Session, 1)}
-	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(), Instances: []life.InstanceConfig{{Driver: "modbusreg", Instance: semdriver.InstanceKey(cfg.Instance), Enabled: true, Config: cfg}}}, runtime.HostOptions{}, factory)
+	ref := life.Ref{Driver: "modbusreg", Instance: semdriver.InstanceKey(cfg.Instance)}
+	installation := life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
+		Instances: []life.InstanceConfig{{Driver: ref.Driver, Instance: ref.Instance, Enabled: true, Config: cfg}}}
+	host, err := runtime.OpenHost(ctx, installation, runtime.HostOptions{}, factory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,33 +110,104 @@ func TestSunSpecSessionRefresh(t *testing.T) {
 	if err := host.WaitInitial(ctx); err != nil {
 		t.Fatal(err)
 	}
-	var session semdriver.Session
-	select {
-	case session = <-factory.ready:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	var actual []sunSpecReplayRead
-	select {
-	case actual = <-done:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
 
-	var cut semdriver.SemanticCut
+	var previous semreg.FactCandidate
+	for index, phase := range phases {
+		if index > 0 {
+			status, err := host.Snapshot(ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := host.SetDesired(ctx, ref, life.MethodRestart, status.DesiredRevision); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var session semdriver.Session
+		select {
+		case session = <-factory.ready:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		select {
+		case actual := <-replies:
+			if !slices.Equal(phase.expected, actual) {
+				t.Fatalf("%s: native replay mismatch:\nexpected %v\nobserved %v", phase.name, sunSpecRequestLabels(phase.expected), sunSpecRequestLabels(actual))
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		candidate := awaitSunSpecPublication(t, ctx, session, phase.revision, previous.SourceEpochID)
+		if previous.BindingID != nil && *candidate.BindingID == *previous.BindingID {
+			t.Fatalf("%s: replacement reuses the previous binding %s", phase.name, *previous.BindingID)
+		}
+		previous = candidate
+		t.Logf("%s: %d equal request/response exchanges and managed inverter publication", phase.name, len(phase.expected))
+	}
+}
+
+func sunSpecReplayPhases(t *testing.T, source sunSpecReplaySession) []sunSpecReplayPhase {
+	t.Helper()
+	phases := make([]sunSpecReplayPhase, 0, len(source.Input.Incarnations))
+	for _, incarnation := range source.Input.Incarnations {
+		phase := sunSpecReplayPhase{name: incarnation.Name, revision: semreg.Uint64(fmt.Sprint(len(incarnation.Polls)))}
+		if len(incarnation.Polls) > 1 && len(incarnation.Polls[1].Patches) > 0 {
+			patch := incarnation.Polls[1].Patches[0]
+			words, err := hex.DecodeString(patch.Words)
+			if err != nil {
+				t.Fatal(err)
+			}
+			phase.patchIndex = patch.Index
+			phase.patch = words
+		}
+		for index, send := range source.Sends {
+			if !strings.HasPrefix(send.Step, incarnation.Name+"/") {
+				continue
+			}
+			send.Step = ""
+			send.Words = source.Acquisitions[index].Words
+			phase.expected = append(phase.expected, send)
+		}
+		if len(phase.expected) == 0 {
+			t.Fatalf("%s: no recorded exchanges", phase.name)
+		}
+		phases = append(phases, phase)
+	}
+	return phases
+}
+
+func serveSunSpecReplayPhases(listener net.Listener, base uint16, image []byte, phases []sunSpecReplayPhase, replies chan<- []sunSpecReplayRead) {
+	defer close(replies)
+	for _, phase := range phases {
+		peer, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		actual := serveSunSpecSessionReads(peer, base, slices.Clone(image), phase.patchIndex, phase.patch, len(phase.expected))
+		replies <- actual
+		_, _ = io.Copy(io.Discard, peer)
+		_ = peer.Close()
+	}
+}
+
+func awaitSunSpecPublication(t *testing.T, ctx context.Context, session semdriver.Session, revision semreg.Uint64, previousEpoch *semreg.SourceEpochID) semreg.FactCandidate {
+	t.Helper()
 	for {
-		cut, err = session.SemanticInput().Capture(ctx, semdriver.Filter{})
+		cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		refreshed := false
-		for _, snap := range cut.Snapshots {
-			for _, fact := range snap.Facts {
-				refreshed = refreshed || fact.Key.FactID == "pv.ac.aggregate_active_power" && len(fact.Candidates) == 1 && fact.Candidates[0].Revision == "2"
+		for _, snapshot := range cut.Snapshots {
+			for _, fact := range snapshot.Facts {
+				if fact.Key.FactID != "pv.ac.aggregate_active_power" {
+					continue
+				}
+				for _, candidate := range fact.Candidates {
+					if candidate.Value != nil && candidate.Revision == revision && candidate.BindingID != nil &&
+						candidate.SourceEpochID != nil && (previousEpoch == nil || *candidate.SourceEpochID != *previousEpoch) {
+						return candidate
+					}
+				}
 			}
-		}
-		if refreshed {
-			break
 		}
 		select {
 		case <-ctx.Done():
@@ -130,16 +215,6 @@ func TestSunSpecSessionRefresh(t *testing.T) {
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
-	old := make([]sunSpecReplayRead, 0)
-	for index, send := range source.Sends {
-		send.Step = ""
-		send.Words = source.Acquisitions[index].Words
-		old = append(old, send)
-	}
-	if !slices.Equal(old, actual) {
-		t.Fatalf("indexed native first cycle differs: donor %d reads destination %d\nold=%v\nnew=%v", len(old), len(actual), sunSpecRequestLabels(old), sunSpecRequestLabels(actual))
-	}
-	t.Logf("%d equal request/response word slices with actual inverter refresh publication", len(actual))
 }
 
 func sunSpecRequestLabels(reads []sunSpecReplayRead) []string {
