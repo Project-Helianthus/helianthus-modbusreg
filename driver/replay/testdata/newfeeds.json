@@ -1,4 +1,5 @@
 {
+  "provenance": "Synthetic vectors. Meter points use the Model 203 layout and meter replay expectations; EMMA exchanges are hand-authored from the managed factory register-image fixture. No device captures.",
   "meter": {
     "unit": 1,
     "position": 2,

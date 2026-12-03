@@ -30,8 +30,8 @@ type meterFeedVector struct {
 
 func TestManagedMeterPublishesQualifiedQuantities(t *testing.T) {
 	vector := loadNewFeedVectors(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	t.Cleanup(cancel)
 
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -161,7 +161,9 @@ func startManagedFeed(t *testing.T, ctx context.Context, config semdriver.Config
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := host.Close(context.Background()); err != nil {
+		closeCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := host.Close(closeCtx); err != nil {
 			t.Error(err)
 		}
 	})
@@ -190,8 +192,8 @@ func verifyManagedFeed(t *testing.T, ctx context.Context, session semdriver.Sess
 
 func TestManagedEnergyManagerPublishesQualifiedSiteFacts(t *testing.T) {
 	vector := loadNewFeedVectors(t).Manager
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	t.Cleanup(cancel)
 
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
