@@ -25,6 +25,14 @@ func TestSessionComparisonRequiresExactNamedDifference(t *testing.T) {
 			t.Fatalf("additional output was not reported: %v", err)
 		}
 	})
+	t.Run("additional output class", func(t *testing.T) {
+		changed := comparisonOutput(`[{"temperature":{"value":273.15,"unit":"kelvin"}}]`)
+		changed["extra"] = json.RawMessage(`[]`)
+		err := compareSession(caseID, frozen, changed, approved)
+		if err == nil || !strings.Contains(err.Error(), "extra") {
+			t.Fatalf("additional output class was not reported: %v", err)
+		}
+	})
 	t.Run("different case", func(t *testing.T) {
 		if err := compareSession("sunspec-generation-replacement", frozen, observed, approved); err == nil {
 			t.Fatal("an approval applied to a different case")

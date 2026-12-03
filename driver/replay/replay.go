@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,7 +56,23 @@ func compareSession(caseID string, frozen, observed map[string]json.RawMessage, 
 		}
 		compareValues(changes, "/"+class, old, new)
 	}
+	for _, output := range []map[string]json.RawMessage{frozen, observed} {
+		if unknown := unknownSessionClasses(output); len(unknown) != 0 {
+			return fmt.Errorf("%s: unexpected output classes: %s", caseID, strings.Join(unknown, ", "))
+		}
+	}
 	return matchDifferences(caseID, changes, approved)
+}
+
+func unknownSessionClasses(output map[string]json.RawMessage) []string {
+	var unknown []string
+	for class := range output {
+		if !slices.Contains(sessionClasses, class) {
+			unknown = append(unknown, class)
+		}
+	}
+	sort.Strings(unknown)
+	return unknown
 }
 
 func compareValues(changes map[string][2]value, field string, old, new value) {
