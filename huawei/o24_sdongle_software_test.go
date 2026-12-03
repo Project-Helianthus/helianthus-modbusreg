@@ -58,7 +58,7 @@ func TestO24SoftwareReadAndGuardedRefresh(o24T *testing.T) {
 		o24T.Fatalf("valid control did not monitor: %+v", o24Child)
 	}
 	o24Provider := o24Rig.provider.(*SDongleReadOnlyProvider)
-	if o24Provider.core.state.sdongle == nil || !bytes.Equal(o24Provider.core.state.sdongle.Gateway.Software, huaweiWordsToBytes(o24Words)) {
+	if o24Provider.core.state.sdongle[1] == nil || !bytes.Equal(o24Provider.core.state.sdongle[1].Gateway.Software, huaweiWordsToBytes(o24Words)) {
 		o24T.Fatal("gateway software bytes were not retained exactly")
 	}
 	_, o24Held := h06FixtureCycle(o24T, "sdongle_provider_cycles.json", "guard_held")

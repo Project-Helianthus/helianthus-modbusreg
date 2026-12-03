@@ -2,6 +2,8 @@ package huawei
 
 import (
 	"context"
+	"slices"
+
 	"time"
 )
 
@@ -32,14 +34,14 @@ type SDongleReadOnlyProvider struct {
 
 // NewSDongleReadOnlyProvider constructs the provider behind the
 // enablement gate of the recorded S-Dongle disposition. The allowlist must
-// name exactly the one configured child unit.
+// name the configured routed child units.
 func NewSDongleReadOnlyProvider(config ProviderConfig) (*SDongleReadOnlyProvider, error) {
 	disposition, _ := RecordedProviderDisposition(ProviderPathSDongle)
 	return newHuaweiSDongleReadOnlyProvider(config, disposition)
 }
 
 func newHuaweiSDongleReadOnlyProvider(config ProviderConfig, disposition ProviderDisposition) (*SDongleReadOnlyProvider, error) {
-	if len(config.AllowedUnits) != 1 || config.AllowedUnits[0] == huaweiSDongleObservedGatewayUnit {
+	if len(config.AllowedUnits) == 0 || slices.Contains(config.AllowedUnits, huaweiSDongleObservedGatewayUnit) {
 		if !EvaluateHuaweiProviderEnablement(disposition.clone()).Admitted {
 			return nil, ErrHuaweiProviderNotAdmitted
 		}
@@ -53,9 +55,6 @@ func newHuaweiSDongleReadOnlyProvider(config ProviderConfig, disposition Provide
 	}
 	return &SDongleReadOnlyProvider{core: core}, nil
 }
-
-// sdongleChildUnit is the configured child unit the provider reads.
-func (r *huaweiCycleRun) sdongleChildUnit() uint8 { return r.core.allowed[0] }
 
 // Start binds the first connection generation.
 func (p *SDongleReadOnlyProvider) Start(session ProviderSession) error {
@@ -153,7 +152,7 @@ func runHuaweiSDongleCycle(r *huaweiCycleRun) {
 			r.out.Reason = ProviderReasonGuardHeld
 			r.readPlantGroups(huaweiSDonglePlant)
 			if !r.stopped() {
-				r.readSDongleChild()
+				r.readSDongleChildren()
 			}
 			if !r.stopped() {
 				r.out.Outcome = ProviderCycleComplete
@@ -174,8 +173,8 @@ func runHuaweiSDongleCycle(r *huaweiCycleRun) {
 // the bracket.
 func (r *huaweiCycleRun) identifySDongle(before []uint16) {
 	s := r.state
-	card := NewSDongleObservedQualificationCard().ForChildUnit(r.sdongleChildUnit())
-	gateway, childUnit := card.UnitID(), card.ChildUnit()
+	card := NewSDongleObservedQualificationCard()
+	gateway := card.UnitID()
 	failed := false
 	stop := func(result huaweiReadResult) bool {
 		switch result.status {
@@ -223,39 +222,26 @@ func (r *huaweiCycleRun) identifySDongle(before []uint16) {
 		return
 	}
 	input.Gateway.Software = huaweiWordsToBytes(o24Software)
-	model, halted := words(childUnit, huaweiSUN2000ModelOffset, huaweiSUN2000ModelQuantity)
-	if halted {
-		r.sdongleIdentityFailed(failed)
-		return
-	}
-	input.Child = SDongleObservedChildReads{UnitID: childUnit, ModelBlock: huaweiWordsToBytes(model)}
-	childBasic, result := r.readIdentification(childUnit, IdentificationRequest{ReadDeviceIDCode: 1})
-	if stop(result) {
-		r.sdongleIdentityFailed(failed)
-		return
-	}
-	if result.status == huaweiReadAnswered {
-		input.Child.Basic = &SDongleObservedBasicReply{Objects: childBasic.Objects}
-	}
-	inventory, result := r.readIdentification(childUnit, IdentificationRequest{ReadDeviceIDCode: 3, ObjectID: huaweiSmartLoggerInventoryStartObject})
-	if stop(result) {
-		r.sdongleIdentityFailed(failed)
-		return
-	}
-	if result.status == huaweiReadAnswered {
-		input.Child.Inventory = SDongleObservedChildInventoryPage(inventory)
+	routes := make(map[uint8]*SDongleObservedQualificationInput, len(r.core.allowed))
+	for _, unit := range r.core.allowed {
+		child, status := r.captureSDongleChild(unit)
+		if status == huaweiReadFailed || status == huaweiReadStopped {
+			r.sdongleIdentityFailed(status == huaweiReadFailed)
+			return
+		}
+		routes[unit] = &SDongleObservedQualificationInput{Child: child}
 	}
 	if input.Gateway.SearchAfter, halted = words(gateway, huaweiSDongleSearchOffset, huaweiSDongleSearchQuantity); halted {
 		r.sdongleIdentityFailed(failed)
 		return
 	}
 
-	evaluation := card.Evaluate(input)
-	if !evaluation.IdentityMatched() || !evaluation.QualificationTestReady() {
+	reason := admitSDongleRoutes(card, input.Gateway, r.core.allowed, routes)
+	if len(routes) == 0 {
 		// A gateway mismatch withholds the instance.
 		s.identified, s.reidentify, s.gatewayFenced = false, true, true
 		s.gateway = ProviderGatewayIdentity{CardID: card.ID(), Class: card.CandidateClass(), UnitID: gateway,
-			State: ProviderGatewayInsufficient, CardReason: evaluation.Reason(), Generation: r.generation, IdentifiedAt: r.link.lastEnd}
+			State: ProviderGatewayInsufficient, CardReason: reason, Generation: r.generation, IdentifiedAt: r.link.lastEnd}
 		r.out.Outcome, r.out.Reason = ProviderCycleInsufficient, ProviderReasonGatewayMismatch
 		r.staleChildren(ProviderReasonGatewayMismatch, true)
 		return
@@ -263,31 +249,66 @@ func (r *huaweiCycleRun) identifySDongle(before []uint16) {
 	s.endpointFailures = 0
 	s.identified, s.identityGeneration, s.reidentify, s.gatewayFenced = true, r.generation, false, false
 	s.guard = append([]uint16(nil), input.Gateway.SearchAfter...)
-	s.sdongle = &input
+	s.sdongle = routes
 	s.gateway = ProviderGatewayIdentity{
 		CardID: card.ID(), Class: card.CandidateClass(), UnitID: gateway, ChildModel: card.ChildModel(),
-		State: ProviderGatewayIdentified, CardReason: evaluation.Reason(), Generation: r.generation, IdentifiedAt: r.link.lastEnd,
+		State: ProviderGatewayIdentified, CardReason: reason, Generation: r.generation, IdentifiedAt: r.link.lastEnd,
 	}
-	child := s.child(childUnit)
-	child.listedClass = card.ChildFamily()
-	child.identificationEvent()
+	for _, unit := range r.core.allowed {
+		child := s.child(unit)
+		child.listedClass = card.ChildFamily()
+		child.identificationEvent()
+	}
 	r.out.Reason = ProviderReasonIdentified
 	r.readPlantGroups(huaweiSDonglePlant)
-	if r.stopped() {
-		return
+	r.readSDongleChildren()
+	if !r.stopped() {
+		r.out.Outcome = ProviderCycleComplete
 	}
-	if !r.admitSDongleChild(child) {
-		if !r.stopped() {
-			r.out.Outcome = ProviderCycleComplete
+}
+
+// admitSDongleRoutes retains the routes qualified under this exact gateway
+// evidence. The first matching route supplies the gateway's disposition.
+func admitSDongleRoutes(card SDongleObservedQualificationCard, gateway SDongleObservedGatewayReads, units []uint8, routes map[uint8]*SDongleObservedQualificationInput) QualificationReason {
+	var reason QualificationReason
+	for _, unit := range units {
+		route := routes[unit]
+		route.Gateway = gateway
+		decision := card.ForChildUnit(unit).Evaluate(*route)
+		if reason != QualificationMatchedIdentityInventory {
+			reason = decision.Reason()
 		}
-		return
+		if !decision.IdentityMatched() || !decision.QualificationTestReady() {
+			delete(routes, unit)
+		}
 	}
-	state, reason, current := r.monitorChild(child)
-	if r.stopped() || state == "" {
-		return
+	return reason
+}
+
+// captureSDongleChild reads independent route evidence for one configured
+// unit. A terminal transport failure preserves the shared guard's refusal.
+func (r *huaweiCycleRun) captureSDongleChild(unit uint8) (SDongleObservedChildReads, huaweiReadStatus) {
+	child := SDongleObservedChildReads{UnitID: unit}
+	model, result := r.readHolding(unit, huaweiSUN2000ModelOffset, huaweiSUN2000ModelQuantity)
+	if result.status == huaweiReadStopped || result.status == huaweiReadFailed {
+		return child, result.status
 	}
-	r.out.Children = append(r.out.Children, r.childObservation(child, state, reason, current))
-	r.out.Outcome = ProviderCycleComplete
+	child.ModelBlock = huaweiWordsToBytes(model)
+	basic, result := r.readIdentification(unit, IdentificationRequest{ReadDeviceIDCode: 1})
+	if result.status == huaweiReadStopped || result.status == huaweiReadFailed {
+		return child, result.status
+	}
+	if result.status == huaweiReadAnswered {
+		child.Basic = &SDongleObservedBasicReply{Objects: basic.Objects}
+	}
+	inventory, result := r.readIdentification(unit, IdentificationRequest{ReadDeviceIDCode: 3, ObjectID: huaweiSmartLoggerInventoryStartObject})
+	if result.status == huaweiReadStopped || result.status == huaweiReadFailed {
+		return child, result.status
+	}
+	if result.status == huaweiReadAnswered {
+		child.Inventory = SDongleObservedChildInventoryPage(inventory)
+	}
+	return child, huaweiReadAnswered
 }
 
 // admitSDongleChild runs the child's admission after the observed card has
@@ -301,7 +322,7 @@ func (r *huaweiCycleRun) admitSDongleChild(child *huaweiChildState) bool {
 	if !ok {
 		return false
 	}
-	selection := SelectHuaweiSUN2000MonitoringProfile(SUN2000CapabilityInput{SDongle: r.state.sdongle, UnitID: child.unit, Identity: identity})
+	selection := SelectHuaweiSUN2000MonitoringProfile(SUN2000CapabilityInput{SDongle: r.state.sdongle[child.unit], UnitID: child.unit, Identity: identity})
 	return r.bindChildSelection(child, selection)
 }
 
@@ -320,13 +341,25 @@ func (r *huaweiCycleRun) sdongleIdentityFailed(failed bool) {
 	r.staleChildren(ProviderReasonGatewayReadFail, false)
 }
 
+func (r *huaweiCycleRun) readSDongleChildren() {
+	for _, unit := range r.core.allowed {
+		if r.stopped() {
+			return
+		}
+		r.readSDongleChild(r.state.child(unit))
+	}
+}
+
 // readSDongleChild reads the identified child's groups after a held guard. A
 // child withheld by its admission stays withheld until the next
 // identification event; an admission that a failed read left incomplete runs
 // again, after the child back-off.
-func (r *huaweiCycleRun) readSDongleChild() {
-	child := r.state.child(r.sdongleChildUnit())
+func (r *huaweiCycleRun) readSDongleChild(child *huaweiChildState) {
 	switch {
+	case r.state.sdongle[child.unit] == nil:
+		child.withhold(ProviderReasonIdentityInsuff, nil)
+		r.out.Children = append(r.out.Children, r.childObservation(child, ProviderEvidenceWithheld, ProviderReasonIdentityInsuff, nil))
+		return
 	case child.definitive != "":
 		r.out.Children = append(r.out.Children, r.childObservation(child, ProviderEvidenceWithheld, child.definitive, nil))
 		return

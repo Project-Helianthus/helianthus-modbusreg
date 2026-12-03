@@ -111,8 +111,8 @@ func TestH06ANonAdmissibleDispositionMakesConstructionRefuse(t *testing.T) {
 			t.Fatalf("field %s is not varied", kind.Field(index).Name)
 		}
 	}
-	// The S-Dongle allowlist must name exactly one configured child unit.
-	for _, allowed := range [][]uint8{nil, {1, 2}, {0}, {248}} {
+	// The S-Dongle allowlist must name at least one configured child unit.
+	for _, allowed := range [][]uint8{nil, {0}, {248}} {
 		if _, err := NewSDongleReadOnlyProvider(h06Config(clock, waits, allowed)); !errors.Is(err, ErrHuaweiProviderConfig) {
 			t.Fatalf("allowlist %v: %v", allowed, err)
 		}
@@ -532,7 +532,7 @@ func TestSDongleProviderServesTheConfiguredChildUnit(t *testing.T) {
 func TestSDongleProviderRejectsAnUnconfiguredChildUnit(t *testing.T) {
 	clock := newH06Clock()
 	waits := newH06Waits(clock)
-	for _, allowed := range [][]uint8{nil, {1, 2}, {0}, {248}, {7, 7}, {100}} {
+	for _, allowed := range [][]uint8{nil, {0}, {248}, {7, 7}, {100}} {
 		if _, err := NewSDongleReadOnlyProvider(h06Config(clock, waits, allowed)); !errors.Is(err, ErrHuaweiProviderConfig) {
 			t.Fatalf("allowlist %v: %v", allowed, err)
 		}
