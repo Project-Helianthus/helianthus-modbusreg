@@ -36,9 +36,11 @@ type sunSpecInstance struct {
 
 type endpointPublicationSession struct {
 	semdriver.Session
-	source   semreg.SourceDescriptor
-	bindings map[semreg.NativeBindingID]bool
-	facts    map[semreg.CandidateID]semreg.Uint64
+	source           semreg.SourceDescriptor
+	bindings         map[semreg.NativeBindingID]bool
+	facts            map[semreg.CandidateID]semreg.Uint64
+	huaweiPVReceipts map[semreg.CandidateID]huaweiPVReceipt
+	huaweiPVChildren huaweiPVChildren
 }
 
 func sunSpecSource(stamp semreg.PublicationBatch) semreg.SourceDescriptor {
@@ -153,21 +155,37 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 			Unit: i.config.options.Units[0], Label: i.config.options.Label, Base: sunSpecBase,
 		}},
 	})
-	if err = i.writer.Start(ctx, session); err != nil {
-		i.FenceWithdrawal()
-		return errors.Join(fmt.Errorf("start SunSpec native settings: %w", err), i.close(ctx))
+	if sourceEpoch == "" {
+		if startErr := i.writer.Start(ctx, session); startErr != nil {
+			err = fmt.Errorf("start SunSpec native settings: %w", startErr)
+		}
+	} else {
+		err = i.startSunSpec(ctx, publication, storagePublisher, pvPublisher, meterPublisher, sourceEpoch)
 	}
-	if sourceEpoch != "" {
-		first := time.Now()
-		if err = i.observeSunSpec(ctx, publication, storagePublisher, pvPublisher, meterPublisher, sourceEpoch); err != nil {
-			i.FenceWithdrawal()
-			return errors.Join(err, i.close(ctx))
-		}
-		if pacing := i.config.options.Pacing; pacing != nil {
-			i.poll = startTCPPoll(pacing.Cycle, first, &i.fenced, nil, func(ctx context.Context) {
-				_ = i.observeSunSpec(ctx, publication, storagePublisher, pvPublisher, meterPublisher, sourceEpoch)
-			})
-		}
+	if err != nil {
+		i.FenceWithdrawal()
+		return errors.Join(err, i.close(ctx))
+	}
+	return nil
+}
+
+func (i *sunSpecInstance) startSunSpec(ctx context.Context, session *endpointPublicationSession, store *storage.Publisher, solar *pv.Publisher, meters *meter.Publisher, sourceEpoch string) error {
+	first := time.Now()
+	snapshot, err := i.access.sunSpecChain(ctx, i.config.options.Units[0], 1)
+	if err != nil {
+		return err
+	}
+	receipt := sunSpecReceipt(snapshot, sourceEpoch, time.Now(), i.access.connectedAt)
+	if err := limits.StartSunSpecFromChain(ctx, session, i.writer, snapshot); err != nil {
+		return fmt.Errorf("start SunSpec native settings: %w", err)
+	}
+	if err := i.publishSunSpec(ctx, session, store, solar, meters, sourceEpoch, snapshot, receipt); err != nil {
+		return err
+	}
+	if pacing := i.config.options.Pacing; pacing != nil {
+		i.poll = startTCPPoll(pacing.Cycle, first, &i.fenced, nil, func(ctx context.Context) {
+			_ = i.observeSunSpec(ctx, session, store, solar, meters, sourceEpoch)
+		})
 	}
 	return nil
 }
@@ -194,14 +212,18 @@ func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session *endpointP
 	if err != nil {
 		return err
 	}
-	received := time.Now()
-	receipt := sunSpecReceipt(snapshot, sourceEpoch, received, i.access.connectedAt)
+	receipt := sunSpecReceipt(snapshot, sourceEpoch, time.Now(), i.access.connectedAt)
+	return i.publishSunSpec(ctx, session, store, solar, meters, sourceEpoch, snapshot, receipt)
+}
+
+func (i *sunSpecInstance) publishSunSpec(ctx context.Context, session *endpointPublicationSession, store *storage.Publisher, solar *pv.Publisher, meters *meter.Publisher, sourceEpoch string, snapshot sunspec.ChainSnapshot, receipt storage.Receipt) error {
+	unit := i.config.options.Units[0]
 	if store != nil {
 		if err := publishSunSpecStorage(ctx, session.Native(), store, snapshot, receipt); err != nil {
 			return fmt.Errorf("publish SunSpec storage: %w", err)
 		}
 		if i.storageLimits == nil {
-			if err := i.startStorageLimits(ctx, session, store, sourceEpoch); err != nil {
+			if err := i.startStorageLimits(ctx, session, store, sourceEpoch, snapshot); err != nil {
 				return fmt.Errorf("start SunSpec storage limits: %w", err)
 			}
 		}
@@ -221,14 +243,14 @@ func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session *endpointP
 		}
 		inverter.Label = i.config.options.Label
 		i.pvLimits = limits.NewSunSpecPv(limits.Config{Inverters: []limits.Inverter{inverter}, Access: i.access})
-		if err := i.pvLimits.Start(ctx, session); err != nil {
+		if err := limits.StartSunSpecFromChain(ctx, session, i.pvLimits, snapshot); err != nil {
 			return fmt.Errorf("start SunSpec PV limits: %w", err)
 		}
 	}
 	return nil
 }
 
-func (i *sunSpecInstance) startStorageLimits(ctx context.Context, session semdriver.Session, store *storage.Publisher, sourceEpoch string) error {
+func (i *sunSpecInstance) startStorageLimits(ctx context.Context, session semdriver.Session, store *storage.Publisher, sourceEpoch string, snapshot sunspec.ChainSnapshot) error {
 	interfaces := store.SunSpecInterfaces()
 	if len(interfaces) != 1 {
 		return nil
@@ -242,7 +264,7 @@ func (i *sunSpecInstance) startStorageLimits(ctx context.Context, session semdri
 			return store.PublishSunSpecReadback(ctx, resource, element, value, sunSpecClock(sourceEpoch, received, i.access.connectedAt), evidence)
 		},
 	})
-	return i.storageLimits.Start(ctx, session)
+	return limits.StartSunSpecFromChain(ctx, session, i.storageLimits, snapshot)
 }
 
 func sunSpecReceipt(snapshot sunspec.ChainSnapshot, sourceEpoch string, received, connected time.Time) storage.Receipt {

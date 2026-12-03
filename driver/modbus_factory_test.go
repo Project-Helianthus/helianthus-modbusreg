@@ -365,6 +365,12 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 	if err := instance.Start(ctx, session); err != nil {
 		t.Fatal(err)
 	}
+	// The signature, six model header/payload pairs and the end marker
+	// are acquired once across the three observers and setting owners.
+	const chainRequests = 14
+	if got := requests.Load(); got != chainRequests {
+		t.Fatalf("startup read %d requests, want one %d-request chain", got, chainRequests)
+	}
 	assertSunSpecStorage(t, ctx, session, &requests)
 	assertSunSpecPV(t, session)
 	assertSunSpecMeter(t, session)
@@ -375,6 +381,9 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 	got, err := invoke(ctx, []byte(`{"word":1}`))
 	if err != nil || !bytes.Contains(got, []byte(`"readback":"match"`)) {
 		t.Fatalf("registered operation: %s (%v)", got, err)
+	}
+	if got := requests.Load(); got <= chainRequests {
+		t.Fatal("an invoked native command reused startup observations instead of reading the current chain")
 	}
 	instance.FenceWithdrawal()
 	before := requests.Load()

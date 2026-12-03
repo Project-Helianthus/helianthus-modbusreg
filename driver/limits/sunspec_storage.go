@@ -125,6 +125,10 @@ func (f *SunSpecStorage) Stop(context.Context) driver.CloseReport {
 
 // Start publishes the charge and discharge capabilities on each battery whose chain carries model 124 and a positive bound, and registers the executor.
 func (f *SunSpecStorage) Start(ctx context.Context, session driver.Session) error {
+	return f.start(ctx, session, nil)
+}
+
+func (f *SunSpecStorage) start(ctx context.Context, session driver.Session, snapshot *sunspec.ChainSnapshot) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if ctx == nil || session == nil || f.cfg.Access == nil {
@@ -135,7 +139,7 @@ func (f *SunSpecStorage) Start(ctx context.Context, session driver.Session) erro
 	}
 	f.fenced.Store(false)
 	f.session = session
-	ready, err := f.collect(ctx, session)
+	ready, err := f.collect(ctx, session, snapshot)
 	if err != nil || len(ready) == 0 {
 		if err != nil {
 			f.session = nil
@@ -152,11 +156,13 @@ func (f *SunSpecStorage) Start(ctx context.Context, session driver.Session) erro
 	return nil
 }
 
-func (f *SunSpecStorage) collect(ctx context.Context, session driver.Session) ([]storagePrepared, error) {
+func (f *SunSpecStorage) collect(ctx context.Context, session driver.Session, snapshot *sunspec.ChainSnapshot) ([]storagePrepared, error) {
 	var ready []storagePrepared
 	root := session.Native().Root()
 	for _, battery := range f.cfg.Batteries {
-		snap, err := f.readChain(ctx, battery)
+		snap, err := startSunSpecChain(snapshot, battery.Unit, battery.Base, func() (sunspec.ChainSnapshot, error) {
+			return f.readChain(ctx, battery)
+		})
 		if err != nil {
 			return nil, err
 		}
