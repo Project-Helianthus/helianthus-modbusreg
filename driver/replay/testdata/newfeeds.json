@@ -1,0 +1,21 @@
+{
+  "meter": {
+    "unit": 1,
+    "position": 2,
+    "points": {
+      "W": [150],
+      "W_SF": [1],
+      "TotWhImp": [0, 2000],
+      "TotWhExp": [0, 1000],
+      "TotWh_SF": [1]
+    },
+    "reads": [[40000, 2], [40002, 2], [40004, 65], [40069, 2], [40071, 105], [40176, 2]],
+    "publications": {
+      "infrastructure.power.pcc": "1500 unit.watt",
+      "infrastructure.power.import_active": "1500 unit.watt",
+      "infrastructure.power.export_active": "0 unit.watt",
+      "infrastructure.energy.import": "72000000 unit.joule",
+      "infrastructure.energy.export": "36000000 unit.joule"
+    }
+  }
+}
