@@ -208,6 +208,7 @@ type Gen3ReadRecord struct {
 	responseADUs           [][]byte
 	results                []FC100OperationResult
 	vitals                 *WCVitals
+	lifetime               *WCLifetimeStats
 	provisionalReadback    ProvisionalCurrentLimitReadback
 	persistentCurrent      int32
 	hasPersistentCurrent   bool
@@ -263,6 +264,34 @@ func (record Gen3ReadRecord) Vitals() (WCVitals, bool) {
 		return WCVitals{}, false
 	}
 	return *record.vitals, true
+}
+
+// LifetimeStats returns a value copy from a firmware-qualified accepted read.
+func (record Gen3ReadRecord) LifetimeStats() (WCLifetimeStats, bool) {
+	if record.State != Gen3ReadEvidenceAck || record.results == nil || record.lifetime == nil {
+		return WCLifetimeStats{}, false
+	}
+	return *record.lifetime, true
+}
+
+func (record *Gen3ReadRecord) decodeTypedStationRead() error {
+	body := record.TerminalBody()
+	switch record.Operation {
+	case FC100OperationWCGetVitals:
+		vitals, present, err := decodeWCVitals(body, record.Gen3Version)
+		if present {
+			record.vitals = &vitals
+		}
+		return err
+	case FC100OperationWCGetLifetimeStats:
+		lifetime, present, err := decodeWCLifetime(body, record.Gen3Version)
+		if present {
+			record.lifetime = &lifetime
+		}
+		return err
+	default:
+		return nil
+	}
 }
 
 func (record Gen3ReadRecord) clone() Gen3ReadRecord {
@@ -728,18 +757,16 @@ func (acquisition *Gen3ReadAcquisition) acquireLocked(parent context.Context, op
 		}
 		var followUp teslaGen3ReadFollowUp
 		record, followUp = acquisition.exchange(ctx, endpoint, operation, request, policy, attempt)
-		if record.State == Gen3ReadEvidenceAck && operation == FC100OperationWCGetVitals {
+		if record.State == Gen3ReadEvidenceAck && (operation == FC100OperationWCGetVitals || operation == FC100OperationWCGetLifetimeStats) {
 			acquisition.mu.Lock()
 			current := acquisition.endpoint == endpoint && acquisition.recordCurrentLocked(record)
 			acquisition.mu.Unlock()
 			if current {
-				vitals, present, err := decodeWCVitals(record.TerminalBody(), record.Gen3Version)
+				err := record.decodeTypedStationRead()
 				if err != nil {
 					record.State, record.Cause = Gen3ReadEvidenceIndeterminate, err.Error()
 					record.results = nil
 					followUp = teslaGen3ReadFollowUpRetire
-				} else if present {
-					record.vitals = &vitals
 				}
 			}
 		}

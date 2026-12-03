@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 )
 
 // TEDAPIOperationWCLifetimeV1 identifies the explicitly qualified FC100 WC
@@ -25,20 +26,63 @@ const (
 	FC100WCLifetimeTerminal     FC100WCLifetimeReplayKind = "terminal"
 )
 
-// FC100WCLifetimeReplay retains only redacted terminal metadata: it has no
-// typed fields and never contains body bytes.
+// FC100WCLifetimeReplay retains redacted terminal metadata. A firmware-aware
+// replay can additionally expose typed station lifetime counters.
 type FC100WCLifetimeReplay struct {
 	Kind           FC100WCLifetimeReplayKind
 	SnapshotLength int
 	SnapshotDigest string
+	lifetime       *WCLifetimeStats
 }
 
-// TypedValueDisposition reports that every lifetime replay stays unknown.
-func (FC100WCLifetimeReplay) TypedValueDisposition() string { return "unknown" }
+// WCLifetimeStats is the presence-aware lifetime message from TEDAPI §6.4.2.
+type WCLifetimeStats struct {
+	UptimeSeconds         WCVitalsField[uint64]
+	AlertCount            WCVitalsField[uint32]
+	ContactorCycles       WCVitalsField[uint32]
+	ContactorCyclesLoaded WCVitalsField[uint32]
+	ConnectorCycles       WCVitalsField[uint32]
+	ThermalFoldbacks      WCVitalsField[uint32]
+	AvgStartupTempC       WCVitalsField[float32]
+	ChargeStarts          WCVitalsField[uint32]
+	ChargingTimeSeconds   WCVitalsField[uint64]
+	ChargingEnergy        WCVitalsField[WCLifetimeAccumulatedEnergy]
+	DischargingEnergy     WCVitalsField[WCLifetimeAccumulatedEnergy]
+}
+
+// WCLifetimeAccumulatedEnergy retains the native unit, provisional code and
+// separate wire presence of the optional period wrapper and its scalar.
+type WCLifetimeAccumulatedEnergy struct {
+	EnergyWh         WCVitalsField[float32]
+	AccumulationType WCVitalsField[int32]
+	PeriodSeconds    WCVitalsField[WCVitalsField[uint64]]
+}
+
+// LifetimeStats returns a value copy of the exact firmware-qualified message.
+func (replay FC100WCLifetimeReplay) LifetimeStats() (WCLifetimeStats, bool) {
+	if replay.lifetime == nil {
+		return WCLifetimeStats{}, false
+	}
+	return *replay.lifetime, true
+}
+
+// TypedValueDisposition distinguishes a typed lifetime member from an opaque terminal.
+func (replay FC100WCLifetimeReplay) TypedValueDisposition() string {
+	if replay.lifetime != nil {
+		return "typed"
+	}
+	return "unknown"
+}
 
 // DecodeTeslaFC100WCLifetimeReplay accepts one FC100 response that is either the
 // exact request echo or a terminal family-6/tag-4 body; anything else is an error.
 func DecodeTeslaFC100WCLifetimeReplay(payload []byte) (FC100WCLifetimeReplay, error) {
+	return DecodeWCLifetimeReplayForFirmware(payload, "")
+}
+
+// DecodeWCLifetimeReplayForFirmware interprets family-6/tag-4 lifetime stats
+// only on a documented firmware version.
+func DecodeWCLifetimeReplayForFirmware(payload []byte, firmware string) (FC100WCLifetimeReplay, error) {
 	response, err := DecodeTeslaHSCResponse(teslaHSCFunction100, payload)
 	if err != nil {
 		return FC100WCLifetimeReplay{}, err
@@ -56,7 +100,65 @@ func DecodeTeslaFC100WCLifetimeReplay(payload []byte) (FC100WCLifetimeReplay, er
 		return FC100WCLifetimeReplay{}, fmt.Errorf("tesla WC lifetime message: %w", err)
 	}
 	digest := sha256.Sum256(body)
-	return FC100WCLifetimeReplay{Kind: FC100WCLifetimeTerminal, SnapshotLength: len(body), SnapshotDigest: hex.EncodeToString(digest[:])}, nil
+	replay := FC100WCLifetimeReplay{Kind: FC100WCLifetimeTerminal, SnapshotLength: len(body), SnapshotDigest: hex.EncodeToString(digest[:])}
+	stats, present, err := decodeWCLifetime(body, firmware)
+	if err != nil {
+		return FC100WCLifetimeReplay{}, err
+	}
+	if present {
+		replay.lifetime = &stats
+	}
+	return replay, nil
+}
+
+func decodeWCLifetime(body []byte, firmware string) (WCLifetimeStats, bool, error) {
+	version, ok := teslaReadFirmware(firmware)
+	if !ok || (version != [3]uint64{26, 34, 0} && version != [3]uint64{26, 42, 0}) {
+		return WCLifetimeStats{}, false, nil
+	}
+	response, err := readWCFields(body, map[uint64]uint8{3: 2})
+	if err != nil || !response[3].Present {
+		return WCLifetimeStats{}, false, err
+	}
+	fields, err := readWCFields(response[3].Value, map[uint64]uint8{1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 5, 8: 0, 9: 0, 10: 2, 11: 2})
+	if err != nil {
+		return WCLifetimeStats{}, false, err
+	}
+	for _, tag := range []uint64{2, 3, 4, 5, 6, 8} {
+		if wcVitalsVarint(fields[tag]) > math.MaxUint32 {
+			return WCLifetimeStats{}, false, fmt.Errorf("WC lifetime counter %d exceeds uint32", tag)
+		}
+	}
+	stats := WCLifetimeStats{
+		UptimeSeconds: wcVitalsInteger[uint64](fields[1]), AlertCount: wcVitalsInteger[uint32](fields[2]),
+		ContactorCycles: wcVitalsInteger[uint32](fields[3]), ContactorCyclesLoaded: wcVitalsInteger[uint32](fields[4]),
+		ConnectorCycles: wcVitalsInteger[uint32](fields[5]), ThermalFoldbacks: wcVitalsInteger[uint32](fields[6]),
+		AvgStartupTempC: wcVitalsFloat(fields[7]), ChargeStarts: wcVitalsInteger[uint32](fields[8]),
+		ChargingTimeSeconds: wcVitalsInteger[uint64](fields[9]),
+	}
+	stats.ChargingEnergy, err = decodeWCLifetimeEnergy(fields[10])
+	if err != nil {
+		return WCLifetimeStats{}, false, err
+	}
+	stats.DischargingEnergy, err = decodeWCLifetimeEnergy(fields[11])
+	return stats, err == nil, err
+}
+
+func decodeWCLifetimeEnergy(field WCVitalsField[[]byte]) (WCVitalsField[WCLifetimeAccumulatedEnergy], error) {
+	if !field.Present {
+		return WCVitalsField[WCLifetimeAccumulatedEnergy]{}, nil
+	}
+	fields, err := readWCFields(field.Value, map[uint64]uint8{1: 5, 2: 0, 3: 2})
+	if err != nil {
+		return WCVitalsField[WCLifetimeAccumulatedEnergy]{}, err
+	}
+	period, err := decodeWCVitalsMember(fields[3], map[uint64]uint8{1: 0}, func(value WCVitalsField[[]byte]) (WCVitalsField[uint64], error) {
+		return wcVitalsInteger[uint64](value), nil
+	})
+	energy := WCLifetimeAccumulatedEnergy{
+		EnergyWh: wcVitalsFloat(fields[1]), AccumulationType: wcVitalsInteger[int32](fields[2]), PeriodSeconds: period,
+	}
+	return WCVitalsField[WCLifetimeAccumulatedEnergy]{Value: energy, Present: true}, err
 }
 
 // DecodeTeslaFC100WCLifetimeReplaySequence accepts one or two responses: at most
