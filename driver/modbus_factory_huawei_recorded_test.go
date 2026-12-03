@@ -38,9 +38,10 @@ type huaweiReplayWire struct {
 		Step string
 		PDU  string `json:"pdu_hex"`
 	}
-	IdentificationMapping  []huaweiReplayMapping        `json:"identification_mapping"`
-	TimeoutOutcome         huaweiReplayCycleOutcome     `json:"timeout_outcome"`
-	TimeoutChildDifference *huaweiReplayChildDifference `json:"timeout_child_difference"`
+	PublicChildQuality     map[uint8]map[string]semreg.Quality `json:"public_child_quality"`
+	IdentificationMapping  []huaweiReplayMapping               `json:"identification_mapping"`
+	TimeoutOutcome         huaweiReplayCycleOutcome            `json:"timeout_outcome"`
+	TimeoutChildDifference *huaweiReplayChildDifference        `json:"timeout_child_difference"`
 }
 
 type huaweiReplayPeer struct {
@@ -214,8 +215,9 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 				}
 			}
 			for _, mapping := range peer.baseline.IdentificationMapping {
-				assertHuaweiReplayMapping(t, "identification", initial, mapping)
-				assertHuaweiReplayMapping(t, "child-timeout", cut, mapping)
+				quality := peer.baseline.PublicChildQuality[mapping.Unit]
+				assertHuaweiReplayMapping(t, "identification", initial, mapping, quality["identification"])
+				assertHuaweiReplayMapping(t, "child-timeout", cut, mapping, quality["child-timeout"])
 			}
 			assertHuaweiReplayReceipts(t, family, cut, prior)
 			assertHuaweiReplayWire(t, peer)
@@ -325,7 +327,7 @@ func assertHuaweiReplayReceipts(t *testing.T, family string, cut semdriver.Seman
 				if !ok {
 					continue
 				}
-				if c.Quality.Availability == semreg.AvailabilityDegraded {
+				if huaweiPVRetained(c) {
 					if c.Times.ReceivedAt != old.Times.ReceivedAt || c.Times.ReceiptMonotonic != old.Times.ReceiptMonotonic {
 						t.Fatalf("retained %s receipt advanced: before %v after %v", f.Key.FactID, old.Times, c.Times)
 					}

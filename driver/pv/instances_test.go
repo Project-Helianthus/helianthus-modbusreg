@@ -53,12 +53,14 @@ func TestSeveralInstancesRunSideBySide(t *testing.T) {
 	}
 }
 
-func TestARetainedReadingIsPublishedDegraded(t *testing.T) {
+func TestARetainedHuaweiReadingKeepsAvailabilityAndMarksTheSampleStale(t *testing.T) {
 	f := fact("huawei.sun2000.mc.frequency", "Hz", "", 5000, -2)
 	f.Retained = true
 	pub := childOf(t, f)
 	got, ok := pub.find("pv.ac.frequency", string(pub.node(t, kindInverter, "instance.synthetic/1#1").ID))
-	if !ok || got.Candidate.Quality.Availability != semreg.AvailabilityDegraded {
+	quality := got.Candidate.Quality
+	if !ok || quality.Availability != semreg.AvailabilityAvailable || quality.Freshness != semreg.FreshnessStale ||
+		len(quality.Reasons) != 1 || quality.Reasons[0] != "native.huawei.child_stale" {
 		t.Fatalf("retained reading: %+v", got.Candidate.Quality)
 	}
 }

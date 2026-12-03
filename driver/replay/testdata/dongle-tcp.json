@@ -401,6 +401,30 @@
       }
     ]
   },
+  "public_child_quality": {
+    "1": {
+      "identification": {
+        "assertion": "observed",
+        "availability": "available",
+        "freshness": "fresh",
+        "promotion": "promoted",
+        "qualification": "qualified",
+        "reasons": [],
+        "validity": "good"
+      },
+      "child-timeout": {
+        "assertion": "observed",
+        "availability": "available",
+        "freshness": "stale",
+        "promotion": "promoted",
+        "qualification": "qualified",
+        "reasons": [
+          "native.huawei.child_stale"
+        ],
+        "validity": "good"
+      }
+    }
+  },
   "identification_mapping": [
     {
       "unit": 1,

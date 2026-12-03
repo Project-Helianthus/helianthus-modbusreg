@@ -10,12 +10,12 @@ type huaweiPVReceipt struct {
 	originEvidence   []semreg.EvidenceRef
 }
 
-// The Huawei PV projector marks last-known-good values degraded. A retained
-// value comes from the same committed observation as its receipt and evidence.
+// Retained PV values keep the receipt and evidence of the committed
+// observation that produced the value.
 func preserveHuaweiPVReceipts(facts []semreg.FactCandidate, receipts map[semreg.CandidateID]huaweiPVReceipt) []semreg.FactCandidate {
 	kept := facts[:0]
 	for _, fact := range facts {
-		if fact.Quality.Availability == semreg.AvailabilityDegraded {
+		if huaweiPVRetained(fact) {
 			receipt, ok := receipts[fact.CandidateID]
 			if !ok {
 				continue
@@ -25,7 +25,9 @@ func preserveHuaweiPVReceipts(facts []semreg.FactCandidate, receipts map[semreg.
 			fact.Times.ReceiptMonotonic = receipt.receiptMonotonic
 			fact.Evidence = receipt.evidence
 			fact.Origin.Evidence = receipt.originEvidence
-			fact.Quality.Reasons = []semreg.DefinitionID{"native.huawei.retained_observation"}
+			if fact.Quality.Availability == semreg.AvailabilityDegraded {
+				fact.Quality.Reasons = []semreg.DefinitionID{"native.huawei.retained_observation"}
+			}
 		}
 		kept = append(kept, fact)
 	}
@@ -39,11 +41,15 @@ func (s *endpointPublicationSession) rememberHuaweiPVReceipts(facts []semreg.Fac
 		s.huaweiPVReceipts = make(map[semreg.CandidateID]huaweiPVReceipt)
 	}
 	for _, fact := range facts {
-		if fact.Quality.Availability != semreg.AvailabilityDegraded {
+		if !huaweiPVRetained(fact) {
 			s.huaweiPVReceipts[fact.CandidateID] = huaweiPVReceipt{
 				value: fact.Value, receivedAt: fact.Times.ReceivedAt, receiptMonotonic: fact.Times.ReceiptMonotonic,
 				evidence: fact.Evidence, originEvidence: fact.Origin.Evidence,
 			}
 		}
 	}
+}
+
+func huaweiPVRetained(fact semreg.FactCandidate) bool {
+	return fact.Quality.Freshness == semreg.FreshnessStale || fact.Quality.Availability == semreg.AvailabilityDegraded
 }

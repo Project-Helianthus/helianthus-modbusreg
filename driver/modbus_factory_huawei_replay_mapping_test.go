@@ -3,6 +3,7 @@ package driver
 import (
 	"fmt"
 	"math/big"
+	"reflect"
 	"strconv"
 	"testing"
 
@@ -17,9 +18,9 @@ type huaweiReplayMapping struct {
 
 // The donor mapping and first public view use recorded graph IDs. Match the
 // managed graph by its routed unit, resource kind, and native DC input slot.
-func assertHuaweiReplayMapping(t *testing.T, step string, cut semdriver.SemanticCut, want huaweiReplayMapping) {
+func assertHuaweiReplayMapping(t *testing.T, step string, cut semdriver.SemanticCut, want huaweiReplayMapping, wantQuality semreg.Quality) {
 	t.Helper()
-	if want.Unit == 0 || len(want.Quantities) == 0 {
+	if want.Unit == 0 || len(want.Quantities) == 0 || wantQuality.Availability == "" {
 		t.Fatal("recorded mapping evidence is missing")
 	}
 	compared := make(map[string]bool)
@@ -47,7 +48,11 @@ func assertHuaweiReplayMapping(t *testing.T, step string, cut semdriver.Semantic
 			if compared[key] || len(fact.Candidates) != 1 || fact.Candidates[0].Value == nil || fact.Candidates[0].Value.Quantity == nil {
 				t.Fatalf("%s: ambiguous quantity %s: %+v", step, key, fact.Candidates)
 			}
-			got := *fact.Candidates[0].Value.Quantity
+			candidate := fact.Candidates[0]
+			if !reflect.DeepEqual(candidate.Quality, wantQuality) {
+				t.Errorf("%s: %s quality = %+v, donor %+v", step, key, candidate.Quality, wantQuality)
+			}
+			got := *candidate.Value.Quantity
 			gotNumber, gotUnit := huaweiReplayPhysicalQuantity(t, got)
 			wantNumber, wantUnit := huaweiReplayPhysicalQuantity(t, frozen)
 			if gotUnit != wantUnit || gotNumber.Cmp(wantNumber) != 0 {
