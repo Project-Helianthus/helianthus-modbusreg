@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -37,6 +38,7 @@ func TestGrowattRecordedSession(t *testing.T) {
 		Exchanges       []growattRecordedRTUExchange
 		Quantities      map[string]map[semreg.DefinitionID]semreg.Quantity
 		OperatingStatus map[string]*semreg.Symbol `json:"operating_status"`
+		ChargeDirection map[string]*semreg.Symbol `json:"charge_direction"`
 	}
 	if err := json.Unmarshal(data, &source); err != nil {
 		t.Fatal(err)
@@ -81,7 +83,8 @@ func TestGrowattRecordedSession(t *testing.T) {
 	}
 	defer instance.Stop(ctx)
 	assertGrowattReplayQuantities(t, session.batch, "publish1", source.Quantities["publish1"])
-	assertGrowattReplayOperating(t, session.batch, "publish1", source.OperatingStatus["publish1"])
+	operating := assertGrowattReplaySymbol(t, session.batch, "publish1", "storage.status.operating", source.OperatingStatus["publish1"])
+	assertGrowattReplaySymbol(t, session.batch, "publish1", "storage.status.charge_direction", source.ChargeDirection["publish1"])
 	observe := session.methods["observe-growatt-storage"]
 	for _, step := range []string{"publish2", "publish3_soft_starting", "mcp-publish4"} {
 		if _, err := observe(ctx, []byte(`{}`)); err != nil {
@@ -89,7 +92,14 @@ func TestGrowattRecordedSession(t *testing.T) {
 		}
 		if want, exists := source.Quantities[step]; exists {
 			assertGrowattReplayQuantities(t, session.batch, step, want)
-			assertGrowattReplayOperating(t, session.batch, step, source.OperatingStatus[step])
+			current := assertGrowattReplaySymbol(t, session.batch, step, "storage.status.operating", source.OperatingStatus[step])
+			if current != "" && current != operating {
+				t.Fatalf("%s: operating fact identity changed from %s to %s", step, operating, current)
+			}
+		}
+		assertGrowattReplaySymbol(t, session.batch, step, "storage.status.charge_direction", source.ChargeDirection[step])
+		if step == "publish3_soft_starting" && !slices.Contains(session.batch.FactWithdrawals, operating) {
+			t.Fatalf("%s: previous operating fact %s remains current", step, operating)
 		}
 	}
 	select {
@@ -171,17 +181,20 @@ func assertGrowattReplayQuantities(t *testing.T, batch semreg.PublicationBatch, 
 	}
 }
 
-func assertGrowattReplayOperating(t *testing.T, batch semreg.PublicationBatch, step string, want *semreg.Symbol) {
+func assertGrowattReplaySymbol(t *testing.T, batch semreg.PublicationBatch, step string, id semreg.DefinitionID, want *semreg.Symbol) semreg.CandidateID {
 	t.Helper()
+	var candidateID semreg.CandidateID
 	for _, candidate := range batch.FactUpserts {
-		if candidate.Key.FactID == "storage.status.operating" && candidate.Value != nil && candidate.Value.Symbol != nil {
-			if want == nil || *candidate.Value.Symbol != *want {
-				t.Errorf("%s: unexpected operating state %+v", step, *candidate.Value.Symbol)
-			}
-			return
+		if candidate.Key.FactID != id {
+			continue
 		}
+		if candidateID != "" || want == nil || candidate.Value == nil || candidate.Value.Symbol == nil || *candidate.Value.Symbol != *want {
+			t.Errorf("%s %s: unexpected publication %+v", step, id, candidate)
+		}
+		candidateID = candidate.CandidateID
 	}
-	if want != nil {
-		t.Errorf("%s: missing operating state %+v", step, *want)
+	if want != nil && candidateID == "" {
+		t.Errorf("%s %s: missing symbol %+v", step, id, *want)
 	}
+	return candidateID
 }

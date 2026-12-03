@@ -284,6 +284,28 @@
       }
     }
   },
+  "charge_direction": {
+    "publish1": {
+      "known": true,
+      "namespace": "storage.status.charge_direction",
+      "token": "charging"
+    },
+    "publish2": {
+      "known": true,
+      "namespace": "storage.status.charge_direction",
+      "token": "charging"
+    },
+    "publish3_soft_starting": {
+      "known": true,
+      "namespace": "storage.status.charge_direction",
+      "token": "starting"
+    },
+    "mcp-publish4": {
+      "known": true,
+      "namespace": "storage.status.charge_direction",
+      "token": "starting"
+    }
+  },
   "operating_status": {
     "publish1": {
       "known": true,
