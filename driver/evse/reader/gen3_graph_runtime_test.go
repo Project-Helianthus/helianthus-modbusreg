@@ -291,12 +291,13 @@ func TestNothingPendingLeavesTheBatchWithoutGraphMembers(t *testing.T) {
 		t.Fatal("a batch of a reader without a graph carries an empty upsert list")
 	}
 	_, withGraph := graphBatch(t, graphPublication())
-	stripped := withGraph
-	stripped.ResourceUpserts, stripped.RelationUpserts, stripped.BatchDigest = nil, nil, ""
-	baseline := plain
-	baseline.BatchDigest = ""
-	if !bytes.Equal(mustJSON(t, stripped), mustJSON(t, baseline)) {
-		t.Fatal("the graph changed more than its own members")
+	if len(withGraph.IdentityLinkUpserts) != 1 || withGraph.IdentityLinkUpserts[0].Resource == nil {
+		t.Fatal("configured graph lacks its binding anchor")
+	}
+	for i, service := range withGraph.ServiceUpserts {
+		if service.Resource == nil || plain.ServiceUpserts[i].Resource != nil {
+			t.Fatalf("unexpected resource scope for %s", service.Definition.ID)
+		}
 	}
 
 	pub := graphPublication()

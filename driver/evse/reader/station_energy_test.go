@@ -3,7 +3,6 @@ package reader
 import (
 	"context"
 	"math"
-	"slices"
 	"testing"
 	"time"
 
@@ -109,8 +108,6 @@ func TestLifetimeReadPublishesOnTheConfiguredStation(t *testing.T) {
 	}
 }
 
-// The compatibility reader still emits unscoped EVSE and connector
-// services. Exercise the station output and its graph in isolation.
 func applyStationBatches(t *testing.T, pub ChargerPublication, batches []semreg.PublicationBatch) semreg.Snapshot {
 	t.Helper()
 	catalog, err := graph.Embedded()
@@ -121,12 +118,6 @@ func applyStationBatches(t *testing.T, pub ChargerPublication, batches []semreg.
 	if err != nil {
 		t.Fatal(err)
 	}
-	batches = slices.Clone(batches)
-	first := &batches[0]
-	first.ServiceUpserts = slices.DeleteFunc(slices.Clone(first.ServiceUpserts), func(service semreg.ServiceInstance) bool {
-		return service.Definition.ID != "evse.service.station"
-	})
-	first.CapabilityUpserts = []semreg.CapabilityInstance{}
 	snapshot, _, err := applyKernelBatches(kernel, syntheticSources(t, pub), batches)
 	if err != nil {
 		t.Fatal(err)

@@ -33,8 +33,10 @@ type ChargerPublication struct {
 	Policy     semreg.FreshnessPolicy
 	// Graph is the configured station, EVSE, connectors and meter. A zero
 	// Graph states no resource or relation.
-	Graph           GraphConfig
-	stationResource semreg.ResourceID
+	Graph             GraphConfig
+	stationResource   semreg.ResourceID
+	evseResource      semreg.ResourceID
+	connectorResource semreg.ResourceID
 	// FirstIncarnation selects the identifiers the gateway minted for the first
 	// admission of an asset and source: the binding from the asset and the
 	// source, the service and the capability from the asset and their
@@ -130,7 +132,13 @@ func (p ChargerPublication) subject(role Role) (semreg.DefinitionID, string) {
 		return "evse.dimension.asset", string(p.stationResource)
 	}
 	if role == RoleConnector {
+		if p.connectorResource != "" {
+			return "evse.dimension.connector", string(p.connectorResource)
+		}
 		return "evse.dimension.connector", p.Connector
+	}
+	if p.evseResource != "" {
+		return "evse.dimension.evse", string(p.evseResource)
 	}
 	return "evse.dimension.evse", p.EVSE
 }
@@ -240,7 +248,19 @@ func (p ChargerPublication) binding(version string, node byte, endpoint string) 
 }
 
 func (p ChargerPublication) service(service semreg.DefinitionID) semreg.ServiceInstance {
+	resource := p.evseResource
+	switch service {
+	case ReadConnector.Service:
+		resource = p.connectorResource
+	case "evse.service.station":
+		resource = p.stationResource
+	}
+	var target *semreg.ResourceID
+	if resource != "" {
+		target = &resource
+	}
 	return semreg.ServiceInstance{
+		Resource:   target,
 		InstanceID: semreg.ServiceInstanceID(opaque("service:tesla-wc3", p.scoped(service)...)),
 		AssetID:    p.Asset, Definition: defRef(service), BindingID: p.bindingID(), SourceEpochID: p.Epoch,
 		DriverGeneration: p.uint64(p.Generation), Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable, Revision: "1",
