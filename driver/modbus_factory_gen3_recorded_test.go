@@ -56,7 +56,7 @@ func (e recordingOperandEndpoint) ExchangePrivateFunction(ctx context.Context, u
 	return responses, receipt, err
 }
 
-func TestGen3RecordedActiveTransport(t *testing.T) {
+func TestRecordedWallConnectorActiveTransport(t *testing.T) {
 	data, err := os.ReadFile("replay/testdata/gen3-active.json")
 	if err != nil {
 		t.Fatal(err)
@@ -91,16 +91,16 @@ func TestGen3RecordedActiveTransport(t *testing.T) {
 					replies[op.Request] = hex.EncodeToString(message)
 					ops = append(ops, op.Name)
 				}
-				replayGen3ActiveOperand(t, ops, replies)
+				replayWallConnectorActiveOperand(t, ops, replies)
 			})
 			t.Run("configured-current", func(t *testing.T) {
-				replayGen3ActiveOperand(t, []tesla.FC100Operation{tesla.FC100OperationWCGetProvisional}, map[string]string{source.Current.Request: source.Current.Terminal})
+				replayWallConnectorActiveOperand(t, []tesla.FC100Operation{tesla.FC100OperationWCGetProvisional}, map[string]string{source.Current.Request: source.Current.Terminal})
 			})
 		})
 	}
 }
 
-func replayGen3ActiveOperand(t *testing.T, ops []tesla.FC100Operation, replies map[string]string) {
+func replayWallConnectorActiveOperand(t *testing.T, ops []tesla.FC100Operation, replies map[string]string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -208,7 +208,7 @@ func (f gen3RecordedReplacementFactory) Construct(ctx context.Context, plan semd
 	return gen3ReplayInstance{gen3Instance: charger, started: f.started}, nil
 }
 
-func TestGen3RecordedActiveReplacement(t *testing.T) {
+func TestRecordedWallConnectorActiveReplacement(t *testing.T) {
 	data, err := os.ReadFile("replay/testdata/gen3-active.json")
 	if err != nil {
 		t.Fatal(err)
@@ -254,7 +254,7 @@ func TestGen3RecordedActiveReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := awaitChargerReplay(t, ctx, base)
-	assertGen3ReplacementWire(t, ctx, factory.results, arms[0])
+	assertWallConnectorReplacementWire(t, ctx, factory.results, arms[0])
 	before := gen3ReplayCurrentBinding(t, first.cut)
 	status, err := host.Snapshot(ref)
 	if err != nil {
@@ -264,7 +264,7 @@ func TestGen3RecordedActiveReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := awaitChargerReplay(t, ctx, base)
-	assertGen3ReplacementWire(t, ctx, factory.results, arms[1])
+	assertWallConnectorReplacementWire(t, ctx, factory.results, arms[1])
 	after := gen3ReplayCurrentBinding(t, next.cut)
 	if !first.endpoint.closed.Load() || !first.start.instance.fenced.Load() || next.endpoint == first.endpoint {
 		t.Fatal("replacement left the prior endpoint available")
@@ -314,7 +314,7 @@ func gen3ReplayCurrentBinding(t *testing.T, cut semdriver.SemanticCut) semreg.Na
 	return semreg.NativeBinding{}
 }
 
-func assertGen3ReplacementWire(t *testing.T, ctx context.Context, observations <-chan replayWireResult, arm activeOperand) {
+func assertWallConnectorReplacementWire(t *testing.T, ctx context.Context, observations <-chan replayWireResult, arm activeOperand) {
 	t.Helper()
 	select {
 	case got := <-observations:

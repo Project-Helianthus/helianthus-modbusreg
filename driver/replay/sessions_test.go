@@ -134,8 +134,8 @@ func replaySunSpecSession(t *testing.T, source sunSpecReplaySession) {
 		}
 		select {
 		case actual := <-replies:
-			if !slices.Equal(phase.expected, actual) {
-				t.Fatalf("%s: native replay mismatch:\nexpected %v\nobserved %v", phase.name, sunSpecRequestLabels(phase.expected), sunSpecRequestLabels(actual))
+			if err := compareSessionOutputs(source.Name+"/"+phase.name, []string{"acquisitions", "sends"}, sunSpecWireOutputs(t, phase.expected), sunSpecWireOutputs(t, actual), nil); err != nil {
+				t.Fatal(err)
 			}
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
@@ -221,12 +221,30 @@ func awaitSunSpecPublication(t *testing.T, ctx context.Context, session semdrive
 	}
 }
 
-func sunSpecRequestLabels(reads []sunSpecReplayRead) []string {
-	labels := make([]string, 0, len(reads))
+type sunSpecSentRequest struct {
+	Unit     byte   `json:"unit"`
+	Function byte   `json:"function"`
+	Offset   uint16 `json:"offset"`
+	Quantity uint16 `json:"quantity"`
+}
+
+func sunSpecWireOutputs(t *testing.T, reads []sunSpecReplayRead) map[string]json.RawMessage {
+	t.Helper()
+	requests := make([]sunSpecSentRequest, 0, len(reads))
+	words := make([]string, 0, len(reads))
 	for _, read := range reads {
-		labels = append(labels, fmt.Sprintf("%d:%d/%d/%d", read.Unit, read.Function, read.Offset, read.Quantity))
+		requests = append(requests, sunSpecSentRequest{read.Unit, read.Function, read.Offset, read.Quantity})
+		words = append(words, read.Words)
 	}
-	return labels
+	sends, err := json.Marshal(requests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acquisitions, err := json.Marshal(words)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]json.RawMessage{"acquisitions": acquisitions, "sends": sends}
 }
 
 func serveSunSpecSessionReads(peer net.Conn, base uint16, image []byte, patchIndex int, refreshWords []byte, total int) []sunSpecReplayRead {

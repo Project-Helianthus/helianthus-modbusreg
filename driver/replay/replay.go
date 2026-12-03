@@ -47,8 +47,12 @@ func decodeValue(raw json.RawMessage) (value, error) {
 // compareSession compares the five classes observed through the driver
 // contract. Served API responses belong to the separate host comparisons.
 func compareSession(caseID string, frozen, observed map[string]json.RawMessage, approved []difference) error {
+	return compareSessionOutputs(caseID, sessionClasses, frozen, observed, approved)
+}
+
+func compareSessionOutputs(caseID string, classes []string, frozen, observed map[string]json.RawMessage, approved []difference) error {
 	changes := make(map[string][2]value)
-	for _, class := range sessionClasses {
+	for _, class := range classes {
 		old, oldErr := decodeValue(frozen[class])
 		new, newErr := decodeValue(observed[class])
 		if oldErr != nil || newErr != nil || !old.present || !new.present {
@@ -57,17 +61,17 @@ func compareSession(caseID string, frozen, observed map[string]json.RawMessage, 
 		compareValues(changes, "/"+class, old, new)
 	}
 	for _, output := range []map[string]json.RawMessage{frozen, observed} {
-		if unknown := unknownSessionClasses(output); len(unknown) != 0 {
+		if unknown := unknownSessionClasses(output, classes); len(unknown) != 0 {
 			return fmt.Errorf("%s: unexpected output classes: %s", caseID, strings.Join(unknown, ", "))
 		}
 	}
 	return matchDifferences(caseID, changes, approved)
 }
 
-func unknownSessionClasses(output map[string]json.RawMessage) []string {
+func unknownSessionClasses(output map[string]json.RawMessage, classes []string) []string {
 	var unknown []string
 	for class := range output {
-		if !slices.Contains(sessionClasses, class) {
+		if !slices.Contains(classes, class) {
 			unknown = append(unknown, class)
 		}
 	}
