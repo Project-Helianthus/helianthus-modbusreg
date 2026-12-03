@@ -13,6 +13,8 @@ import (
 	"io"
 	"net"
 	"os"
+	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -24,9 +26,8 @@ import (
 
 type huaweiReplayWire struct {
 	Input struct {
-		Label       string
-		MappingUnit int `json:"mapping_unit"`
-		VictimUnit  int `json:"victim_unit"`
+		Label        string
+		AllowedUnits []uint8 `json:"allowed_units"`
 	}
 	Acquisitions []struct {
 		Answered bool
@@ -37,6 +38,8 @@ type huaweiReplayWire struct {
 		Step string
 		PDU  string `json:"pdu_hex"`
 	}
+	TimeoutOutcome         huaweiReplayCycleOutcome     `json:"timeout_outcome"`
+	TimeoutChildDifference *huaweiReplayChildDifference `json:"timeout_child_difference"`
 }
 
 type huaweiReplayPeer struct {
@@ -73,10 +76,9 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 			options.Label = peer.baseline.Input.Label
 			options.Pacing = &tcpPacing{Cycle: time.Second, BackoffFloor: time.Second, BackoffCeiling: 30 * time.Second}
 			options.HuaweiStorage = nil
-			options.Units = []byte{byte(peer.baseline.Input.MappingUnit)}
+			options.Units = peer.baseline.Input.AllowedUnits
 			if family == "logger-tcp" {
 				options.Family = "huawei.smartlogger"
-				options.Units = append(options.Units, byte(peer.baseline.Input.VictimUnit))
 			}
 			encodedOptions, err := json.Marshal(options)
 			if err != nil {
@@ -163,6 +165,9 @@ func TestHuaweiRecordedTimeoutSessions(t *testing.T) {
 				select {
 				case c := <-ended:
 					t.Logf("%s refresh %d: outcome=%s reason=%s children=%v", family, n+1, c.Outcome, c.Reason, huaweiReplayChildEvidence(c))
+					if n+1 == refreshes {
+						assertHuaweiReplayCycleOutcome(t, peer.baseline.TimeoutOutcome, peer.baseline.TimeoutChildDifference, c)
+					}
 				case <-ctx.Done():
 					t.Fatal(ctx.Err())
 				}
@@ -234,6 +239,11 @@ func loadHuaweiReplayPeer(t *testing.T, family string) *huaweiReplayPeer {
 	if family == "logger-tcp" {
 		peer.extra["0/039e490006"] = false
 		peer.extra["0/039e700004"] = false
+		// These two companion replies come from the registry's loggerMeterReplies fixture.
+		peer.companion["11/037e040021"] = huaweiReplayWords(33, 0x8000, 101, 0, 23001, 0, 23002,
+			11, 12, 13, 14, 15, 16, 0xffff, 0xff85, 0, 124, 0, 125, 0xffff, 0xfb2e, 17, 18, 19, 20, 0xff06)
+		peer.companion["11/037e4f001e"] = huaweiReplayWords(30, 0, 1011, 0xffff, 0xf80a, 0, 3033, 1, 2, 3, 4,
+			21, 22, 23, 24, 0xfffe, 0x1234, 0x5678, 0x9abc, 25, 26, 27, 28, 0, 0, 9, 29)
 	}
 	if family == "dongle-tcp" {
 		peer.extra["100/03927a0008"] = false
@@ -300,6 +310,9 @@ func assertHuaweiReplayReceipts(t *testing.T, family string, cut semdriver.Seman
 				if c.Quality.Availability == semreg.AvailabilityDegraded {
 					if c.Times.ReceivedAt != old.Times.ReceivedAt || c.Times.ReceiptMonotonic != old.Times.ReceiptMonotonic {
 						t.Fatalf("retained %s receipt advanced: before %v after %v", f.Key.FactID, old.Times, c.Times)
+					}
+					if !reflect.DeepEqual(c.Value, old.Value) || !reflect.DeepEqual(c.Evidence, old.Evidence) || !reflect.DeepEqual(c.Origin.Evidence, old.Origin.Evidence) {
+						t.Fatalf("retained %s value or evidence changed", f.Key.FactID)
 					}
 					retained++
 				} else if c.Times.ReceivedAt != old.Times.ReceivedAt {
@@ -466,4 +479,50 @@ func huaweiReplayChildEvidence(c huawei.ProviderCycle) map[byte]string {
 		s[child.UnitID] = string(child.Evidence)
 	}
 	return s
+}
+
+type huaweiReplayCycleOutcome struct {
+	Outcome  huawei.ProviderCycleOutcome
+	Reason   huawei.ProviderReason
+	Children []huaweiReplayChildOutcome
+}
+
+type huaweiReplayChildOutcome struct {
+	UnitID   byte
+	Evidence huawei.ProviderEvidenceState
+	Reason   huawei.ProviderReason
+}
+
+type huaweiReplayChildDifference struct {
+	Before, After huaweiReplayChildOutcome
+}
+
+func assertHuaweiReplayCycleOutcome(t *testing.T, want huaweiReplayCycleOutcome, change *huaweiReplayChildDifference, cycle huawei.ProviderCycle) {
+	t.Helper()
+	expectedChildren := want.Children
+	if change != nil {
+		index := slices.Index(want.Children, change.Before)
+		if index < 0 || change.Before.UnitID != change.After.UnitID {
+			t.Fatalf("invalid timeout exception: %+v", *change)
+		}
+		expectedChildren = slices.Clone(want.Children)
+		expectedChildren[index] = change.After
+	}
+	got := make([]huaweiReplayChildOutcome, 0, len(cycle.Children))
+	for _, child := range cycle.Children {
+		got = append(got, huaweiReplayChildOutcome{child.UnitID, child.Evidence, child.Reason})
+	}
+	if cycle.Outcome != want.Outcome || cycle.Reason != want.Reason || !slices.Equal(got, expectedChildren) {
+		t.Errorf("timeout outcome: got %s/%s %v, want %s/%s %v", cycle.Outcome, cycle.Reason, got, want.Outcome, want.Reason, expectedChildren)
+	}
+}
+
+func huaweiReplayWords(quantity int, words ...uint16) []byte {
+	data := make([]byte, quantity*2+2)
+	data[0] = 3
+	data[1] = byte(quantity * 2)
+	for index, word := range words {
+		binary.BigEndian.PutUint16(data[2+2*index:], word)
+	}
+	return data
 }

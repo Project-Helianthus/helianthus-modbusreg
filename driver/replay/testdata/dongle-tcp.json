@@ -3,7 +3,11 @@
   "input": {
     "label": "alpha",
     "mapping_unit": 1,
-    "victim_unit": 0
+    "victim_unit": 0,
+    "allowed_units": [
+      1
+    ],
+    "allowlist_source": "https://github.com/Project-Helianthus/helianthus-ebusgateway/blob/37f18bbaf5d2a8ce583e299bfa77c15b8eb131fa/cmd/gateway/testdata/huawei/sdongle_replay.json"
   },
   "sends": [
     {
@@ -385,5 +389,16 @@
       "step": "refresh-child-timeout",
       "unit": 1
     }
-  ]
+  ],
+  "timeout_outcome": {
+    "Outcome": "COMPLETE",
+    "Reason": "guard_held",
+    "Children": [
+      {
+        "UnitID": 1,
+        "Evidence": "STALE",
+        "Reason": "child_timeout"
+      }
+    ]
+  }
 }

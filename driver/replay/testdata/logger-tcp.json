@@ -3,7 +3,15 @@
   "input": {
     "label": "alpha",
     "mapping_unit": 1,
-    "victim_unit": 2
+    "victim_unit": 2,
+    "allowed_units": [
+      1,
+      2,
+      9,
+      11,
+      20
+    ],
+    "allowlist_source": "https://github.com/Project-Helianthus/helianthus-ebusgateway/blob/37f18bbaf5d2a8ce583e299bfa77c15b8eb131fa/cmd/gateway/testdata/huawei/smartlogger_replay.json"
   },
   "sends": [
     {
@@ -502,5 +510,84 @@
       "step": "refresh-guard-held-child-timeout",
       "unit": 2
     }
-  ]
+  ],
+  "timeout_outcome": {
+    "Outcome": "COMPLETE",
+    "Reason": "guard_held",
+    "Children": [
+      {
+        "UnitID": 1,
+        "Evidence": "CURRENT",
+        "Reason": "read"
+      },
+      {
+        "UnitID": 2,
+        "Evidence": "STALE",
+        "Reason": "child_timeout"
+      },
+      {
+        "UnitID": 3,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 4,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 5,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 6,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 7,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 8,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 9,
+        "Evidence": "WITHHELD",
+        "Reason": "no_class_contract"
+      },
+      {
+        "UnitID": 11,
+        "Evidence": "WITHHELD",
+        "Reason": "no_class_contract"
+      },
+      {
+        "UnitID": 19,
+        "Evidence": "WITHHELD",
+        "Reason": "not_allowlisted"
+      },
+      {
+        "UnitID": 20,
+        "Evidence": "WITHHELD",
+        "Reason": "not_listed"
+      }
+    ]
+  },
+  "timeout_child_difference": {
+    "before": {
+      "UnitID": 11,
+      "Evidence": "WITHHELD",
+      "Reason": "no_class_contract"
+    },
+    "after": {
+      "UnitID": 11,
+      "Evidence": "CURRENT",
+      "Reason": "read"
+    },
+    "source": "huawei/huawei_meter_test.go:loggerMeterReplies"
+  }
 }

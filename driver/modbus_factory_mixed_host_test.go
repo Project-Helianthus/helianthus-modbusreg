@@ -22,7 +22,8 @@ import (
 )
 
 func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	const testBudget = 3 * time.Minute
+	ctx, cancel := context.WithTimeout(context.Background(), testBudget)
 	defer cancel()
 
 	sunListener, emmaListener := mixedReplayListener(t), mixedReplayListener(t)
@@ -59,7 +60,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 	for _, config := range []semdriver.Config{sun, emma, charger, growatt} {
 		configs = append(configs, life.InstanceConfig{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config})
 	}
-	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(), Instances: configs}, runtime.HostOptions{RetainedObservationCapacity: 118}, factory)
+	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(), Instances: configs}, runtime.HostOptions{RetainedObservationCapacity: 118, StartupBudget: testBudget}, factory)
 	if err != nil {
 		t.Fatal(err)
 	}
