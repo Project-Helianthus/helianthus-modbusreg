@@ -149,5 +149,152 @@
       "request_hex": "0703008100101448",
       "response_hex": "0703200cdf0ce000000d160cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee2f40"
     }
-  ]
+  ],
+  "quantities": {
+    "publish1": {
+      "storage.capacity.charge": {
+        "number": {
+          "coefficient": "5",
+          "exponent10": -1
+        },
+        "unit": "unit.ampere_hour"
+      },
+      "storage.capacity.discharge": {
+        "number": {
+          "coefficient": "6",
+          "exponent10": -1
+        },
+        "unit": "unit.ampere_hour"
+      },
+      "storage.pack.current": {
+        "number": {
+          "coefficient": "-1",
+          "exponent10": 0
+        },
+        "unit": "unit.ampere"
+      },
+      "storage.pack.voltage": {
+        "number": {
+          "coefficient": "52",
+          "exponent10": 0
+        },
+        "unit": "unit.volt"
+      },
+      "storage.state.soc": {
+        "number": {
+          "coefficient": "75",
+          "exponent10": -2
+        },
+        "unit": "unit.ratio"
+      },
+      "storage.temperature.pack": {
+        "number": {
+          "coefficient": "29815",
+          "exponent10": -2
+        },
+        "unit": "unit.kelvin"
+      }
+    },
+    "publish2": {
+      "storage.capacity.charge": {
+        "number": {
+          "coefficient": "5",
+          "exponent10": -1
+        },
+        "unit": "unit.ampere_hour"
+      },
+      "storage.capacity.discharge": {
+        "number": {
+          "coefficient": "6",
+          "exponent10": -1
+        },
+        "unit": "unit.ampere_hour"
+      },
+      "storage.pack.current": {
+        "number": {
+          "coefficient": "-1",
+          "exponent10": 0
+        },
+        "unit": "unit.ampere"
+      },
+      "storage.pack.voltage": {
+        "number": {
+          "coefficient": "52",
+          "exponent10": 0
+        },
+        "unit": "unit.volt"
+      },
+      "storage.state.soc": {
+        "number": {
+          "coefficient": "75",
+          "exponent10": -2
+        },
+        "unit": "unit.ratio"
+      },
+      "storage.temperature.pack": {
+        "number": {
+          "coefficient": "29815",
+          "exponent10": -2
+        },
+        "unit": "unit.kelvin"
+      }
+    },
+    "publish3_soft_starting": {
+      "storage.capacity.charge": {
+        "number": {
+          "coefficient": "5",
+          "exponent10": -1
+        },
+        "unit": "unit.ampere_hour"
+      },
+      "storage.capacity.discharge": {
+        "number": {
+          "coefficient": "6",
+          "exponent10": -1
+        },
+        "unit": "unit.ampere_hour"
+      },
+      "storage.pack.current": {
+        "number": {
+          "coefficient": "-1",
+          "exponent10": 0
+        },
+        "unit": "unit.ampere"
+      },
+      "storage.pack.voltage": {
+        "number": {
+          "coefficient": "52",
+          "exponent10": 0
+        },
+        "unit": "unit.volt"
+      },
+      "storage.state.soc": {
+        "number": {
+          "coefficient": "75",
+          "exponent10": -2
+        },
+        "unit": "unit.ratio"
+      },
+      "storage.temperature.pack": {
+        "number": {
+          "coefficient": "29815",
+          "exponent10": -2
+        },
+        "unit": "unit.kelvin"
+      }
+    }
+  },
+  "operating_status": {
+    "publish1": {
+      "known": true,
+      "namespace": "storage.status.operating",
+      "token": "active"
+    },
+    "publish2": {
+      "known": true,
+      "namespace": "storage.status.operating",
+      "token": "active"
+    },
+    "publish3_soft_starting": null
+  }
 }

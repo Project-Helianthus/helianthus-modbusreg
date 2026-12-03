@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 	"golang.org/x/sys/unix"
 )
@@ -33,7 +34,9 @@ func TestGrowattRecordedSession(t *testing.T) {
 			StopBits                                         uint8
 			ResponseTimeout, MaxResponseDelay, MaxQuiescence time.Duration
 		}
-		Exchanges []growattRecordedRTUExchange
+		Exchanges       []growattRecordedRTUExchange
+		Quantities      map[string]map[semreg.DefinitionID]semreg.Quantity
+		OperatingStatus map[string]*semreg.Symbol `json:"operating_status"`
 	}
 	if err := json.Unmarshal(data, &source); err != nil {
 		t.Fatal(err)
@@ -77,10 +80,16 @@ func TestGrowattRecordedSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer instance.Stop(ctx)
+	assertGrowattReplayQuantities(t, session.batch, "publish1", source.Quantities["publish1"])
+	assertGrowattReplayOperating(t, session.batch, "publish1", source.OperatingStatus["publish1"])
 	observe := session.methods["observe-growatt-storage"]
 	for _, step := range []string{"publish2", "publish3_soft_starting", "mcp-publish4"} {
 		if _, err := observe(ctx, []byte(`{}`)); err != nil {
 			t.Fatalf("%s: %v", step, err)
+		}
+		if want, exists := source.Quantities[step]; exists {
+			assertGrowattReplayQuantities(t, session.batch, step, want)
+			assertGrowattReplayOperating(t, session.batch, step, source.OperatingStatus[step])
 		}
 	}
 	select {
@@ -142,4 +151,37 @@ func serveGrowattRTUReplay(peer io.ReadWriter, exchanges []growattRecordedRTUExc
 		}
 	}
 	return nil
+}
+
+func assertGrowattReplayQuantities(t *testing.T, batch semreg.PublicationBatch, step string, want map[semreg.DefinitionID]semreg.Quantity) {
+	t.Helper()
+	got := make(map[semreg.DefinitionID]semreg.Quantity, len(want))
+	for _, candidate := range batch.FactUpserts {
+		if _, tracked := want[candidate.Key.FactID]; tracked && candidate.Value != nil && candidate.Value.Quantity != nil {
+			if _, exists := got[candidate.Key.FactID]; exists {
+				t.Fatalf("%s: ambiguous publication for %s", step, candidate.Key.FactID)
+			}
+			got[candidate.Key.FactID] = *candidate.Value.Quantity
+		}
+	}
+	for id, quantity := range want {
+		if got[id] != quantity {
+			t.Errorf("%s %s: got %+v, want %+v", step, id, got[id], quantity)
+		}
+	}
+}
+
+func assertGrowattReplayOperating(t *testing.T, batch semreg.PublicationBatch, step string, want *semreg.Symbol) {
+	t.Helper()
+	for _, candidate := range batch.FactUpserts {
+		if candidate.Key.FactID == "storage.status.operating" && candidate.Value != nil && candidate.Value.Symbol != nil {
+			if want == nil || *candidate.Value.Symbol != *want {
+				t.Errorf("%s: unexpected operating state %+v", step, *candidate.Value.Symbol)
+			}
+			return
+		}
+	}
+	if want != nil {
+		t.Errorf("%s: missing operating state %+v", step, *want)
+	}
 }
