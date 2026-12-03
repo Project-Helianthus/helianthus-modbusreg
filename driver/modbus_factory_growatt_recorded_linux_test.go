@@ -180,21 +180,3 @@ func assertGrowattReplayQuantities(t *testing.T, batch semreg.PublicationBatch, 
 		}
 	}
 }
-
-func assertGrowattReplaySymbol(t *testing.T, batch semreg.PublicationBatch, step string, id semreg.DefinitionID, want *semreg.Symbol) semreg.CandidateID {
-	t.Helper()
-	var candidateID semreg.CandidateID
-	for _, candidate := range batch.FactUpserts {
-		if candidate.Key.FactID != id {
-			continue
-		}
-		if candidateID != "" || want == nil || candidate.Value == nil || candidate.Value.Symbol == nil || *candidate.Value.Symbol != *want {
-			t.Errorf("%s %s: unexpected publication %+v", step, id, candidate)
-		}
-		candidateID = candidate.CandidateID
-	}
-	if want != nil && candidateID == "" {
-		t.Errorf("%s %s: missing symbol %+v", step, id, *want)
-	}
-	return candidateID
-}
