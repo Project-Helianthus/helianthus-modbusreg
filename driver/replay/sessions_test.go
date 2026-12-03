@@ -42,6 +42,7 @@ type sunSpecReplaySession struct {
 	}
 	Acquisitions, Sends []sunSpecReplayRead
 	Publications        map[string][]sunSpecRecordedPublication
+	PublicTime          sunSpecRecordedTime `json:"public_time"`
 	Withdrawals         map[string]sunSpecRecordedWithdrawal
 	Outcomes            map[string]sunSpecRecordedOutcome
 }
@@ -149,12 +150,12 @@ func replaySunSpecSession(t *testing.T, source sunSpecReplaySession) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		candidate := initial
+		candidate, finalCut := initial, initialCut
 		if len(recorded) > 1 {
-			var cut semdriver.SemanticCut
-			cut, candidate = awaitSunSpecPublication(t, ctx, session, phase.revision, previous.SourceEpochID)
-			compareSunSpecPublication(t, source.Name+"/"+phase.name, recorded[len(recorded)-1], cut)
+			finalCut, candidate = awaitSunSpecPublication(t, ctx, session, phase.revision, previous.SourceEpochID)
+			compareSunSpecPublication(t, source.Name+"/"+phase.name, recorded[len(recorded)-1], finalCut)
 		}
+		compareSunSpecPublicTime(t, source.Name+"/"+phase.name, source.PublicTime, finalCut)
 		if previous.BindingID != nil {
 			if *candidate.BindingID == *previous.BindingID {
 				t.Fatalf("%s: replacement reuses the previous binding %s", phase.name, *previous.BindingID)

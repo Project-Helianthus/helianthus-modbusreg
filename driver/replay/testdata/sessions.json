@@ -1,6 +1,13 @@
 [
   {
     "name": "sunspec-first-incarnation",
+    "public_time": {
+      "read": "mcp.provider.SemanticPVCurrent",
+      "wall_age_ns": 2000000000,
+      "monotonic_age_ns": 2000000000,
+      "freshness": "fresh",
+      "availability": "available"
+    },
     "source": "https://github.com/Project-Helianthus/helianthus-docs-semantic/tree/ef525d2a166000be1321ae111dfe46195d687a89/acceptance/vectors/current/sessions/modbus/sunspec-first-incarnation",
     "input": {
       "unit_id": 1,
@@ -1267,6 +1274,13 @@
   },
   {
     "name": "sunspec-generation-replacement",
+    "public_time": {
+      "read": "adapter.SemanticPVCurrentSingleAt",
+      "wall_age_ns": 500000000,
+      "monotonic_age_ns": 500000000,
+      "freshness": "fresh",
+      "availability": "available"
+    },
     "source": "https://github.com/Project-Helianthus/helianthus-docs-semantic/tree/ef525d2a166000be1321ae111dfe46195d687a89/acceptance/vectors/current/sessions/modbus/sunspec-generation-replacement",
     "input": {
       "unit_id": 1,

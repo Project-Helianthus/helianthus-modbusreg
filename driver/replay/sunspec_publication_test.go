@@ -52,10 +52,7 @@ func sunSpecPublicationOutput(t *testing.T, facts []semreg.FactEnvelope, slots m
 	t.Helper()
 	values := make(map[string]string)
 	for _, fact := range facts {
-		switch fact.Key.FactID {
-		case "pv.ac.current", "pv.ac.voltage", "pv.ac.aggregate_active_power", "pv.ac.frequency",
-			"pv.status.operating", "pv.temperature.inverter", "pv.energy.generated":
-		default:
+		if !isRecordedSunSpecFact(fact.Key.FactID) {
 			continue
 		}
 		key := string(fact.Key.FactID)
@@ -105,4 +102,14 @@ func sunSpecPhysicalValue(t *testing.T, value semreg.Value) string {
 		unit = "unit.joule"
 	}
 	return physical.RatString() + " " + string(unit)
+}
+
+func isRecordedSunSpecFact(id semreg.DefinitionID) bool {
+	switch id {
+	case "pv.ac.current", "pv.ac.voltage", "pv.ac.aggregate_active_power", "pv.ac.frequency",
+		"pv.status.operating", "pv.temperature.inverter", "pv.energy.generated":
+		return true
+	default:
+		return false
+	}
 }
