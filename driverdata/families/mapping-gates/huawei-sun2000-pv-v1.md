@@ -351,7 +351,7 @@ names a reason that declares its loss.
 | `status_group_words` | native_only | `pv.reason.state_and_alarm_meanings_unknown` | symbol | unrepresentable |
 | `string_group_tail_words` | native_only | `pv.reason.no_defined_input_beyond_eighth` | capability | unrepresentable |
 | `power_group_other_words` | withheld | `pv.reason.field_not_consumed_by_profile` | policy | withheld |
-| `dc_input_energy_counter` | native_only | `pv.reason.no_pack_fact_for_dc_input_energy` | capability | unrepresentable |
+| `dc_input_energy_counter` | native_only | `pv.reason.dc_input_energy_outside_legacy_projection` | policy | unrepresentable |
 | `statistics_time_words` | native_only | `pv.reason.statistics_time_domain_unresolved` | time | unrepresentable |
 | `battery` | withheld | `pv.reason.battery_outside_pv_family` | capability | withheld |
 | `meter` | withheld | `pv.reason.meter_outside_pv_family` | capability | withheld |
@@ -364,6 +364,14 @@ pack has fields that could carry some of them (`pv.ac.voltage`, `pv.ac.current`,
 `pv.ac.frequency`, `pv.ac.power_factor`, `pv.temperature.inverter`), so they are
 withheld rather than native-only; they become mappable only when a profile
 admits them, and no per-phase value is published until then.
+
+The legacy Gateway projection keeps the inverter DC-input counter as native
+evidence. The PV pack defines `pv.dc.aggregate_energy` in joules on the
+inverter resource. The managed Modbus producer maps the admitted
+`energy_dc_input` catalogue value there. It reads the inverter-wide counter
+from the FC03 energy-group words 32108–32109, separately from AC yield. The
+managed mapping applies only to admitted catalogue cards. It supplies no
+per-string energy or derived sum.
 
 ## Explicit non-mappings
 
