@@ -325,6 +325,7 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 			graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
 		}
 		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
+		batch.FactUpserts = preserveHuaweiPVReceipts(batch.FactUpserts, session.huaweiPVReceipts)
 		session.updateGraph(batch)
 	})
 	if err != nil {
@@ -341,5 +342,6 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 		return nil, err
 	}
 	session.rememberGraph(batch)
+	session.rememberHuaweiPVReceipts(batch.FactUpserts)
 	return publication.Nodes, nil
 }
