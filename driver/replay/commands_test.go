@@ -3,6 +3,7 @@ package replay
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -37,7 +38,7 @@ func TestManagedSunSpecLimitRequiresAcceptedRequestAndReadback(t *testing.T) {
 			return
 		}
 		defer func() { _ = peer.Close() }()
-		failure <- serveLimitCommand(peer, fixture, events)
+		failure <- serveLimitCommand(peer, fixture, map[int]int{limitWriteOffset: 5}, events)
 	}()
 	config := sunSpecReplayConfig(t, listener, 1, time.Hour)
 	session := startManagedFeed(t, ctx, config)
@@ -47,11 +48,11 @@ func TestManagedSunSpecLimitRequiresAcceptedRequestAndReadback(t *testing.T) {
 		t.Fatalf("command replay setup: %v", err)
 	default:
 	}
-	refused := invokeLimitCommand(t, ctx, session, semreg.Decimal{Coefficient: "9", Exponent10: 3})
-	if refused.KernelOutcome == operation.OutcomeApplied {
-		t.Fatalf("9000 W exceeded source maximum but was applied: %+v", refused)
+	refused := invokeLimitCommand(t, ctx, session, "pv.operation.set_active_power_limit", semreg.Decimal{Coefficient: "9", Exponent10: 3})
+	if refused.Delivery != operation.DeliveryNotSent {
+		t.Fatalf("9000 W exceeded source maximum: former delivery was %+v", refused)
 	}
-	applied := invokeLimitCommand(t, ctx, session, semreg.Decimal{Coefficient: "4", Exponent10: 3})
+	applied := invokeLimitCommand(t, ctx, session, "pv.operation.set_active_power_limit", semreg.Decimal{Coefficient: "4", Exponent10: 3})
 	if applied.Status != "readback_confirmed" || applied.KernelOutcome != operation.OutcomeApplied {
 		t.Fatalf("4000 W limit lacks native readback: %+v", applied)
 	}
@@ -94,14 +95,14 @@ func limitCommandImage(t *testing.T) []uint16 {
 	return append(words, 0xffff, 0)
 }
 
-func invokeLimitCommand(t *testing.T, ctx context.Context, session semdriver.Session, number semreg.Decimal) semdriver.OperationResult {
+func invokeLimitCommand(t *testing.T, ctx context.Context, session semdriver.Session, operationID semreg.DefinitionID, number semreg.Decimal) semdriver.OperationResult {
 	t.Helper()
 	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, route := range cut.SettingRoutes {
-		if route.Operation.ID != "pv.operation.set_active_power_limit" {
+		if route.Operation.ID != operationID {
 			continue
 		}
 		for _, snapshot := range cut.Snapshots {
@@ -126,16 +127,17 @@ func invokeLimitCommand(t *testing.T, ctx context.Context, session semdriver.Ses
 			}
 		}
 	}
-	t.Fatal("managed host omitted the active-power limit route")
+	t.Fatalf("managed host omitted the %s limit route", operationID)
 	return semdriver.OperationResult{}
 }
 
 type limitWireEvent struct {
-	write bool
-	words []uint16
+	write   bool
+	address int
+	words   []uint16
 }
 
-func serveLimitCommand(peer net.Conn, image []uint16, events chan<- limitWireEvent) error {
+func serveLimitCommand(peer net.Conn, image []uint16, ranges map[int]int, events chan<- limitWireEvent) error {
 	header := make([]byte, 7)
 	for {
 		if _, err := io.ReadFull(peer, header); err != nil {
@@ -149,7 +151,7 @@ func serveLimitCommand(peer net.Conn, image []uint16, events chan<- limitWireEve
 		if _, err := io.ReadFull(peer, request); err != nil {
 			return err
 		}
-		response, err := applyLimitRequest(request, image, events)
+		response, err := applyLimitRequest(request, image, ranges, events)
 		if err != nil {
 			return err
 		}
@@ -160,7 +162,7 @@ func serveLimitCommand(peer net.Conn, image []uint16, events chan<- limitWireEve
 	}
 }
 
-func applyLimitRequest(request []byte, image []uint16, events chan<- limitWireEvent) ([]byte, error) {
+func applyLimitRequest(request []byte, image []uint16, ranges map[int]int, events chan<- limitWireEvent) ([]byte, error) {
 	address := int(binary.BigEndian.Uint16(request[1:3]))
 	quantity := int(binary.BigEndian.Uint16(request[3:5]))
 	first, end := address-40000, address-40000+quantity
@@ -172,9 +174,11 @@ func applyLimitRequest(request []byte, image []uint16, events chan<- limitWireEv
 		if len(request) != 5 || quantity > 125 {
 			return nil, fmt.Errorf("invalid limit read %x", request)
 		}
-		offset := limitWriteOffset - 40000
-		if first <= offset && offset+5 <= end {
-			events <- limitWireEvent{words: slices.Clone(image[offset : offset+5])}
+		for target, width := range ranges {
+			offset := target - 40000
+			if first <= offset && offset+width <= end {
+				events <- limitWireEvent{address: target, words: slices.Clone(image[offset : offset+width])}
+			}
 		}
 		response := []byte{3, byte(2 * quantity)}
 		for _, word := range image[first:end] {
@@ -182,15 +186,105 @@ func applyLimitRequest(request []byte, image []uint16, events chan<- limitWireEv
 		}
 		return response, nil
 	case 16:
-		if address != limitWriteOffset || quantity != 5 || len(request) != 16 || request[5] != 10 {
+		if quantity != ranges[address] || len(request) != 6+2*quantity || int(request[5]) != 2*quantity {
 			return nil, fmt.Errorf("unexpected limit write %x", request)
 		}
 		for index := range image[first:end] {
 			image[first+index] = binary.BigEndian.Uint16(request[6+2*index:])
 		}
-		events <- limitWireEvent{write: true, words: slices.Clone(image[first:end])}
+		events <- limitWireEvent{write: true, address: address, words: slices.Clone(image[first:end])}
 		return request[:5], nil
 	default:
 		return nil, fmt.Errorf("unsupported limit function %d", request[0])
+	}
+}
+
+func TestManagedSunSpecStorageLimitsRequireRateAndModeReadback(t *testing.T) {
+	const (
+		mode    = 40074
+		outRate = 40081
+		inRate  = 40082
+	)
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	t.Cleanup(cancel)
+
+	registry := sunspecfixture.Registry(t)
+	image := []uint16{0x5375, 0x6e53}
+	image = append(image, sunspecfixture.CommonWords(t, registry, "Synthetic maker", "Storage limits", "Fixture")...)
+	image = append(image, sunspecfixture.ModelWords(t, registry, 124, 24, map[string][]uint16{
+		"WChaMax": {8000}, "WChaGra": {1}, "WDisChaGra": {1}, "StorCtl_Mod": {0},
+		"VAChaMax": {1}, "ChaState": {7500}, "ChaState_SF": {0xfffe}, "InBatV": {5120}, "InBatV_SF": {0xffff},
+		"ChaSt": {1}, "OutWRte": {111}, "InWRte": {222}, "InOutWRte_WinTms": {5},
+		"InOutWRte_RvrtTms": {6}, "InOutWRte_RmpTms": {7}, "InOutWRte_SF": {0xffff},
+	})...)
+	image = append(image, 0xffff, 0)
+	events := make(chan limitWireEvent, 64)
+	failure := make(chan error, 1)
+	go func() {
+		peer, err := listener.Accept()
+		if err != nil {
+			failure <- err
+			return
+		}
+		defer func() { _ = peer.Close() }()
+		failure <- serveLimitCommand(peer, image, map[int]int{mode: 1, outRate: 1, inRate: 1}, events)
+	}()
+	config := sunSpecReplayConfig(t, listener, 1, time.Hour)
+	config.Instance = "storage-limits"
+	config.Options = json.RawMessage(`{
+		"label":"Storage","family":"sunspec","units":[1],
+		"pacing":{"cycle":3600000000000,"backoff_floor":1000000000,"backoff_ceiling":30000000000},
+		"storage":{"battery":"battery-east","segments":[{"position":1,"pack":"pack-east"}],
+		  "freshness":{"policy_id":"test.storage","version":"1.0.0","fresh_for_ns":"60000000000",
+		    "retain_for_ns":"120000000000","max_wall_uncertainty_ns":"0"}}
+	}`)
+	session := startManagedFeed(t, ctx, config)
+
+	for _, item := range []struct {
+		operation semreg.DefinitionID
+		rate      int
+		mode      uint16
+	}{
+		{"storage.operation.set_charge_limit", inRate, 1},
+		{"storage.operation.set_discharge_limit", outRate, 3},
+	} {
+		refused := invokeLimitCommand(t, ctx, session, item.operation, semreg.Decimal{Coefficient: "-4", Exponent10: 3})
+		if refused.Delivery != operation.DeliveryNotSent {
+			t.Fatalf("%s negative value delivery: %+v", item.operation, refused)
+		}
+		applied := invokeLimitCommand(t, ctx, session, item.operation, semreg.Decimal{Coefficient: "4", Exponent10: 3})
+		if applied.Status != "readback_confirmed" || applied.KernelOutcome != operation.OutcomeApplied {
+			t.Fatalf("%s: %+v", item.operation, applied)
+		}
+		verifyStorageLimitWire(t, events, item.rate, mode, item.mode)
+	}
+	select {
+	case err := <-failure:
+		t.Fatalf("storage replay stopped early: %v", err)
+	default:
+	}
+}
+
+func verifyStorageLimitWire(t *testing.T, events <-chan limitWireEvent, rate, mode int, expectedMode uint16) {
+	t.Helper()
+	var writes [][2]int
+	lastRead := make(map[int]uint16)
+	for len(events) > 0 {
+		event := <-events
+		if event.write {
+			writes = append(writes, [2]int{event.address, int(event.words[0])})
+		} else {
+			lastRead[event.address] = event.words[0]
+		}
+	}
+	// 4000 W of the Model 124 maximum of 8000 W is 50.0% at scale -1.
+	want := [][2]int{{rate, 500}, {mode, int(expectedMode)}}
+	if !slices.Equal(writes, want) || lastRead[rate] != 500 || lastRead[mode] != expectedMode {
+		t.Fatalf("storage writes = %v, want %v; final readbacks = %v", writes, want, lastRead)
 	}
 }
