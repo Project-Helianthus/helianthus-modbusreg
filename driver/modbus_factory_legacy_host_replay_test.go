@@ -3,6 +3,7 @@ package driver
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -44,8 +45,8 @@ func TestManagedLegacyHostRetainsPassiveResponderWithoutBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	body := []byte{0, 2, 0, 1, 9, 0x04, 0xb0, 0x02, 0x58, 0, 0}
-	frame, err := tesla.EncodeTeslaLegacyWallConnectorFrame(tesla.LegacyCommand{Prefix: 0xfd, Opcode: 0xe0}, body)
+	// Synthetic FDE0 with additive checksum 0x95 and both documented escapes.
+	frame, err := hex.DecodeString("c0fde0000200010904b00258dbdcdbdd95c0")
 	if err != nil {
 		t.Fatal(err)
 	}
