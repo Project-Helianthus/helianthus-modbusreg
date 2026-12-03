@@ -112,11 +112,11 @@ func openGrowattReplayPTY(t *testing.T) (*os.File, string) {
 		t.Fatal(err)
 	}
 	path := fmt.Sprintf("/dev/pts/%d", number)
-	slave, err := os.OpenFile(path, os.O_RDWR|unix.O_NOCTTY, 0)
+	linkedTerminal, err := os.OpenFile(path, os.O_RDWR|unix.O_NOCTTY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = slave.Close() })
+	t.Cleanup(func() { _ = linkedTerminal.Close() })
 	return peer, path
 }
 

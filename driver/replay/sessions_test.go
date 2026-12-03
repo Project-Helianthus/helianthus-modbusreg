@@ -41,6 +41,7 @@ type sunSpecReplaySession struct {
 		Incarnations []sunSpecReplayIncarnation
 	}
 	Acquisitions, Sends []sunSpecReplayRead
+	Publications        map[string]sunSpecRecordedPublication
 }
 
 type sunSpecReplayIncarnation struct {
@@ -140,7 +141,8 @@ func replaySunSpecSession(t *testing.T, source sunSpecReplaySession) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		candidate := awaitSunSpecPublication(t, ctx, session, phase.revision, previous.SourceEpochID)
+		cut, candidate := awaitSunSpecPublication(t, ctx, session, phase.revision, previous.SourceEpochID)
+		compareSunSpecPublication(t, source.Name+"/"+phase.name, source.Publications[phase.name], cut)
 		if previous.BindingID != nil && *candidate.BindingID == *previous.BindingID {
 			t.Fatalf("%s: replacement reuses the previous binding %s", phase.name, *previous.BindingID)
 		}
@@ -193,7 +195,7 @@ func serveSunSpecReplayPhases(listener net.Listener, base uint16, image []byte, 
 	}
 }
 
-func awaitSunSpecPublication(t *testing.T, ctx context.Context, session semdriver.Session, revision semreg.Uint64, previousEpoch *semreg.SourceEpochID) semreg.FactCandidate {
+func awaitSunSpecPublication(t *testing.T, ctx context.Context, session semdriver.Session, revision semreg.Uint64, previousEpoch *semreg.SourceEpochID) (semdriver.SemanticCut, semreg.FactCandidate) {
 	t.Helper()
 	for {
 		cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
@@ -208,7 +210,7 @@ func awaitSunSpecPublication(t *testing.T, ctx context.Context, session semdrive
 				for _, candidate := range fact.Candidates {
 					if candidate.Value != nil && candidate.Revision == revision && candidate.BindingID != nil &&
 						candidate.SourceEpochID != nil && (previousEpoch == nil || *candidate.SourceEpochID != *previousEpoch) {
-						return candidate
+						return cut, candidate
 					}
 				}
 			}

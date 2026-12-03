@@ -570,7 +570,347 @@
         "step": "incarnation-1/refresh",
         "unit": 1
       }
-    ]
+    ],
+    "publications": {
+      "incarnation-1": {
+        "step": "refresh",
+        "phase_slots": {
+          "resource:0b168e3fbcfc8c66357b14e4c829911c": "L1",
+          "resource:12147cc3c1e085f13ebf94fc35816295": "L3",
+          "resource:ae396f713cf22483d51d1e1a1af16730": "L2"
+        },
+        "facts": [
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.aggregate_active_power",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "43215",
+                      "exponent10": -1
+                    },
+                    "unit": "unit.watt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.frequency",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.hertz"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.status.operating",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "symbol",
+                  "symbol": {
+                    "known": true,
+                    "namespace": "pv.status.operating",
+                    "token": "generating"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.temperature.inverter",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.celsius"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.current",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.ampere"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.voltage",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.volt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.current",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.ampere"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.voltage",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.volt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.current",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.ampere"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.voltage",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.volt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.system",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:5e3f244c024ab638a4d8be121703142d"
+                  }
+                }
+              ],
+              "fact_id": "pv.energy.generated",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.kilowatt_hour"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
   },
   {
     "name": "sunspec-generation-replacement",
@@ -1970,6 +2310,1022 @@
         "step": "epoch-b-generation-1/epoch-replacement",
         "unit": 1
       }
-    ]
+    ],
+    "publications": {
+      "epoch-a-generation-1": {
+        "step": "refresh",
+        "phase_slots": {
+          "resource:0b168e3fbcfc8c66357b14e4c829911c": "L1",
+          "resource:12147cc3c1e085f13ebf94fc35816295": "L3",
+          "resource:ae396f713cf22483d51d1e1a1af16730": "L2"
+        },
+        "facts": [
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.aggregate_active_power",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.watt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.frequency",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.hertz"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.status.operating",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "symbol",
+                  "symbol": {
+                    "known": true,
+                    "namespace": "pv.status.operating",
+                    "token": "generating"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.temperature.inverter",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.celsius"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.current",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.ampere"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.voltage",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.volt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.current",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.ampere"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.voltage",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.volt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.current",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.ampere"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.voltage",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.volt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.system",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:5e3f244c024ab638a4d8be121703142d"
+                  }
+                }
+              ],
+              "fact_id": "pv.energy.generated",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.kilowatt_hour"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "epoch-a-generation-2": {
+        "step": "refresh",
+        "phase_slots": {
+          "resource:0b168e3fbcfc8c66357b14e4c829911c": "L1",
+          "resource:12147cc3c1e085f13ebf94fc35816295": "L3",
+          "resource:ae396f713cf22483d51d1e1a1af16730": "L2"
+        },
+        "facts": [
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.aggregate_active_power",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.watt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.frequency",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.hertz"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.status.operating",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "symbol",
+                  "symbol": {
+                    "known": true,
+                    "namespace": "pv.status.operating",
+                    "token": "generating"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.temperature.inverter",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.celsius"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.current",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.ampere"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.voltage",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.volt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.current",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.ampere"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.voltage",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.volt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.current",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.ampere"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.voltage",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.volt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.system",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:5e3f244c024ab638a4d8be121703142d"
+                  }
+                }
+              ],
+              "fact_id": "pv.energy.generated",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.kilowatt_hour"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "epoch-b-generation-1": {
+        "step": "epoch-replacement",
+        "phase_slots": {
+          "resource:0b168e3fbcfc8c66357b14e4c829911c": "L1",
+          "resource:12147cc3c1e085f13ebf94fc35816295": "L3",
+          "resource:ae396f713cf22483d51d1e1a1af16730": "L2"
+        },
+        "facts": [
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.aggregate_active_power",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.watt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.frequency",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.hertz"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.status.operating",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "symbol",
+                  "symbol": {
+                    "known": true,
+                    "namespace": "pv.status.operating",
+                    "token": "generating"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.inverter",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:83d518f71c9529f961542e5cd4e173ec"
+                  }
+                }
+              ],
+              "fact_id": "pv.temperature.inverter",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.celsius"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.current",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.ampere"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:0b168e3fbcfc8c66357b14e4c829911c"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.voltage",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.volt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.current",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.ampere"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:12147cc3c1e085f13ebf94fc35816295"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.voltage",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.volt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.current",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.ampere"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.phase",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:ae396f713cf22483d51d1e1a1af16730"
+                  }
+                }
+              ],
+              "fact_id": "pv.ac.voltage",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.volt"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "key": {
+              "dimensions": [
+                {
+                  "id": "pv.dimension.system",
+                  "value": {
+                    "kind": "text",
+                    "text": "resource:5e3f244c024ab638a4d8be121703142d"
+                  }
+                }
+              ],
+              "fact_id": "pv.energy.generated",
+              "pack_id": "helianthus.pack.pv",
+              "pack_version": "1.0.0"
+            },
+            "candidates": [
+              {
+                "value": {
+                  "kind": "quantity",
+                  "quantity": {
+                    "number": {
+                      "coefficient": "0",
+                      "exponent10": 0
+                    },
+                    "unit": "unit.kilowatt_hour"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
   }
 ]
