@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -296,26 +297,68 @@ func TestRecordedWallConnectorActiveReplacement(t *testing.T) {
 func gen3ReplayCurrentBinding(t *testing.T, cut semdriver.SemanticCut) semreg.NativeBinding {
 	t.Helper()
 	for _, snapshot := range cut.Snapshots {
-		for _, fact := range snapshot.Facts {
-			if fact.Key.FactID != "evse.limit.allocated_current" {
-				continue
-			}
-			if len(fact.Candidates) != 1 {
-				t.Fatalf("unexpected current candidate count %d", len(fact.Candidates))
-			}
-			candidate := fact.Candidates[0]
-			if candidate.BindingID == nil || candidate.Value == nil || candidate.Value.Quantity == nil || candidate.Value.Quantity.Unit != "unit.ampere" || candidate.Value.Quantity.Number != (semreg.Decimal{Coefficient: "12"}) {
-				t.Fatalf("unexpected managed allocation %+v", candidate)
-			}
-			for _, binding := range snapshot.Bindings {
-				if binding.BindingID == *candidate.BindingID {
-					return binding
-				}
+		current := wallConnectorReplayCurrentFacts(t, snapshot)
+		if len(current) == 0 {
+			continue
+		}
+		allocated := current["evse.limit.allocated_current"]
+		configured := current["evse.limit.configured_current"]
+		expiry := current["evse.limit.allocated_current_expiry"]
+		checkWallConnectorReplayAmps(t, allocated, "12")
+		checkWallConnectorReplayAmps(t, configured, "32")
+		if expiry.Value == nil || expiry.Value.Time == nil {
+			t.Fatal("missing allocation expiry")
+		}
+		receipt := expiry.Times.ReceivedAt
+		at := *expiry.Value.Time
+		if at.ClockID != receipt.ClockID || wallConnectorReplayTime(t, at)-wallConnectorReplayTime(t, receipt) != int64(600*time.Second) {
+			t.Fatalf("allocation expiry %v does not preserve the 600-second readback duration after %v", at, receipt)
+		}
+		if allocated.BindingID == nil || configured.BindingID == nil || expiry.BindingID == nil ||
+			*allocated.BindingID != *configured.BindingID || *allocated.BindingID != *expiry.BindingID {
+			t.Fatal("current readback publications do not share the live endpoint binding")
+		}
+		for _, binding := range snapshot.Bindings {
+			if binding.BindingID == *allocated.BindingID {
+				return binding
 			}
 		}
+		t.Fatal("current allocation binding is absent")
 	}
-	t.Fatal("current allocation binding is absent")
+	t.Fatal("current readback facts are absent")
 	return semreg.NativeBinding{}
+}
+
+func wallConnectorReplayCurrentFacts(t *testing.T, snapshot semreg.Snapshot) map[semreg.DefinitionID]semreg.FactCandidate {
+	t.Helper()
+	current := make(map[semreg.DefinitionID]semreg.FactCandidate)
+	for _, fact := range snapshot.Facts {
+		switch fact.Key.FactID {
+		case "evse.limit.allocated_current", "evse.limit.allocated_current_expiry", "evse.limit.configured_current":
+			if len(fact.Candidates) != 1 {
+				t.Fatalf("unexpected %s candidate count: %d", fact.Key.FactID, len(fact.Candidates))
+			}
+			current[fact.Key.FactID] = fact.Candidates[0]
+		}
+	}
+	return current
+}
+
+func checkWallConnectorReplayAmps(t *testing.T, candidate semreg.FactCandidate, amps string) {
+	t.Helper()
+	if candidate.Value == nil || candidate.Value.Quantity == nil || candidate.Value.Quantity.Unit != "unit.ampere" ||
+		candidate.Value.Quantity.Number != (semreg.Decimal{Coefficient: amps}) {
+		t.Fatalf("expected qualified %s A readback, got %+v", amps, candidate.Value)
+	}
+}
+
+func wallConnectorReplayTime(t *testing.T, point semreg.TimePoint) int64 {
+	t.Helper()
+	nanos, err := strconv.ParseInt(string(point.UnixNanoseconds), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return nanos
 }
 
 func assertWallConnectorReplacementWire(t *testing.T, ctx context.Context, observations <-chan replayWireResult, arm activeOperand) {
