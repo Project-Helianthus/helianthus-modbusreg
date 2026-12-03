@@ -23,10 +23,12 @@ const huaweiMono semreg.ClockEpochID = "clock:huawei-active-limit"
 // ActiveInverter is one dongle-family inverter the active-power executor may limit.
 // QueriedMaximum is the device-query maximum in watts. Nil means that query is absent.
 type ActiveInverter struct {
-	Unit           uint8
-	Label          string
-	Card           string
-	Path           string
+	Unit  uint8
+	Label string
+	Card  string
+	Path  string
+	// Resource is the monitoring owner's existing allocated inverter resource.
+	Resource       semreg.ResourceID
 	QueriedMaximum *huawei.Watts
 }
 
@@ -126,7 +128,10 @@ func (f *HuaweiActive) collect(ctx context.Context, session driver.Session) ([]a
 			return nil, err
 		}
 		constraint := wattsDecimal(decoded)
-		resource := huaweiResourceID(inv.Label)
+		resource := inv.Resource
+		if resource == "" {
+			resource = huaweiResourceID(inv.Label)
+		}
 		element := driver.Element{Subject: root, Key: factKey(string(resource))}
 		binding, service, capability := activeIDs(inv.Label)
 		route := driver.SettingRoute{
@@ -177,7 +182,7 @@ func (f *HuaweiActive) commit(ctx context.Context, session driver.Session, ready
 		}
 		f.unreg = append(f.unreg, unreg)
 	}
-	cut, err := session.SemanticInput().Capture(ctx, driver.Filter{})
+	cut, err := session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{batch.AssetID}})
 	if err != nil {
 		return err
 	}
@@ -332,7 +337,7 @@ func (f *HuaweiActive) confirm(ctx context.Context, d driver.Dispatch, own activ
 	if err = f.publishFact(ctx, own, id, got, f.tick(d)); err != nil {
 		return completed, nil
 	}
-	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{})
+	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{own.asset}})
 	if err != nil {
 		return completed, nil
 	}
@@ -418,11 +423,13 @@ func fillActive(b *semreg.PublicationBatch, ready []activePrepared, stamp batchS
 		slot, resource := item.owner.inv.Label, item.owner.resource
 		anchor := ordered(Evidence(semreg.ContractKernelV1, kindRequest, "anchor:"+slot))
 		recorded := Evidence(semreg.ContractKernelV1, semreg.DefinitionID(VerificationLevel), "verification:"+slot)
-		b.ResourceUpserts = append(b.ResourceUpserts, semreg.Resource{
-			ResourceID: resource, Kind: kindInverter, Revision: "1", State: semreg.ResourceCurrent,
-			Anchor: semreg.ResourceAnchor{Class: semreg.AnchorEquipment, Basis: semreg.AnchorOperatorSlot, Slot: &slot, Evidence: anchor},
-			Origin: semreg.OriginRef{OriginID: semreg.OriginID("origin:operator:" + slot), Kind: semreg.OriginOperator, Evidence: anchor},
-		})
+		if item.owner.inv.Resource == "" {
+			b.ResourceUpserts = append(b.ResourceUpserts, semreg.Resource{
+				ResourceID: resource, Kind: kindInverter, Revision: "1", State: semreg.ResourceCurrent,
+				Anchor: semreg.ResourceAnchor{Class: semreg.AnchorEquipment, Basis: semreg.AnchorOperatorSlot, Slot: &slot, Evidence: anchor},
+				Origin: semreg.OriginRef{OriginID: semreg.OriginID("origin:operator:" + slot), Kind: semreg.OriginOperator, Evidence: anchor},
+			})
+		}
 		b.BindingUpserts = append(b.BindingUpserts, semreg.NativeBinding{
 			BindingID: semreg.NativeBindingID(binding), AssetID: stamp.asset, SourceID: stamp.source, SourceEpochID: stamp.epoch,
 			DriverGeneration: stamp.generation, NativeResource: anchor[0], State: semreg.BindingCurrent, Revision: "1",
@@ -437,7 +444,7 @@ func fillActive(b *semreg.PublicationBatch, ready []activePrepared, stamp batchS
 		b.CapabilityUpserts = append(b.CapabilityUpserts, semreg.CapabilityInstance{
 			InstanceID: semreg.CapabilityInstanceID(capability), AssetID: stamp.asset, ServiceInstance: semreg.ServiceInstanceID(service), Definition: pvDefinition(capDef), BindingID: semreg.NativeBindingID(binding),
 			SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
-			Constraints: []semreg.TypedField{{ID: argID, Value: pvWattsValue(item.constraint)}}, ActivationEvidence: ordered(anchor[0], recorded), Revision: "1",
+			Constraints: pvSettingConstraints(item.owner.inv.Resource, argID, item.constraint), ActivationEvidence: ordered(anchor[0], recorded), Revision: "1",
 		})
 	}
 }

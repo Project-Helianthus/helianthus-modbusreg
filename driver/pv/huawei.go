@@ -217,7 +217,11 @@ func (r *run) reading(slot string, f hw.SUN2000Fact, system, inv driver.NodeRef,
 		n := phases[rw.suffix]
 		return r.publish(n, rw, string(n.ID), rat, src)
 	case onLinePair:
-		return r.publish(inv, rw, string(inv.ID)+".line_"+rw.suffix, rat, src)
+		n, err := r.node(kindLinePair, "line_"+rw.suffix, &inv)
+		if err != nil {
+			return err
+		}
+		return r.publish(n, rw, string(n.ID), rat, src)
 	case onInput:
 		if !inputPresent(inputs, f.Index) {
 			r.withheld(path, "dc_input_not_present_zero_pair_is_not_membership")

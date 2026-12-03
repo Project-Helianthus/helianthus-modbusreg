@@ -2,6 +2,7 @@ package meter
 
 import (
 	"math/big"
+	"strings"
 	"testing"
 
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -148,18 +149,13 @@ func TestSunSpecIntegerAndFloatMetersPublishEveryElement(t *testing.T) {
 	} {
 		meter, gc := nodes["resource.meter/"+c.slot], nodes["resource.grid_connection/"+c.gc]
 		for _, w := range c.wants {
-			dim := string(meter.ID)
-			switch {
-			case w.scope == "grid":
-				dim = string(gc.ID)
-			case w.scope != "meter":
-				dim = string(meter.ID) + "." + w.scope
-			}
 			node := meter
 			if w.scope == "grid" {
 				node = gc
+			} else if w.scope != "meter" {
+				node = meterComponent(t, pub, meter, w.scope)
 			}
-			requireFact(t, pub, node, dim, w)
+			requireFact(t, pub, node, string(node.ID), w)
 		}
 		for _, n := range c.native {
 			requireNative(t, pub, c.slot, n[0], n[1], n[2])
@@ -170,4 +166,25 @@ func TestSunSpecIntegerAndFloatMetersPublishEveryElement(t *testing.T) {
 			t.Fatalf("%s was published although the pack declares no usable element", f.Candidate.Key.FactID)
 		}
 	}
+}
+
+func requireComponentFact(t *testing.T, pub Publication, meter driver.NodeRef, slot string, expected want) {
+	t.Helper()
+	component := meterComponent(t, pub, meter, slot)
+	requireFact(t, pub, component, string(component.ID), expected)
+}
+
+func meterComponent(t *testing.T, pub Publication, meter driver.NodeRef, slot string) driver.NodeRef {
+	t.Helper()
+	kind := semreg.DefinitionID("resource.phase")
+	if strings.HasPrefix(slot, "line_") {
+		kind = "resource.line_pair"
+	}
+	for _, node := range pub.Nodes {
+		if node.Key.Kind == kind && node.Key.Anchor.Parent == meter.ID && node.Key.Anchor.Slot == slot {
+			return node.Ref
+		}
+	}
+	t.Fatalf("no %s resource for meter %s slot %s", kind, meter.ID, slot)
+	return driver.NodeRef{}
 }

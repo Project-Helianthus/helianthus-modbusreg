@@ -144,7 +144,7 @@ func TestSetterCapabilityAgreesWithTheNativeQualificationOfTheBuild(t *testing.T
 			if len(unpublished) != 1 || unpublished[0].Capability != SetAllocated.Capability || unpublished[0].Reason == "" {
 				t.Fatalf("unpublished capabilities %+v", unpublished)
 			}
-			if got, want := unpublished[0].Reason == ReasonSetterConstraintOpen, tc.want; got != want {
+			if got, want := unpublished[0].Reason == ReasonSetterOwnerUnavailable, tc.want; got != want {
 				t.Fatalf("reason %q names the open pack rule %v, want %v", unpublished[0].Reason, got, want)
 			}
 			if documented := tc.version == "wc3_26_34_0" || tc.version == "26.42.0"; documented {

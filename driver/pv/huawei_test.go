@@ -134,8 +134,8 @@ func TestTheRowsOfTheTypedReadings(t *testing.T) {
 	requireQuantity(t, pub, "pv.ac.voltage", phase("L3"), "unit.volt", "230.3")
 	requireQuantity(t, pub, "pv.ac.current", phase("L1"), "unit.ampere", "1.234")
 	requireQuantity(t, pub, "pv.ac.current", phase("L3"), "unit.ampere", "0.005")
-	requireQuantity(t, pub, "infrastructure.ac.voltage_line_line", inv+".line_ab", "unit.volt", "400.1")
-	requireQuantity(t, pub, "infrastructure.ac.voltage_line_line", inv+".line_ca", "unit.volt", "400.3")
+	requireQuantity(t, pub, "infrastructure.ac.voltage_line_line", string(pub.node(t, kindLinePair, "line_ab").ID), "unit.volt", "400.1")
+	requireQuantity(t, pub, "infrastructure.ac.voltage_line_line", string(pub.node(t, kindLinePair, "line_ca").ID), "unit.volt", "400.3")
 	// phase B current was not read: nothing is published for it
 	if _, ok := pub.find("pv.ac.current", phase("L2")); ok {
 		t.Fatal("a missing reading was published")

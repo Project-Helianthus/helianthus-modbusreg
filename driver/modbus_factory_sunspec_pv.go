@@ -1,0 +1,271 @@
+package driver
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/limits"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
+	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
+)
+
+func publishSunSpecPV(ctx context.Context, session *endpointPublicationSession, owner *pv.Publisher, unit uint8, snapshot sunspec.ChainSnapshot, receipt storage.Receipt) (limits.Inverter, error) {
+	var inverter limits.Inverter
+	stamp, err := session.Prepare(nil)
+	if err != nil {
+		return inverter, err
+	}
+	reading := sunSpecEvidence("evidence.sunspec.register_acquisition", strings.Join(receipt.Evidence, "\n"))
+	template := tcpFactTemplate(stamp, reading, receipt)
+	publication, err := owner.Publish(pv.Input{SunSpec: []pv.SunSpecUnit{{Unit: unit, Snapshot: snapshot}}, Template: template})
+	if err != nil {
+		return inverter, err
+	}
+	if err := owner.Register(session.Native(), publication); err != nil {
+		return inverter, err
+	}
+	if len(publication.Nodes) == 0 {
+		return inverter, nil
+	}
+	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
+	if err != nil {
+		return inverter, err
+	}
+	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
+		graph := tcpPublicationGraph{family: "pv", profile: "sunspec.inverter.monitoring"}
+		for _, node := range publication.Nodes {
+			graph.nodes = append(graph.nodes, tcpPublicationNode(node))
+		}
+		for _, fact := range publication.Facts {
+			graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
+		}
+		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
+		session.updateGraph(batch)
+	})
+	if err != nil {
+		return inverter, err
+	}
+	tx, err := session.Publisher().Begin(ctx)
+	if err != nil {
+		return inverter, err
+	}
+	if err := owner.StageSunSpec(ctx, tx, batch, publication); err != nil {
+		return inverter, errors.Join(err, tx.Abort(ctx))
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return inverter, err
+	}
+	session.rememberGraph(batch)
+	// The native limits owner requires a single Common segment.
+	if len(snapshot.ByModelID(1)) == 1 {
+		for _, node := range publication.Nodes {
+			if node.Key.Kind == "resource.inverter" {
+				inverter = limits.Inverter{Unit: unit, Base: sunSpecBase, Resource: node.Ref.ID, Binding: tcpBinding("sunspec-pv", stamp.SourceEpochID, node.Ref.ID)}
+				break
+			}
+		}
+	}
+	return inverter, nil
+}
+
+func tcpFactTemplate(stamp semreg.PublicationBatch, reading semreg.EvidenceRef, receipt storage.Receipt) semreg.FactCandidate {
+	binding := semreg.NativeBindingID("binding:sunspec:acquisition")
+	wall := semreg.TimePoint{ClockID: "wall.utc", UnixNanoseconds: semreg.Int64(strconv.FormatInt(receipt.Wall.UnixNano(), 10)), UncertaintyNS: "0"}
+	mono := semreg.MonotonicPoint{ClockEpochID: semreg.ClockEpochID(receipt.ClockEpoch), Nanoseconds: semreg.Uint64(strconv.FormatInt(receipt.Mono.Nanoseconds(), 10))}
+	return semreg.FactCandidate{
+		Revision: stamp.Sequence, SourceEpochID: &stamp.SourceEpochID, DriverGeneration: &stamp.DriverGeneration, BindingID: &binding,
+		Times: semreg.Times{ReceivedAt: wall, ReceiptMonotonic: mono, EvaluatedAt: wall, EvaluateMonotonic: mono},
+		Quality: semreg.Quality{Assertion: semreg.AssertionObserved, Qualification: semreg.QualificationQualified, Promotion: semreg.PromotionPromoted,
+			Validity: semreg.ValidityGood, Availability: semreg.AvailabilityAvailable, Freshness: semreg.FreshnessFresh},
+		Origin: semreg.OriginRef{OriginID: "origin:sunspec:acquisition", Kind: semreg.OriginNativeObservation,
+			SourceID: &stamp.SourceID, SourceEpochID: &stamp.SourceEpochID, BindingID: &binding, Evidence: []semreg.EvidenceRef{reading}},
+		Evidence: []semreg.EvidenceRef{reading},
+	}
+}
+
+type tcpPublicationGraph struct {
+	protocol string
+	registry semreg.EvidenceRef
+	family   string
+	profile  semreg.DefinitionID
+	nodes    []tcpPublicationNode
+	facts    []tcpPublicationFact
+}
+
+type tcpPublicationNode struct {
+	Key semdriver.NodeKey
+	Ref semdriver.NodeRef
+}
+
+type tcpPublicationFact struct {
+	resource  semreg.ResourceID
+	candidate semreg.FactCandidate
+}
+
+func (g tcpPublicationGraph) namespace() string {
+	if g.protocol == "" {
+		return "sunspec-" + g.family
+	}
+	return g.protocol + "-" + g.family
+}
+
+func (g tcpPublicationGraph) fillBatch(batch *semreg.PublicationBatch, stamp semreg.PublicationBatch, origin semreg.OriginRef, existing map[semreg.ResourceID]bool) {
+	source := sunSpecSource(stamp)
+	if g.protocol != "" {
+		source.ProtocolID = semreg.DefinitionID(g.protocol)
+	}
+	source.ProfileID = g.profile
+	source.RegistryEvidence = g.registry
+	if g.protocol == "" {
+		source.RegistryEvidence = sunSpecEvidence(semreg.DefinitionID("registry."+g.profile), string(sunspec.ModelsRevisionV1))
+	}
+	batch.SourceUpserts = append(batch.SourceUpserts, source)
+	for _, node := range g.nodes {
+		resource := node.Ref.ID
+		bound := tcpBinding(g.namespace(), stamp.SourceEpochID, resource)
+		native := sunSpecEvidence("evidence.modbus.native_binding", string(resource))
+		native.Contract = source.RegistryEvidence.Contract
+		if !existing[resource] {
+			batch.ResourceUpserts = append(batch.ResourceUpserts, tcpResource(g.namespace(), node, origin))
+		}
+		batch.BindingUpserts = append(batch.BindingUpserts, semreg.NativeBinding{
+			BindingID: bound, AssetID: stamp.AssetID, SourceID: stamp.SourceID, SourceEpochID: stamp.SourceEpochID,
+			DriverGeneration: stamp.DriverGeneration, NativeResource: native, State: semreg.BindingCurrent, Revision: stamp.Sequence,
+		})
+		batch.IdentityLinkUpserts = append(batch.IdentityLinkUpserts, semreg.IdentityLink{
+			AssetID: stamp.AssetID, BindingID: bound, State: semreg.LinkQualified, Resource: &resource,
+			Basis: origin.Evidence, Revision: stamp.Sequence,
+		})
+	}
+	g.fillFacts(batch, stamp)
+
+	slices.SortFunc(batch.ResourceUpserts, func(a, b semreg.Resource) int { return strings.Compare(string(a.ResourceID), string(b.ResourceID)) })
+	slices.SortFunc(batch.BindingUpserts, func(a, b semreg.NativeBinding) int { return strings.Compare(string(a.BindingID), string(b.BindingID)) })
+	slices.SortFunc(batch.IdentityLinkUpserts, func(a, b semreg.IdentityLink) int { return strings.Compare(string(a.BindingID), string(b.BindingID)) })
+	slices.SortFunc(batch.FactUpserts, func(a, b semreg.FactCandidate) int {
+		return strings.Compare(string(a.CandidateID), string(b.CandidateID))
+	})
+}
+
+func (g tcpPublicationGraph) fillFacts(batch *semreg.PublicationBatch, stamp semreg.PublicationBatch) {
+	paths := make(map[semreg.CandidateID]semreg.SourcePathRef, len(g.facts))
+	ids := make(map[semreg.CandidateID]semreg.CandidateID, len(g.facts))
+	for _, fact := range g.facts {
+		id := fact.candidate.CandidateID
+		binding := tcpBinding(g.namespace(), stamp.SourceEpochID, fact.resource)
+		paths[id] = semreg.SourcePathRef{BindingID: binding, SourceID: stamp.SourceID, SourceEpochID: stamp.SourceEpochID, DriverGeneration: stamp.DriverGeneration}
+		digest := sha256.Sum256([]byte(string(stamp.SourceEpochID) + "\x00" + string(id)))
+		ids[id] = semreg.CandidateID(fmt.Sprintf("candidate:%s:%x", g.namespace(), digest))
+	}
+	for _, fact := range g.facts {
+		candidate := fact.candidate
+		bound := paths[candidate.CandidateID].BindingID
+		candidate.CandidateID = ids[candidate.CandidateID]
+		candidate.Origin.OriginID = semreg.OriginID(strings.Replace(string(candidate.CandidateID), "candidate", "origin", 1))
+		if candidate.Derivation == nil {
+			candidate.BindingID, candidate.Origin.BindingID = &bound, &bound
+		} else {
+			derivation := *candidate.Derivation
+			derivation.Inputs = slices.Clone(derivation.Inputs)
+			for index := range derivation.Inputs {
+				input := &derivation.Inputs[index]
+				input.SourcePaths = []semreg.SourcePathRef{paths[input.CandidateID]}
+				input.CandidateID = ids[input.CandidateID]
+			}
+			slices.SortFunc(derivation.Inputs, func(a, b semreg.DerivationInput) int {
+				return strings.Compare(string(a.CandidateID), string(b.CandidateID))
+			})
+			candidate.Derivation = &derivation
+		}
+		batch.FactUpserts = append(batch.FactUpserts, candidate)
+	}
+}
+
+func tcpResource(namespace string, node tcpPublicationNode, origin semreg.OriginRef) semreg.Resource {
+	anchor := semreg.ResourceAnchor{Class: semreg.AnchorEquipment, Basis: semreg.AnchorNativeSlot, Slot: &node.Key.Anchor.Slot, Evidence: origin.Evidence}
+	switch node.Key.Kind {
+	case "resource.pv_system", "resource.site", "resource.grid_connection", "resource.load":
+		anchor.Class = semreg.AnchorFunction
+	case "resource.phase", "resource.line_pair", "resource.dc_input":
+		anchor.Class, anchor.Parent = semreg.AnchorComponent, &node.Key.Anchor.Parent
+	}
+	bound := tcpBinding(namespace, *origin.SourceEpochID, node.Ref.ID)
+	origin.BindingID = &bound
+	origin.OriginID = semreg.OriginID(fmt.Sprintf("origin:%s:%x", namespace, sha256.Sum256([]byte(node.Ref.ID))))
+	if node.Key.Kind == "resource.site" || node.Key.Kind == "resource.grid_connection" {
+		evidence := sunSpecEvidence("evidence.operator.configuration", string(node.Key.Anchor.Parent)+"\x00"+node.Key.Anchor.Slot)
+		origin = semreg.OriginRef{OriginID: origin.OriginID, Kind: semreg.OriginOperator, Evidence: []semreg.EvidenceRef{evidence}}
+		anchor.Basis, anchor.Evidence = semreg.AnchorOperatorSlot, origin.Evidence
+	}
+	return semreg.Resource{ResourceID: node.Ref.ID, Kind: node.Key.Kind, Anchor: anchor, State: semreg.ResourceCurrent, Origin: origin, Revision: "1"}
+}
+
+func tcpBinding(namespace string, epoch semreg.SourceEpochID, resource semreg.ResourceID) semreg.NativeBindingID {
+	return semreg.NativeBindingID(fmt.Sprintf("binding:%s:%x", namespace, sha256.Sum256([]byte(string(epoch)+"\x00"+string(resource)))))
+}
+
+func sunSpecEvidence(kind semreg.DefinitionID, value string) semreg.EvidenceRef {
+	return semreg.EvidenceRef{Owner: "helianthus-modbusreg", Kind: kind, Contract: "modbus.sunspec/v1", Access: semreg.EvidenceAccessPublic,
+		Redaction: semreg.RedactionNone, Digest: semreg.Digest(fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(value))))}
+}
+
+func existingTCPResources(cut semdriver.SemanticCut) map[semreg.ResourceID]bool {
+	existing := map[semreg.ResourceID]bool{}
+	for _, snapshot := range cut.Snapshots {
+		for _, resource := range snapshot.Resources {
+			existing[resource.ResourceID] = resource.State == semreg.ResourceCurrent
+		}
+	}
+	return existing
+}
+
+// updateGraph reuses graph bindings and advances each existing observation
+// by its own revision. Other publishers may commit between two observations.
+func (s *endpointPublicationSession) updateGraph(batch *semreg.PublicationBatch) {
+	batch.BindingUpserts = slices.DeleteFunc(batch.BindingUpserts, func(item semreg.NativeBinding) bool {
+		return s.bindings[item.BindingID]
+	})
+	batch.IdentityLinkUpserts = slices.DeleteFunc(batch.IdentityLinkUpserts, func(item semreg.IdentityLink) bool {
+		return s.bindings[item.BindingID]
+	})
+	revisions := make(map[semreg.CandidateID]semreg.Uint64, len(batch.FactUpserts))
+	for idx := range batch.FactUpserts {
+		fact := &batch.FactUpserts[idx]
+		if previous, ok := s.facts[fact.CandidateID]; ok {
+			revision, _ := strconv.ParseUint(string(previous), 10, 64)
+			fact.Revision = semreg.Uint64(strconv.FormatUint(revision+1, 10))
+		}
+		revisions[fact.CandidateID] = fact.Revision
+	}
+	for idx := range batch.FactUpserts {
+		if derivation := batch.FactUpserts[idx].Derivation; derivation != nil {
+			for input := range derivation.Inputs {
+				source := &derivation.Inputs[input]
+				if revision, ok := revisions[source.CandidateID]; ok {
+					source.CandidateRevision = revision
+				}
+			}
+		}
+	}
+}
+
+func (s *endpointPublicationSession) rememberGraph(batch semreg.PublicationBatch) {
+	if s.bindings == nil {
+		s.bindings = make(map[semreg.NativeBindingID]bool)
+		s.facts = make(map[semreg.CandidateID]semreg.Uint64)
+	}
+	for _, binding := range batch.BindingUpserts {
+		s.bindings[binding.BindingID] = true
+	}
+	for _, fact := range batch.FactUpserts {
+		s.facts[fact.CandidateID] = fact.Revision
+	}
+}

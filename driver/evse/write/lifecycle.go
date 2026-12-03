@@ -15,7 +15,7 @@ import (
 const PathKey = "tesla.wc3.provisional_current_limit"
 
 func (w *Writer) element(node driver.NodeRef) driver.Element {
-	text := w.cfg.Publication.Connector
+	text := w.cfg.Publication.ConnectorSettingSubject()
 	return driver.Element{Subject: node, Key: semreg.FactKey{
 		PackID: evsePack.ID, PackVersion: evsePack.Version, FactID: ArgumentID,
 		Dimensions: []semreg.Dimension{{ID: DimensionID, Value: semreg.Value{Kind: semreg.ValueText, Text: &text}}},

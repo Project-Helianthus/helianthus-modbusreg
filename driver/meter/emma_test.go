@@ -91,9 +91,9 @@ func TestEMMAReplayPublishesSiteMeterAndConsumption(t *testing.T) {
 		t.Fatalf("open sign not named: %+v", pcc.Native)
 	}
 	requireFact(t, first, gc, string(gc.ID), want{"infrastructure.ac.power_factor", "grid", unitRatio, "0.98"})
-	requireFact(t, first, meter, string(meter.ID)+".phase_a", want{"infrastructure.ac.voltage", "phase", unitVolt, "230.1"})
-	requireFact(t, first, meter, string(meter.ID)+".phase_c", want{"infrastructure.ac.current", "phase", unitAmpere, "13.5"})
-	requireFact(t, first, meter, string(meter.ID)+".phase_b", want{"infrastructure.ac.active_power", "phase", unitWatt, "200"})
+	requireComponentFact(t, first, meter, "phase_a", want{"infrastructure.ac.voltage", "phase", unitVolt, "230.1"})
+	requireComponentFact(t, first, meter, "phase_c", want{"infrastructure.ac.current", "phase", unitAmpere, "13.5"})
+	requireComponentFact(t, first, meter, "phase_b", want{"infrastructure.ac.active_power", "phase", unitWatt, "200"})
 	if hasFact(first, meter, "infrastructure.energy.import") || hasFact(first, meter, "infrastructure.energy.export") {
 		t.Fatal("undirected built-in counters were published as import or export")
 	}

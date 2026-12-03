@@ -378,7 +378,8 @@ func (dev *device) target(rw row) (driver.NodeRef, string, error) {
 		n, err := dev.phase(rw.suffix)
 		return n, string(n.ID), err
 	case onLinePair:
-		return dev.inverter, string(dev.inverter.ID) + ".line_" + rw.suffix, nil
+		n, err := dev.r.node(kindLinePair, "line_"+rw.suffix, &dev.inverter)
+		return n, string(n.ID), err
 	}
 	return dev.inverter, string(dev.inverter.ID), nil
 }

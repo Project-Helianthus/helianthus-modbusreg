@@ -187,7 +187,7 @@ func (f storageFactory) Construct(context.Context, driver.InstancePlan) (driver.
 
 func openStorage(t *testing.T, access Registers, batteries []Battery) *SunSpecStorage {
 	t.Helper()
-	rec := &storageRecording{SunSpecStorage: &SunSpecStorage{cfg: StorageConfig{Access: access, Batteries: batteries}}}
+	rec := &storageRecording{SunSpecStorage: NewSunSpecStorage(StorageConfig{Access: access, Batteries: batteries})}
 	ctx := context.Background()
 	clock := &limitClock{now: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)}
 	cfg := life.InstanceConfig{Driver: limitsKind, Instance: "limits.storage", Enabled: true, Config: driver.Config{Instance: "limits.storage", Enabled: true}}

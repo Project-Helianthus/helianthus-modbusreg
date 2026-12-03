@@ -3,7 +3,7 @@ module github.com/Project-Helianthus/helianthus-modbusreg
 go 1.22
 
 require (
-	github.com/Project-Helianthus/helianthus-modbus v0.3.1-0.20261124205146-da07b3e2748a
+	github.com/Project-Helianthus/helianthus-modbus v0.3.1-0.20261202140705-0e2fb73262c0
 	github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261203044959-fa8de62d8151
 )
 

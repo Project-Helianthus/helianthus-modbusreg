@@ -65,9 +65,9 @@ func TestSDongleChildMeterPolarityAgainstPlantExchange(t *testing.T) {
 		requireFact(t, plus, gc, string(gc.ID), want{"infrastructure.ac.power_factor", "grid", unitRatio, "0.98"})
 		requireFact(t, plus, meter, string(meter.ID), want{"infrastructure.energy.export", "meter", unitJoule, "44424000"})
 		requireFact(t, plus, meter, string(meter.ID), want{"infrastructure.energy.import", "meter", unitJoule, "20412000"})
-		requireFact(t, plus, meter, string(meter.ID)+".phase_b", want{"infrastructure.ac.voltage", "phase", unitVolt, "231"})
-		requireFact(t, plus, meter, string(meter.ID)+".phase_c", want{"infrastructure.ac.current", "phase", unitAmpere, "4.3"})
-		requireFact(t, plus, meter, string(meter.ID)+".phase_a", want{"infrastructure.ac.active_power", "phase", unitWatt, "200"})
+		requireComponentFact(t, plus, meter, "phase_b", want{"infrastructure.ac.voltage", "phase", unitVolt, "231"})
+		requireComponentFact(t, plus, meter, "phase_c", want{"infrastructure.ac.current", "phase", unitAmpere, "4.3"})
+		requireComponentFact(t, plus, meter, "phase_a", want{"infrastructure.ac.active_power", "phase", unitWatt, "200"})
 
 		minus := publishHuawei(t, dongleConfig(unit), HuaweiCycle{Path: PathSDongle, Cycle: sdongleCycle(t, g, -500, -500)})
 		requireFact(t, minus, gc, string(gc.ID), want{"infrastructure.power.import_active", "grid", unitWatt, "500"})
@@ -160,8 +160,8 @@ func TestFeederAndUnassignedMetersContributeNothingToTheGridConnection(t *testin
 				t.Fatalf("grid connection facts: %v", count)
 			}
 			m := nodeOf(t, pub, kindMeter, tc.name)
-			requireFact(t, pub, m, string(m.ID)+".phase_a", want{"infrastructure.ac.voltage", "phase", unitVolt, "230.01"})
-			requireFact(t, pub, m, string(m.ID)+".phase_a", want{"infrastructure.ac.active_power", "phase", unitWatt, "250"})
+			requireComponentFact(t, pub, m, "phase_a", want{"infrastructure.ac.voltage", "phase", unitVolt, "230.01"})
+			requireComponentFact(t, pub, m, "phase_a", want{"infrastructure.ac.active_power", "phase", unitWatt, "250"})
 			requireNative(t, pub, tc.name, "power_factor", "", tc.pf)
 			requireNative(t, pub, tc.name, "active_power", "kW", tc.kw)
 			requireNative(t, pub, tc.name, "positive_active_energy", "kWh", "800")

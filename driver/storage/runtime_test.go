@@ -8,6 +8,7 @@ import (
 
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/graph"
 )
@@ -148,7 +149,7 @@ func TestSessionTransactionCommitsAndRejectsRelationsAndClaimsTogether(t *testin
 			if err != nil {
 				return plan{}, err
 			}
-			p.published[p.candidateID(st, pl, p.bindingID(st, pl, all[pl.identity]), all[pl.identity], elementDirection)] = elementDirection
+			p.published[p.candidateID(st, pl, p.bindingID(st, pl, all[pl.identity]), all[pl.identity], elementDirection)] = semreg.FactCandidate{Key: semreg.FactKey{FactID: elementDirection}}
 			return pl, nil
 		})
 	}

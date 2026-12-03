@@ -25,7 +25,7 @@ func (r *ChargerReader) batch(view View, at At) (semreg.PublicationBatch, map[se
 		Contract: semreg.ContractKernelV1,
 		BatchID:  semreg.BatchID(opaque("batch:tesla-wc3", append(p.scope(), strconv.FormatUint(r.seq+1, 10))...)),
 		AssetID:  p.Asset, SourceID: p.Source, SourceEpochID: p.Epoch, DriverGeneration: p.uint64(p.Generation),
-		Sequence: p.uint64(r.seq + 1), ExpectedSemanticRevision: p.uint64(r.semantic), ObservedAt: wall(at.Wall),
+		Sequence: p.uint64(r.seq + 1), ExpectedSemanticRevision: p.uint64(r.semantic), ObservedAt: p.wall(at.Wall),
 		SourceUpserts: []semreg.SourceDescriptor{}, SourceRetirements: []semreg.SourceEpochID{}, BindingUpserts: []semreg.NativeBinding{},
 		IdentityLinkUpserts: []semreg.IdentityLink{}, FactUpserts: []semreg.FactCandidate{}, FactWithdrawals: []semreg.CandidateID{},
 		ServiceUpserts: []semreg.ServiceInstance{}, ServiceWithdrawals: []semreg.ServiceInstanceID{},
@@ -33,7 +33,11 @@ func (r *ChargerReader) batch(view View, at At) (semreg.PublicationBatch, map[se
 		GenerationFences: []semreg.GenerationFence{},
 	}
 	if r.seq == 0 {
-		b.BindingUpserts = append(b.BindingUpserts, p.binding(r.cfg.Version, r.cfg.Node, r.cfg.Endpoint))
+		binding := p.binding(r.cfg.Version, r.cfg.Node, r.cfg.Endpoint)
+		b.BindingUpserts = append(b.BindingUpserts, binding)
+		if p.SourceStartedAt.ClockID != "" {
+			b.SourceUpserts = append(b.SourceUpserts, p.sourceDescriptor(binding, r.cfg.Version))
+		}
 		if !r.graph.empty() {
 			b.IdentityLinkUpserts = append(b.IdentityLinkUpserts, semreg.IdentityLink{
 				AssetID: p.Asset, BindingID: p.bindingID(), State: semreg.LinkQualified, Revision: "1",
@@ -43,7 +47,11 @@ func (r *ChargerReader) batch(view View, at At) (semreg.PublicationBatch, map[se
 			b.RelationUpserts = append(b.RelationUpserts, r.graph.relations...)
 		}
 		services := map[semreg.DefinitionID]semreg.ServiceInstanceID{}
-		for _, c := range Capabilities(false) {
+		capabilities := Capabilities(false)
+		if r.setting {
+			capabilities = append(capabilities, SetAllocated)
+		}
+		for _, c := range capabilities {
 			service, ok := services[c.Service]
 			if !ok {
 				s := p.service(c.Service)

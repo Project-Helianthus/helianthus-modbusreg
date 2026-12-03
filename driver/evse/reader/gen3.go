@@ -60,6 +60,7 @@ type ChargerReader struct {
 	// step, with the reason and receipt each states.
 	dispositions []Disposition
 	linked       bool
+	setting      bool
 	pubErr       error
 	cancel       context.CancelFunc
 	done         chan struct{}
@@ -98,7 +99,11 @@ func NewChargerReader(cfg ChargerConfig, pub ChargerPublication, deps ChargerDep
 			return nil, &ConfigError{"publication.graph", err.Error()}
 		}
 		plan = pub.Graph.Plan()
-		graph = pub.graphRecords(plan)
+		records, err := pub.graphRecords(plan, deps.Identity)
+		if err != nil {
+			return nil, &ConfigError{"publication.graph", err.Error()}
+		}
+		graph = records
 		pub.stationResource = graph.station
 		pub.evseResource = graph.evse
 		pub.connectorResource = graph.connector
@@ -165,6 +170,11 @@ func (r *ChargerReader) Dispositions() []Disposition {
 // UnpublishedCapabilities lists the capabilities this reader does not publish,
 // each with its reason.
 func (r *ChargerReader) UnpublishedCapabilities() []UnpublishedCapability {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.setting && r.started && !r.fenced.Load() {
+		return nil
+	}
 	return r.cfg.UnpublishedCapabilities()
 }
 
@@ -189,6 +199,19 @@ func (r *ChargerReader) evaluation() At {
 // Start activates the lifecycle once and runs its polls on the instance
 // lifetime; it returns when the lifecycle is ready or has failed.
 func (r *ChargerReader) Start(ctx context.Context, session driver.Session) error {
+	return r.start(ctx, session, nil)
+}
+
+// StartWithSetting publishes the qualified connector setting and starts its
+// owner before any of the reader's asynchronous polls.
+func (r *ChargerReader) StartWithSetting(ctx context.Context, session driver.Session, start func(context.Context, driver.Session) error) error {
+	if start == nil || !r.CurrentLimitWritable() || r.pub.connectorResource == "" {
+		return errors.New("charger setting requires a qualified managed connector owner")
+	}
+	return r.start(ctx, session, start)
+}
+
+func (r *ChargerReader) start(ctx context.Context, session driver.Session, setting func(context.Context, driver.Session) error) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.started || r.fenced.Load() {
@@ -207,8 +230,18 @@ func (r *ChargerReader) Start(ctx context.Context, session driver.Session) error
 		r.fenced.Store(true)
 		return fmt.Errorf("charger namespace: %w", err)
 	}
+	r.session = session
+	if setting != nil {
+		r.setting = true
+		if err := r.publishLocked(ctx); err != nil {
+			return errors.Join(err, r.acq.Close())
+		}
+		if err := setting(ctx, session); err != nil {
+			return errors.Join(err, r.acq.Close())
+		}
+	}
 	run, cancel := context.WithCancel(context.Background())
-	r.session, r.started, r.cancel, r.done = session, true, cancel, make(chan struct{})
+	r.started, r.cancel, r.done = true, cancel, make(chan struct{})
 	go r.poll(run, r.done)
 	return nil
 }
@@ -423,6 +456,10 @@ func (r *ChargerReader) refresh(ctx context.Context) error {
 func (r *ChargerReader) publish(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.publishLocked(ctx)
+}
+
+func (r *ChargerReader) publishLocked(ctx context.Context) error {
 	if r.fenced.Load() {
 		return ErrChargerFenced
 	}
@@ -433,6 +470,13 @@ func (r *ChargerReader) publish(ctx context.Context) error {
 		return err
 	}
 	batch, revisions, items, dispositions := r.batch(view, at)
+	if r.pub.SourceStartedAt.ClockID != "" {
+		stamp, err := r.session.Prepare(nil)
+		if err != nil {
+			return errors.Join(err, tx.Abort(ctx))
+		}
+		batch.Sequence, batch.ExpectedSemanticRevision = stamp.Sequence, stamp.ExpectedSemanticRevision
+	}
 	pending := tx.OperatorLinks(batch.BindingUpserts)
 	batch.IdentityLinkUpserts = carryLinks(batch.IdentityLinkUpserts, r.ownLinks(pending))
 	if batchEmpty(batch) {

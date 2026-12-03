@@ -284,10 +284,10 @@ func (f limitFactory) Construct(context.Context, driver.InstancePlan) (driver.In
 
 func openSunSpecPv(t *testing.T, access Registers) (*runtime.Runtime, *SunSpecPv) {
 	t.Helper()
-	rec := &recordingFamily{SunSpecPv: &SunSpecPv{cfg: Config{Access: access, Inverters: []Inverter{
+	rec := &recordingFamily{SunSpecPv: NewSunSpecPv(Config{Access: access, Inverters: []Inverter{
 		{Unit: 1, Label: "inverter-a", Base: sunSpecBase},
 		{Unit: 2, Label: "inverter-b", Base: sunSpecBase},
-	}}}}
+	}})}
 	ctx := context.Background()
 	clock := &limitClock{now: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)}
 	cfg := life.InstanceConfig{Driver: limitsKind, Instance: "limits.one", Enabled: true, Config: driver.Config{Instance: "limits.one", Enabled: true}}
