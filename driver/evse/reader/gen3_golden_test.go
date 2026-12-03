@@ -296,8 +296,12 @@ func tryApplyToKernel(asset semreg.AssetID, sources []semreg.SourceDescriptor, s
 	if err != nil {
 		return semreg.Snapshot{}, nil, err
 	}
+	return applyKernelBatches(kernel, sources, session.committed())
+}
+
+func applyKernelBatches(kernel *semreg.PublicationKernel, sources []semreg.SourceDescriptor, batches []semreg.PublicationBatch) (semreg.Snapshot, []semreg.PublicationBatch, error) {
 	var snapshot semreg.Snapshot
-	batches := session.committed()
+	var err error
 	for i, batch := range batches {
 		if i == 0 {
 			batch.SourceUpserts = append([]semreg.SourceDescriptor{}, sources...)

@@ -147,6 +147,7 @@ func (r *ChargerReader) view(at At) View {
 	view := r.feed.View(at)
 	extra := r.vitals.View()
 	view.Facts = append(view.Facts, extra.Facts...)
+	view.Facts = r.stationEnergy.appendFacts(view.Facts)
 	view.Dispositions = append(view.Dispositions, extra.Dispositions...)
 	return view
 }

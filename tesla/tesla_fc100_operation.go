@@ -47,7 +47,7 @@ type FC100OperationNames struct {
 var teslaFC100OperationNames = map[FC100Operation]FC100OperationNames{
 	FC100OperationCommonSystemInfo:      {"CommonAPIGetSystemInfo", "CommonSystemInfo", []string{"device_id", "din", "firmware_version", "device_type"}},
 	FC100OperationWCGetVitals:           {"GetVitals", "WCVitals", nil},
-	FC100OperationWCGetLifetimeStats:    {"GetLifetimeStats", "WCLifetimeStats", []string{"uptime_s", "alert_count", "contactor_cycles", "contactor_cycles_loaded", "connector_cycles", "thermal_foldbacks", "avg_startup_temp_c", "charge_starts", "charging_time_s", "charging_energy"}},
+	FC100OperationWCGetLifetimeStats:    {"GetLifetimeStats", "WCLifetimeStats", []string{"uptime_s", "alert_count", "contactor_cycles", "contactor_cycles_loaded", "connector_cycles", "thermal_foldbacks", "avg_startup_temp_c", "charge_starts", "charging_time_s", "charging_energy", "discharging_energy"}},
 	FC100OperationWCGetSystemInfo:       {"GetSystemInfo", "WCGenealogy", []string{"region", "handle_type", "hardware_features"}},
 	FC100OperationWCGetLoadSharingState: {"GetLoadSharingNetworkState", "WCLoadSharingNetworkState", []string{"devices", "leader_state", "settings", "status", "limits"}},
 	FC100OperationWCGetProvisional:      {"GetProvisionalOperationalParams", "WCProvisionalOperationalParams", []string{"limit_current_max_amps", "limit_timeout_s", "inhibit_charging", "configured_current_limit_amps"}},

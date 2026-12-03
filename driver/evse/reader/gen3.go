@@ -35,16 +35,17 @@ type publishedFact struct {
 // t8, the prerequisite t28 and the mutation t28 from the callers that hold the
 // native results, and publishes every accepted observation through the session.
 type ChargerReader struct {
-	cfg      ChargerConfig
-	pub      ChargerPublication
-	acq      *tesla.Gen3ReadAcquisition
-	feed     *Feed
-	vitals   *VitalsFeed
-	now      func() time.Time
-	origin   time.Time
-	plan     GraphPlan
-	graph    graphRecords
-	payloads *payloads
+	cfg           ChargerConfig
+	pub           ChargerPublication
+	acq           *tesla.Gen3ReadAcquisition
+	feed          *Feed
+	vitals        *VitalsFeed
+	stationEnergy stationEnergyFeed
+	now           func() time.Time
+	origin        time.Time
+	plan          GraphPlan
+	graph         graphRecords
+	payloads      *payloads
 
 	fenced atomic.Bool
 
@@ -98,6 +99,9 @@ func NewChargerReader(cfg ChargerConfig, pub ChargerPublication, deps ChargerDep
 		}
 		plan = pub.Graph.Plan()
 		graph = pub.graphRecords(plan)
+		pub.stationResource = graph.station
+		pub.evseResource = graph.evse
+		pub.connectorResource = graph.connector
 		for _, resource := range graph.resources {
 			if err := resource.Validate(); err != nil {
 				return nil, &ConfigError{"publication.graph", err.Error()}
@@ -323,7 +327,7 @@ func (r *ChargerReader) provisional(record tesla.Gen3ReadRecord, anchor *tesla.G
 	return r.feed.Provisional(observation)
 }
 
-// IngestPolled feeds one polled t28; its timeout runs from its own receipt.
+// IngestPolled feeds one acknowledged read. A polled t28 timeout runs from its own receipt.
 func (r *ChargerReader) IngestPolled(ctx context.Context, record tesla.Gen3ReadRecord) error {
 	if err := r.ready(ctx); err != nil {
 		return err
@@ -332,7 +336,7 @@ func (r *ChargerReader) IngestPolled(ctx context.Context, record tesla.Gen3ReadR
 		return ErrSharedClockEpoch
 	}
 	r.retainObservation(record)
-	if !r.provisional(record, nil) && !r.ingestVitals(record) {
+	if !r.provisional(record, nil) && !r.ingestVitals(record) && !r.ingestStationEnergy(record) {
 		return nil
 	}
 	return r.publish(ctx)

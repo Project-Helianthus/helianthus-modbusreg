@@ -212,11 +212,11 @@ func decodeWCVitals(body []byte, firmware string) (WCVitals, bool, error) {
 	if !ok || (version != [3]uint64{26, 34, 0} && version != [3]uint64{26, 42, 0}) {
 		return WCVitals{}, false, nil
 	}
-	response, err := readWCVitalsFields(body, map[uint64]uint8{1: 2})
+	response, err := readWCFields(body, map[uint64]uint8{1: 2})
 	if err != nil || !response[1].Present {
 		return WCVitals{}, false, err
 	}
-	fields, err := readWCVitalsFields(response[1].Value, map[uint64]uint8{
+	fields, err := readWCFields(response[1].Value, map[uint64]uint8{
 		1: 0, 3: 0, 4: 0, 5: 5, 6: 5, 7: 5, 8: 5, 9: 5, 10: 5, 11: 5, 12: 0,
 		13: 2, 14: 2, 15: 2, 16: 5, 17: 5, 18: 5, 19: 0, 21: 2, 22: 2, 23: 0, 24: 2, 25: 0, 27: 0, 28: 0, 29: 0,
 	})
@@ -225,18 +225,18 @@ func decodeWCVitals(body []byte, firmware string) (WCVitals, bool, error) {
 	}
 	for _, number := range [...]uint64{1, 12} {
 		if wcVitalsVarint(fields[number]) > math.MaxUint32 {
-			return WCVitals{}, false, fmt.Errorf("WC vitals field %d is not a uint32", number)
+			return WCVitals{}, false, fmt.Errorf("WC protobuf field %d is not a uint32", number)
 		}
 	}
 	for _, number := range [...]uint64{19, 23, 25, 27, 28, 29} {
 		value := wcVitalsVarint(fields[number])
 		if value > math.MaxInt32 && value < math.MaxUint64-math.MaxInt32 {
-			return WCVitals{}, false, fmt.Errorf("WC vitals field %d is not an int32", number)
+			return WCVitals{}, false, fmt.Errorf("WC protobuf field %d is not an int32", number)
 		}
 	}
 	for _, number := range [...]uint64{3, 4} {
 		if wcVitalsVarint(fields[number]) > 1 {
-			return WCVitals{}, false, fmt.Errorf("WC vitals field %d is not a bool", number)
+			return WCVitals{}, false, fmt.Errorf("WC protobuf field %d is not a bool", number)
 		}
 	}
 	vin, err := decodeWCVitalsMember(fields[21], map[uint64]uint8{1: 2}, func(field WCVitalsField[[]byte]) (WCVitalsField[string], error) {
@@ -281,18 +281,18 @@ func decodeWCVitals(body []byte, firmware string) (WCVitals, bool, error) {
 	return vitals, true, nil
 }
 
-// readWCVitalsFields validates the wire framing and the listed singular fields.
+// readWCFields validates the wire framing and the listed singular fields.
 // Unlisted members are skipped; the caller retains the complete terminal body.
-func readWCVitalsFields(body []byte, singular map[uint64]uint8) (map[uint64]WCVitalsField[[]byte], error) {
+func readWCFields(body []byte, singular map[uint64]uint8) (map[uint64]WCVitalsField[[]byte], error) {
 	fields := make(map[uint64]WCVitalsField[[]byte], len(singular))
 	for len(body) != 0 {
 		field, size, err := decodeTeslaFC100RequestField(body)
 		if err != nil {
-			return nil, fmt.Errorf("WC vitals protobuf: %w", err)
+			return nil, fmt.Errorf("WC protobuf: %w", err)
 		}
 		if wire, known := singular[field.number]; known {
 			if field.wireType != wire || fields[field.number].Present {
-				return nil, fmt.Errorf("WC vitals field %d has the wrong wire type or is duplicated", field.number)
+				return nil, fmt.Errorf("WC protobuf field %d has the wrong wire type or is duplicated", field.number)
 			}
 			value := field.value
 			if wire != 2 {
@@ -310,7 +310,7 @@ func decodeWCVitalsMember[T any](field WCVitalsField[[]byte], singular map[uint6
 	if !field.Present {
 		return WCVitalsField[T]{}, nil
 	}
-	members, err := readWCVitalsFields(field.Value, singular)
+	members, err := readWCFields(field.Value, singular)
 	if err != nil {
 		return WCVitalsField[T]{}, err
 	}
@@ -332,7 +332,7 @@ func wcVitalsVarint(field WCVitalsField[[]byte]) uint64 {
 	return value
 }
 
-func wcVitalsInteger[T uint32 | int32](field WCVitalsField[[]byte]) WCVitalsField[T] {
+func wcVitalsInteger[T uint32 | int32 | uint64](field WCVitalsField[[]byte]) WCVitalsField[T] {
 	return WCVitalsField[T]{Value: T(wcVitalsVarint(field)), Present: field.Present}
 }
 
