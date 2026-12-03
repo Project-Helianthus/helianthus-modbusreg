@@ -99,7 +99,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 	chargerEndpoint := <-factory.charger
 	assertManagedMixedOperations(t, ctx, sessions, sun, emma, charger, chargerEndpoint)
 	assertDetachedChargerReadback(t, ctx, host, sessions[semdriver.InstanceKey(charger.Instance)], chargerEndpoint)
-	assertManagedGrowattRefresh(t, ctx, host, sessions[semdriver.InstanceKey(growatt.Instance)], factory.battery)
+	assertManagedGrowattRefresh(t, ctx, host, sessions[semdriver.InstanceKey(growatt.Instance)], factory.battery, 7)
 	select {
 	case err := <-emmaServed:
 		if err != nil {
@@ -110,7 +110,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 	}
 }
 
-func assertManagedGrowattRefresh(t *testing.T, ctx context.Context, host *runtime.Runtime, session semdriver.Session, endpoint *recordedGrowattEndpoint) {
+func assertManagedGrowattRefresh(t *testing.T, ctx context.Context, host *runtime.Runtime, session semdriver.Session, endpoint *recordedGrowattEndpoint, readsBefore int) {
 	t.Helper()
 	cut, err := host.Cut(ctx)
 	if err != nil {
@@ -137,7 +137,7 @@ func assertManagedGrowattRefresh(t *testing.T, ctx context.Context, host *runtim
 		}
 	}
 	prepared, err := host.Prepare(ctx, cut.ID(), method, tree.Input{Encoded: []byte("{}")})
-	if err != nil || endpoint.reads != 7 {
+	if err != nil || endpoint.reads != readsBefore {
 		t.Fatalf("prepare=%+v err=%v reads=%d", prepared, err, endpoint.reads)
 	}
 	receipt, err := host.Invoke(ctx, prepared)
@@ -145,7 +145,7 @@ func assertManagedGrowattRefresh(t *testing.T, ctx context.Context, host *runtim
 		t.Fatal(err)
 	}
 	outcome, err := host.Outcome(ctx, receipt.ID)
-	if err != nil || outcome.Error != "" || !json.Valid(outcome.Native) || endpoint.reads != 14 {
+	if err != nil || outcome.Error != "" || !json.Valid(outcome.Native) || endpoint.reads != readsBefore+7 {
 		t.Fatalf("outcome=%+v err=%v reads=%d", outcome, err, endpoint.reads)
 	}
 }

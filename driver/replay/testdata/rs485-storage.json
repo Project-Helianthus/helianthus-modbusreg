@@ -8,6 +8,38 @@
     "MaxResponseDelay": 100000000,
     "MaxQuiescence": 200000000
   },
+  "public_time": [
+    {
+      "read": "storage.Current",
+      "wall_age_ns": 0,
+      "monotonic_age_ns": 0,
+      "freshness": "fresh",
+      "availability": "available",
+      "facts": [
+        "storage.capacity.charge",
+        "storage.capacity.discharge",
+        "storage.pack.current",
+        "storage.pack.voltage",
+        "storage.state.soc",
+        "storage.temperature.pack"
+      ]
+    },
+    {
+      "read": "storage.CurrentAt",
+      "wall_age_ns": 9999999989,
+      "monotonic_age_ns": 9999999989,
+      "freshness": "fresh",
+      "availability": "available",
+      "facts": [
+        "storage.capacity.charge",
+        "storage.capacity.discharge",
+        "storage.pack.current",
+        "storage.pack.voltage",
+        "storage.state.soc",
+        "storage.temperature.pack"
+      ]
+    }
+  ],
   "exchanges": [
     {
       "name": "publish1/0001/7",
