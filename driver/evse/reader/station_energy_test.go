@@ -3,6 +3,7 @@ package reader
 import (
 	"context"
 	"math"
+	"strconv"
 	"testing"
 	"time"
 
@@ -102,9 +103,56 @@ func TestLifetimeReadPublishesOnTheConfiguredStation(t *testing.T) {
 	retained := candidateByID(snapshot)
 	assertStationEnergy(t, retained[charge.CandidateID], station, semreg.Decimal{Coefficient: "18", Exponent10: 2})
 	assertStationEnergy(t, retained[discharge.CandidateID], station, semreg.Decimal{Coefficient: "0"})
+	assertStationEnergyAtTime(t, snapshot, newCharge, retained[discharge.CandidateID])
 
 	if err := reader.IngestPolled(ctx, previous.LastGood); err != nil || len(session.committed()) != len(batches) {
 		t.Fatalf("older lifetime read changed publication: %v", err)
+	}
+}
+
+func assertStationEnergyAtTime(t *testing.T, snapshot semreg.Snapshot, charge, discharge semreg.FactCandidate) {
+	t.Helper()
+	// The scripted acquisition advances one second per response. Immediately
+	// before the refreshed charge total reaches its 30-second freshness limit,
+	// the retained discharge total is already stale on the same receipt clock.
+	for _, cut := range []struct {
+		age               time.Duration
+		charge, discharge semreg.Freshness
+	}{
+		{29*time.Second + 500*time.Millisecond, semreg.FreshnessFresh, semreg.FreshnessStale},
+		{601 * time.Second, semreg.FreshnessExpired, semreg.FreshnessExpired},
+	} {
+		clock := charge.Times.ReceiptMonotonic
+		clock.Nanoseconds = semreg.Uint64(strconv.FormatInt(nanos(t, clock.Nanoseconds)+int64(cut.age), 10))
+		current, err := semreg.EvaluateSnapshot(snapshot, semreg.EvaluationContext{
+			EvaluatedAt:       snapshot.EvaluatedAt,
+			EvaluateMonotonic: clock,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[semreg.CandidateID]struct {
+			freshness semreg.Freshness
+			revision  semreg.Uint64
+		}{charge.CandidateID: {cut.charge, charge.Revision}, discharge.CandidateID: {cut.discharge, discharge.Revision}}
+		for _, fact := range current.Facts {
+			expected, ok := want[fact.CandidateID]
+			if !ok {
+				continue
+			}
+			availability := map[semreg.Freshness]semreg.Availability{
+				semreg.FreshnessFresh:   semreg.AvailabilityAvailable,
+				semreg.FreshnessStale:   semreg.AvailabilityDegraded,
+				semreg.FreshnessExpired: semreg.AvailabilityUnavailable,
+			}[expected.freshness]
+			if fact.Freshness != expected.freshness || fact.EffectiveAvailability != availability || fact.CandidateRevision != expected.revision {
+				t.Fatalf("station current evaluation at %v: got %+v, want %s/%s at revision %s", cut.age, fact, expected.freshness, availability, expected.revision)
+			}
+			delete(want, fact.CandidateID)
+		}
+		if len(want) != 0 {
+			t.Fatalf("station current evaluation at %v omitted %v", cut.age, want)
+		}
 	}
 }
 
