@@ -10,11 +10,11 @@ import (
 func TestCompletedCurrentExchangesMatchRecordedBytes(t *testing.T) {
 	exchanges := recordedCompletedCurrentExchanges(t)
 	for _, original := range exchanges {
-		got, err := ValidateGen3CompletedCurrentExchange(original.Gen3CompletedCurrentIdentity, original.Operation, original)
+		got, err := ValidateCompletedCurrentExchange(original.CompletedCurrentIdentity, original.Operation, original)
 		if err != nil {
 			t.Fatalf("%s epoch %s correlation %d: %v", original.Operation, original.SourceEpoch, original.CorrelationID, err)
 		}
-		if got.Gen3CompletedCurrentIdentity != original.Gen3CompletedCurrentIdentity ||
+		if got.CompletedCurrentIdentity != original.CompletedCurrentIdentity ||
 			got.Operation != original.Operation || got.CorrelationID != original.CorrelationID ||
 			got.ReceiptMonotonic != original.ReceiptMonotonic || !got.ReceiptWall.Equal(original.ReceiptWall) ||
 			got.TerminalOutcome != original.TerminalOutcome || len(got.ResponseFrames) != len(original.ResponseFrames) ||
@@ -41,29 +41,29 @@ func TestCompletedCurrentExchangesMatchRecordedBytes(t *testing.T) {
 }
 
 func TestCompletedCurrentExchangeRejectsInvalidEvidence(t *testing.T) {
-	for name, mutate := range map[string]func(*Gen3CompletedCurrentExchange){
-		"wrong endpoint":      func(v *Gen3CompletedCurrentExchange) { v.EndpointID = "elsewhere" },
-		"wrong source":        func(v *Gen3CompletedCurrentExchange) { v.SourceID = "source:elsewhere" },
-		"stale source epoch":  func(v *Gen3CompletedCurrentExchange) { v.SourceEpoch = "epoch:retired" },
-		"stale generation":    func(v *Gen3CompletedCurrentExchange) { v.DriverGeneration-- },
-		"wrong profile":       func(v *Gen3CompletedCurrentExchange) { v.OperationVersion = "another" },
-		"wrong node":          func(v *Gen3CompletedCurrentExchange) { v.Node++ },
-		"wrong operation":     func(v *Gen3CompletedCurrentExchange) { v.Operation = FC100OperationWCGetProvisional },
-		"missing correlation": func(v *Gen3CompletedCurrentExchange) { v.CorrelationID = 0 },
-		"invalid receipt":     func(v *Gen3CompletedCurrentExchange) { v.ReceiptMonotonic = -1 },
-		"failed terminal":     func(v *Gen3CompletedCurrentExchange) { v.TerminalOutcome = "timeout" },
-		"misordered terminal": func(v *Gen3CompletedCurrentExchange) {
+	for name, mutate := range map[string]func(*CompletedCurrentExchange){
+		"wrong endpoint":      func(v *CompletedCurrentExchange) { v.EndpointID = "elsewhere" },
+		"wrong source":        func(v *CompletedCurrentExchange) { v.SourceID = "source:elsewhere" },
+		"stale source epoch":  func(v *CompletedCurrentExchange) { v.SourceEpoch = "epoch:retired" },
+		"stale generation":    func(v *CompletedCurrentExchange) { v.DriverGeneration-- },
+		"wrong profile":       func(v *CompletedCurrentExchange) { v.OperationVersion = "another" },
+		"wrong node":          func(v *CompletedCurrentExchange) { v.Node++ },
+		"wrong operation":     func(v *CompletedCurrentExchange) { v.Operation = FC100OperationWCGetProvisional },
+		"missing correlation": func(v *CompletedCurrentExchange) { v.CorrelationID = 0 },
+		"invalid receipt":     func(v *CompletedCurrentExchange) { v.ReceiptMonotonic = -1 },
+		"failed terminal":     func(v *CompletedCurrentExchange) { v.TerminalOutcome = "timeout" },
+		"misordered terminal": func(v *CompletedCurrentExchange) {
 			v.ResponseFrames = append(v.ResponseFrames, v.ResponseFrames[0])
 		},
-		"request CRC":      func(v *Gen3CompletedCurrentExchange) { v.RequestADU[len(v.RequestADU)-1] ^= 1 },
-		"response CRC":     func(v *Gen3CompletedCurrentExchange) { v.ResponseFrames[0].ADU[len(v.ResponseFrames[0].ADU)-1] ^= 1 },
-		"response payload": func(v *Gen3CompletedCurrentExchange) { v.ResponseFrames[0].Payload[0] ^= 1 },
+		"request CRC":      func(v *CompletedCurrentExchange) { v.RequestADU[len(v.RequestADU)-1] ^= 1 },
+		"response CRC":     func(v *CompletedCurrentExchange) { v.ResponseFrames[0].ADU[len(v.ResponseFrames[0].ADU)-1] ^= 1 },
+		"response payload": func(v *CompletedCurrentExchange) { v.ResponseFrames[0].Payload[0] ^= 1 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			exchange := recordedCompletedCurrentExchanges(t)[0]
-			expected, operation := exchange.Gen3CompletedCurrentIdentity, exchange.Operation
+			expected, operation := exchange.CompletedCurrentIdentity, exchange.Operation
 			mutate(&exchange)
-			got, err := ValidateGen3CompletedCurrentExchange(expected, operation, exchange)
+			got, err := ValidateCompletedCurrentExchange(expected, operation, exchange)
 			if err == nil || len(got.RequestADU) != 0 || len(got.ResponseFrames) != 0 {
 				t.Fatalf("invalid evidence produced %+v and error %v", got, err)
 			}
@@ -76,19 +76,19 @@ func TestCompletedCurrentExchangeRejectsRequestForAnotherOperation(t *testing.T)
 	persistent, provisional := exchanges[0], exchanges[1]
 	persistent.RequestPayload = provisional.RequestPayload
 	persistent.RequestADU = provisional.RequestADU
-	if _, err := ValidateGen3CompletedCurrentExchange(persistent.Gen3CompletedCurrentIdentity, persistent.Operation, persistent); err == nil {
+	if _, err := ValidateCompletedCurrentExchange(persistent.CompletedCurrentIdentity, persistent.Operation, persistent); err == nil {
 		t.Fatal("an intact provisional request was paired with a persistent terminal")
 	}
 }
 
-func recordedCompletedCurrentExchanges(t *testing.T) []Gen3CompletedCurrentExchange {
+func recordedCompletedCurrentExchanges(t *testing.T) []CompletedCurrentExchange {
 	t.Helper()
 	data, err := os.ReadFile("testdata/gen3-completed-current-exchanges.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var fixture struct {
-		Exchanges []Gen3CompletedCurrentExchange
+		Exchanges []CompletedCurrentExchange
 	}
 	if err := json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
