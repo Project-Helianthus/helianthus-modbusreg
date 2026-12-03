@@ -144,7 +144,11 @@ func readPersistentReplay(t *testing.T) []persistentReplayCase {
 
 func persistentReplayResponse(t *testing.T, cases []persistentReplayCase) func(modbus.PrivateFunctionRequest) ([]byte, bool) {
 	t.Helper()
-	payloads := map[string][]byte{}
+	current, err := tesla.BuildTeslaFC100OperationRequest(tesla.HSCFC100OperationCompatibilityV1, tesla.FC100OperationWCGetProvisional, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payloads := map[string][]byte{string(current.Payload()): provisionalReadbackPayload(12)}
 	for _, tc := range cases {
 		request, err := hex.DecodeString(tc.RequestHex)
 		if err != nil {
