@@ -1,0 +1,584 @@
+{
+  "input": {
+    "unit_id": 1,
+    "register_base": 40000,
+    "clock_origin": "2026-09-20T10:00:00Z",
+    "chain_words_hex": "53756e530001004146726f6e6975730000000000000000000000000000000000000000000000000053796d6f2047454e32342031302e30000000000000000000000000000000000000000000000000000000000000000000312e34312e31312d310000000000000073796e746865746963000000000000000000000000000000000000000000000000000071003c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000078001a000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000079001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007a002c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007b001800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a000580000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007c0018000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ffff0000",
+    "incarnations": [
+      {
+        "name": "incarnation-1",
+        "epoch": "epoch:synthetic-a",
+        "generation": 1,
+        "start_clock_offset_ms": 0,
+        "startup_advance_ms": 1000,
+        "polls": [
+          {
+            "name": "qualify",
+            "clock_offset_ms": 5000,
+            "patch_words": []
+          },
+          {
+            "name": "refresh",
+            "clock_offset_ms": 10000,
+            "patch_words": [
+              {
+                "index": 91,
+                "words_hex": "45870c00"
+              }
+            ]
+          }
+        ],
+        "public_read": {
+          "clock_offset_ms": 12000,
+          "single_at_offset_ms": 14000
+        },
+        "retires": ""
+      }
+    ]
+  },
+  "acquisitions": [
+    {
+      "deadline_identity": 2,
+      "offset": 40000,
+      "poll_generation": 1,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "words_hex": "53756e53"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40002,
+      "poll_generation": 1,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "words_hex": "00010041"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40004,
+      "poll_generation": 1,
+      "quantity": 65,
+      "step": "incarnation-1/qualify",
+      "words_hex": "46726f6e6975730000000000000000000000000000000000000000000000000053796d6f2047454e32342031302e30000000000000000000000000000000000000000000000000000000000000000000312e34312e31312d310000000000000073796e74686574696300000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40069,
+      "poll_generation": 1,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "words_hex": "0071003c"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40071,
+      "poll_generation": 1,
+      "quantity": 60,
+      "step": "incarnation-1/qualify",
+      "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40131,
+      "poll_generation": 1,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "words_hex": "0078001a"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40133,
+      "poll_generation": 1,
+      "quantity": 26,
+      "step": "incarnation-1/qualify",
+      "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40159,
+      "poll_generation": 1,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "words_hex": "0079001e"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40161,
+      "poll_generation": 1,
+      "quantity": 30,
+      "step": "incarnation-1/qualify",
+      "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40191,
+      "poll_generation": 1,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "words_hex": "007a002c"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40193,
+      "poll_generation": 1,
+      "quantity": 44,
+      "step": "incarnation-1/qualify",
+      "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40237,
+      "poll_generation": 1,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "words_hex": "007b0018"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40239,
+      "poll_generation": 1,
+      "quantity": 24,
+      "step": "incarnation-1/qualify",
+      "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40263,
+      "poll_generation": 1,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "words_hex": "00a00058"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40265,
+      "poll_generation": 1,
+      "quantity": 88,
+      "step": "incarnation-1/qualify",
+      "words_hex": "0000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40353,
+      "poll_generation": 1,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "words_hex": "007c0018"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40355,
+      "poll_generation": 1,
+      "quantity": 24,
+      "step": "incarnation-1/qualify",
+      "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 2,
+      "offset": 40379,
+      "poll_generation": 1,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "words_hex": "ffff0000"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40000,
+      "poll_generation": 3,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "words_hex": "53756e53"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40002,
+      "poll_generation": 3,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "words_hex": "00010041"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40004,
+      "poll_generation": 3,
+      "quantity": 65,
+      "step": "incarnation-1/refresh",
+      "words_hex": "46726f6e6975730000000000000000000000000000000000000000000000000053796d6f2047454e32342031302e30000000000000000000000000000000000000000000000000000000000000000000312e34312e31312d310000000000000073796e74686574696300000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40069,
+      "poll_generation": 3,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "words_hex": "0071003c"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40071,
+      "poll_generation": 3,
+      "quantity": 60,
+      "step": "incarnation-1/refresh",
+      "words_hex": "0000000000000000000000000000000000000000000000000000000000000000000000000000000045870c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40131,
+      "poll_generation": 3,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "words_hex": "0078001a"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40133,
+      "poll_generation": 3,
+      "quantity": 26,
+      "step": "incarnation-1/refresh",
+      "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40159,
+      "poll_generation": 3,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "words_hex": "0079001e"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40161,
+      "poll_generation": 3,
+      "quantity": 30,
+      "step": "incarnation-1/refresh",
+      "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40191,
+      "poll_generation": 3,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "words_hex": "007a002c"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40193,
+      "poll_generation": 3,
+      "quantity": 44,
+      "step": "incarnation-1/refresh",
+      "words_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40237,
+      "poll_generation": 3,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "words_hex": "007b0018"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40239,
+      "poll_generation": 3,
+      "quantity": 24,
+      "step": "incarnation-1/refresh",
+      "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40263,
+      "poll_generation": 3,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "words_hex": "00a00058"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40265,
+      "poll_generation": 3,
+      "quantity": 88,
+      "step": "incarnation-1/refresh",
+      "words_hex": "0000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40353,
+      "poll_generation": 3,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "words_hex": "007c0018"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40355,
+      "poll_generation": 3,
+      "quantity": 24,
+      "step": "incarnation-1/refresh",
+      "words_hex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "deadline_identity": 4,
+      "offset": 40379,
+      "poll_generation": 3,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "words_hex": "ffff0000"
+    }
+  ],
+  "sends": [
+    {
+      "function": 3,
+      "offset": 40000,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40002,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40004,
+      "quantity": 65,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40069,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40071,
+      "quantity": 60,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40131,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40133,
+      "quantity": 26,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40159,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40161,
+      "quantity": 30,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40191,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40193,
+      "quantity": 44,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40237,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40239,
+      "quantity": 24,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40263,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40265,
+      "quantity": 88,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40353,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40355,
+      "quantity": 24,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40379,
+      "quantity": 2,
+      "step": "incarnation-1/qualify",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40000,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40002,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40004,
+      "quantity": 65,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40069,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40071,
+      "quantity": 60,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40131,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40133,
+      "quantity": 26,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40159,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40161,
+      "quantity": 30,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40191,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40193,
+      "quantity": 44,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40237,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40239,
+      "quantity": 24,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40263,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40265,
+      "quantity": 88,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40353,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40355,
+      "quantity": 24,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    },
+    {
+      "function": 3,
+      "offset": 40379,
+      "quantity": 2,
+      "step": "incarnation-1/refresh",
+      "unit": 1
+    }
+  ],
+  "source": "https://github.com/Project-Helianthus/helianthus-docs-semantic/tree/ef525d2a166000be1321ae111dfe46195d687a89/acceptance/vectors/current/sessions/modbus/sunspec-first-incarnation"
+}
