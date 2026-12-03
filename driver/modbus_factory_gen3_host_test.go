@@ -195,6 +195,7 @@ type gen3ReplayFactory struct {
 	*Factory
 	started   chan gen3ReplayStart
 	endpoints chan *gen3CurrentReplay
+	response  func(modbus.PrivateFunctionRequest) ([]byte, bool)
 }
 
 func (f gen3ReplayFactory) Construct(ctx context.Context, plan semdriver.InstancePlan) (semdriver.Instance, error) {
@@ -206,7 +207,11 @@ func (f gen3ReplayFactory) Construct(ctx context.Context, plan semdriver.Instanc
 	charger.open = func(cfg modbus.RTUProductionConfig) (tesla.Gen3ReadEndpoint, error) {
 		endpoint, err := openChargerCurrentReplay(cfg)
 		if err == nil {
-			f.endpoints <- endpoint.(*gen3CurrentReplay)
+			replay := endpoint.(*gen3CurrentReplay)
+			if f.response != nil {
+				replay.response = f.response
+			}
+			f.endpoints <- replay
 		}
 		return endpoint, err
 	}

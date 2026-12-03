@@ -19,6 +19,16 @@
       "infrastructure.energy.export": "36000000 unit.joule"
     }
   },
+  "station_lifetime_energy": {
+    "provenance": "Synthetic FC100 tag-4 response. Charging reports 1.25 Wh and discharging reports 0 Wh. Both operands declare lifetime accumulation.",
+    "station_slot": "charging-station-east",
+    "request_payload_hex": "0432021a00",
+    "terminal_payload_hex": "18321622141a1252070d0000a03f10015a070d000000001001",
+    "publications": {
+      "evse.energy.station_lifetime_charged": {"number": {"coefficient": "45", "exponent10": 2}, "unit": "unit.joule"},
+      "evse.energy.station_lifetime_discharged": {"number": {"coefficient": "0", "exponent10": 0}, "unit": "unit.joule"}
+    }
+  },
   "manager": {
     "unit": 3,
     "wire_unit": 0,
