@@ -631,8 +631,11 @@ func flowBatteryStackV2SunSpecPoints() []sunSpecPointDefinition {
 
 func v2DERPoint(model, name string, pointType PointType, unit, scale string, mandatory bool) sunSpecPointDefinition {
 	symbols := map[uint64]string(nil)
-	if model == "701" && name == "ACType" {
+	switch {
+	case model == "701" && name == "ACType":
 		symbols = map[uint64]string{0: "SINGLE_PHASE", 1: "SPLIT_PHASE", 2: "THREE_PHASE"}
+	case model == "713" && name == "Sta":
+		symbols = map[uint64]string{0: "OK", 1: "WARNING", 2: "ERROR"}
 	}
 	return sunSpecPoint(name, "sunspec.der.v2."+model+"."+name, pointType, v2DERPointWords(pointType), unit, scale, mandatory, symbols, sunSpecKnownMask(symbols))
 }

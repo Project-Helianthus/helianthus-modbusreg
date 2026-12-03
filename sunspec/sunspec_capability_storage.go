@@ -37,7 +37,7 @@ var batteryMonitoringPoints = map[uint16]derMonitoringRows{
 			"WHAvail": "storage.status.available_energy",
 			"SoC":     "storage.status.state_of_charge",
 			"SoH":     "storage.status.state_of_health",
-			"Sta":     "storage.status.charge_state",
+			"Sta":     "storage.status.operating_health",
 		},
 	},
 	802: {
