@@ -248,8 +248,10 @@ func (p ChargerPublication) binding(version string, node byte, endpoint string) 
 }
 
 func (p ChargerPublication) service(service semreg.DefinitionID) semreg.ServiceInstance {
-	resource := p.evseResource
+	var resource semreg.ResourceID
 	switch service {
+	case ReadEVSE.Service:
+		resource = p.evseResource
 	case ReadConnector.Service:
 		resource = p.connectorResource
 	case "evse.service.station":
