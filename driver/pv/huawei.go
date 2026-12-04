@@ -49,7 +49,9 @@ func (r *run) plantSystem() (driver.NodeRef, error) {
 	if slot == "" {
 		slot = string(r.p.cfg.Instance)
 	}
-	return r.node(kindSystem, slot, nil)
+	node, err := r.node(kindSystem, slot, nil)
+	delete(r.out.huaweiChildUnits, node.ID)
+	return node, err
 }
 
 func (r *run) cycle(c hw.ProviderCycle) error {
@@ -79,7 +81,17 @@ func (r *run) cycle(c hw.ProviderCycle) error {
 }
 
 func (r *run) child(c hw.ProviderCycle, child hw.ProviderChildObservation, logger *driver.NodeRef) error {
-	return r.childFacts(c, child.UnitID, child.Reading.Facts(), logger)
+	first := len(r.out.Nodes)
+	if err := r.childFacts(c, child.UnitID, child.Reading.Facts(), logger); err != nil {
+		return err
+	}
+	if r.out.huaweiChildUnits == nil {
+		r.out.huaweiChildUnits = make(map[semreg.ResourceID]uint8)
+	}
+	for _, node := range r.out.Nodes[first:] {
+		r.out.huaweiChildUnits[node.Ref.ID] = child.UnitID
+	}
+	return nil
 }
 
 // childFacts publishes the typed readings of one admitted child.
@@ -384,4 +396,10 @@ func plantElement(path hw.ProviderPath, key string, offset int) (plantKind, row)
 		return plantDC, row{}
 	}
 	return plantOther, row{}
+}
+
+// HuaweiChildUnit returns the routed unit that owns the electrical subject.
+// A gateway-level subject has no routed unit.
+func (p Publication) HuaweiChildUnit(resource semreg.ResourceID) uint8 {
+	return p.huaweiChildUnits[resource]
 }

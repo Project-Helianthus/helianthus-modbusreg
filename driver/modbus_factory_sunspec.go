@@ -40,6 +40,7 @@ type endpointPublicationSession struct {
 	bindings         map[semreg.NativeBindingID]bool
 	facts            map[semreg.CandidateID]semreg.Uint64
 	huaweiPVReceipts map[semreg.CandidateID]huaweiPVReceipt
+	huaweiPVChildren huaweiPVChildren
 }
 
 func sunSpecSource(stamp semreg.PublicationBatch) semreg.SourceDescriptor {

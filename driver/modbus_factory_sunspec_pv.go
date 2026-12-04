@@ -92,12 +92,13 @@ func tcpFactTemplate(stamp semreg.PublicationBatch, reading semreg.EvidenceRef, 
 }
 
 type tcpPublicationGraph struct {
-	protocol string
-	registry semreg.EvidenceRef
-	family   string
-	profile  semreg.DefinitionID
-	nodes    []tcpPublicationNode
-	facts    []tcpPublicationFact
+	protocol            string
+	registry            semreg.EvidenceRef
+	family              string
+	profile             semreg.DefinitionID
+	nodes               []tcpPublicationNode
+	facts               []tcpPublicationFact
+	bindingIncarnations map[semreg.ResourceID]uint64
 }
 
 type tcpPublicationNode struct {
@@ -130,7 +131,7 @@ func (g tcpPublicationGraph) fillBatch(batch *semreg.PublicationBatch, stamp sem
 	batch.SourceUpserts = append(batch.SourceUpserts, source)
 	for _, node := range g.nodes {
 		resource := node.Ref.ID
-		bound := tcpBinding(g.namespace(), stamp.SourceEpochID, resource)
+		bound := g.binding(stamp.SourceEpochID, resource)
 		native := sunSpecEvidence("evidence.modbus.native_binding", string(resource))
 		native.Contract = source.RegistryEvidence.Contract
 		if !existing[resource] {
@@ -160,9 +161,13 @@ func (g tcpPublicationGraph) fillFacts(batch *semreg.PublicationBatch, stamp sem
 	ids := make(map[semreg.CandidateID]semreg.CandidateID, len(g.facts))
 	for _, fact := range g.facts {
 		id := fact.candidate.CandidateID
-		binding := tcpBinding(g.namespace(), stamp.SourceEpochID, fact.resource)
+		binding := g.binding(stamp.SourceEpochID, fact.resource)
 		paths[id] = semreg.SourcePathRef{BindingID: binding, SourceID: stamp.SourceID, SourceEpochID: stamp.SourceEpochID, DriverGeneration: stamp.DriverGeneration}
-		digest := sha256.Sum256([]byte(string(stamp.SourceEpochID) + "\x00" + string(id)))
+		key := string(stamp.SourceEpochID) + "\x00" + string(id)
+		if incarnation := g.bindingIncarnations[fact.resource]; incarnation != 0 {
+			key += "\x00" + strconv.FormatUint(incarnation, 10)
+		}
+		digest := sha256.Sum256([]byte(key))
 		ids[id] = semreg.CandidateID(fmt.Sprintf("candidate:%s:%x", g.namespace(), digest))
 	}
 	for _, fact := range g.facts {
@@ -206,6 +211,13 @@ func tcpResource(namespace string, node tcpPublicationNode, origin semreg.Origin
 		anchor.Basis, anchor.Evidence = semreg.AnchorOperatorSlot, origin.Evidence
 	}
 	return semreg.Resource{ResourceID: node.Ref.ID, Kind: node.Key.Kind, Anchor: anchor, State: semreg.ResourceCurrent, Origin: origin, Revision: "1"}
+}
+
+func (g tcpPublicationGraph) binding(epoch semreg.SourceEpochID, resource semreg.ResourceID) semreg.NativeBindingID {
+	if incarnation := g.bindingIncarnations[resource]; incarnation != 0 {
+		resource = semreg.ResourceID(string(resource) + "#" + strconv.FormatUint(incarnation, 10))
+	}
+	return tcpBinding(g.namespace(), epoch, resource)
 }
 
 func tcpBinding(namespace string, epoch semreg.SourceEpochID, resource semreg.ResourceID) semreg.NativeBindingID {

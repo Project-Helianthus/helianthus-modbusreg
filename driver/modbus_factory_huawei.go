@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -300,7 +301,14 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 	if err := owner.Register(session.Native(), publication); err != nil {
 		return nil, err
 	}
-	if len(publication.Nodes) == 0 {
+	units := make(map[semreg.ResourceID]uint8)
+	for _, node := range publication.Nodes {
+		if unit := publication.HuaweiChildUnit(node.Ref.ID); unit != 0 {
+			units[node.Ref.ID] = unit
+		}
+	}
+	children := planHuaweiPVChildren(session.huaweiPVChildren, cycle, units)
+	if len(publication.Nodes) == 0 && len(children.withdraw) == 0 {
 		return nil, nil
 	}
 	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
@@ -310,20 +318,23 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
 		registry := sunSpecEvidence("registry.huawei.readonly-provider", cycle.ProviderID)
 		registry.Contract = "modbus.huawei/v1"
-		graph := tcpPublicationGraph{protocol: "modbus.huawei", family: "pv", profile: semreg.DefinitionID(family), registry: registry}
+		graph := tcpPublicationGraph{protocol: "modbus.huawei", family: "pv", profile: semreg.DefinitionID(family), registry: registry, bindingIncarnations: children.incarnations}
 		for _, node := range publication.Nodes {
 			// The installation already owns the configured logger link node.
-			if cycle.Path == huawei.ProviderPathSmartLogger && node.Key.Kind == "resource.equipment" {
+			if (cycle.Path == huawei.ProviderPathSmartLogger && node.Key.Kind == "resource.equipment") || children.withheld[node.Ref.ID] {
 				continue
 			}
 			graph.nodes = append(graph.nodes, tcpPublicationNode(node))
 		}
 		for _, fact := range publication.Facts {
-			graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
+			if !children.withheld[fact.Node.ID] {
+				graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
+			}
 		}
 		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
 		batch.FactUpserts = preserveHuaweiPVReceipts(batch.FactUpserts, session.huaweiPVReceipts, cycle.Generation)
 		session.updateGraph(batch)
+		children.updateBatch(batch)
 	})
 	if err != nil {
 		return nil, err
@@ -332,6 +343,9 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 	if err != nil {
 		return nil, err
 	}
+	publication.DongleLinks = slices.DeleteFunc(publication.DongleLinks, func(link semdriver.LinkClaim) bool {
+		return children.withheld[link.Key.From.ID] || children.withheld[link.Key.To.ID]
+	})
 	if err := owner.StageDongle(ctx, tx, batch, publication); err != nil {
 		return nil, errors.Join(err, tx.Abort(ctx))
 	}
@@ -340,5 +354,6 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 	}
 	session.rememberGraph(batch)
 	session.rememberHuaweiPVReceipts(batch.FactUpserts, cycle.Generation)
+	session.commitHuaweiPVChildren(batch, children)
 	return publication.Nodes, nil
 }
