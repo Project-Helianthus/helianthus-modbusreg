@@ -201,6 +201,12 @@ func (c resolvedTCP) endpointConfig() (modbus.TCPEndpointConfig, error) {
 		Clock:                    clock,
 		RuntimeAcquisitionSource: source,
 	}
+	switch c.options.Family {
+	case "huawei.sdongle", "huawei.smartlogger", "huawei.emma":
+		// These native providers qualify padded identification pages after framing.
+		config.Framing = modbus.TCPFramingTolerant
+		config.MaxBufferedBytes = 7 + modbus.MaxTolerantPDUSize
+	}
 	if pacing := c.options.Pacing; pacing != nil {
 		config.PoolLimits.Connection.MaxInFlight = 1
 		config.SchedulerLimits.SharedBurstSlots = 1
