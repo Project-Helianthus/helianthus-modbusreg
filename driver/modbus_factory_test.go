@@ -365,6 +365,12 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 	if err := instance.Start(ctx, session); err != nil {
 		t.Fatal(err)
 	}
+	// The signature, six model header/payload pairs and end marker are shared
+	// by the observers and setting owners.
+	const chainRequests = 14
+	if got := requests.Load(); got != chainRequests {
+		t.Fatalf("startup read %d requests, want one %d-request chain", got, chainRequests)
+	}
 	assertSunSpecStorage(t, ctx, session, &requests)
 	assertSunSpecPV(t, session)
 	assertSunSpecMeter(t, session)
@@ -372,9 +378,13 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 	if invoke == nil {
 		t.Fatalf("the owner method was not registered: %v", session.methods)
 	}
+	beforeCommand := requests.Load()
 	got, err := invoke(ctx, []byte(`{"word":1}`))
 	if err != nil || !bytes.Contains(got, []byte(`"readback":"match"`)) {
 		t.Fatalf("registered operation: %s (%v)", got, err)
+	}
+	if got := requests.Load() - beforeCommand; got != chainRequests+2 {
+		t.Fatalf("native command sent %d requests, want a %d-request re-verification, a write and a readback", got, chainRequests)
 	}
 	instance.FenceWithdrawal()
 	before := requests.Load()

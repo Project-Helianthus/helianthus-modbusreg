@@ -88,6 +88,10 @@ func (h *SunSpecByHand) Stop(context.Context) driver.CloseReport {
 
 // Start registers one method per read-write point on the instance node. It sends nothing.
 func (h *SunSpecByHand) Start(ctx context.Context, session driver.Session) error {
+	return h.start(ctx, session, nil)
+}
+
+func (h *SunSpecByHand) start(ctx context.Context, session driver.Session, snapshot *sunspec.ChainSnapshot) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if ctx == nil || session == nil || h.cfg.Access == nil {
@@ -97,7 +101,7 @@ func (h *SunSpecByHand) Start(ctx context.Context, session driver.Session) error
 		return errors.New("sunspec hand write is already running")
 	}
 	h.fenced.Store(false)
-	points, err := h.collect(ctx)
+	points, err := h.collect(ctx, snapshot)
 	if err != nil {
 		return err
 	}
@@ -108,12 +112,22 @@ func (h *SunSpecByHand) Start(ctx context.Context, session driver.Session) error
 	return nil
 }
 
-func (h *SunSpecByHand) collect(ctx context.Context) ([]handPoint, error) {
+func (h *SunSpecByHand) collect(ctx context.Context, snapshot *sunspec.ChainSnapshot) ([]handPoint, error) {
 	var out []handPoint
 	for _, inv := range h.cfg.Inverters {
-		snap, err := h.readChain(ctx, inv)
+		snap, err := startSunSpecChain(snapshot, inv.Unit, inv.Base, func() (sunspec.ChainSnapshot, error) {
+			return h.readChain(ctx, inv)
+		})
 		if err != nil {
 			return nil, err
+		}
+		if snapshot != nil && needsHandBESSChain(snap) {
+			// The observation registry may retain these models as raw views.
+			// Keep the command owner's original V2 qualification in that case.
+			snap, err = h.readChain(ctx, inv)
+			if err != nil {
+				return nil, err
+			}
 		}
 		for _, occ := range snap.Occurrences() {
 			if occ.ModelID() != 123 && occ.ModelID() != 124 && !handBESSModel(occ.ModelID()) {
@@ -127,6 +141,15 @@ func (h *SunSpecByHand) collect(ctx context.Context) ([]handPoint, error) {
 		}
 	}
 	return out, nil
+}
+
+func needsHandBESSChain(snapshot sunspec.ChainSnapshot) bool {
+	for _, occurrence := range snapshot.Occurrences() {
+		if handBESSModel(occurrence.ModelID()) && occurrence.SchemaRevision != sunspec.ModelsRevisionV2 {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *SunSpecByHand) handPoints(snap sunspec.ChainSnapshot, inv Inverter, occ sunspec.Occurrence) ([]handPoint, error) {
