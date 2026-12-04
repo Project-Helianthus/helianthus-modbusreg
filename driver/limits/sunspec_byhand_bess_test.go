@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"strings"
 	"testing"
 
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/tree"
@@ -255,9 +256,39 @@ func TestSunSpecBESSHandRetainsTransportOutcome(t *testing.T) {
 	}
 }
 
+func TestSunSpecStartupChainRejectsAnotherUnitOrBase(t *testing.T) {
+	ctx := context.Background()
+	link := bessHandLink(t)
+	_, family := openHand(t, link)
+	snapshot, err := family.readChain(ctx, Inverter{Unit: 1, Base: 40000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		field string
+		unit  byte
+		base  uint16
+	}{
+		{field: "unit", unit: 2, base: 40000},
+		{field: "register base", unit: 1, base: 41000},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			before := bessFrameCount(link)
+			owner := NewSunSpecByHand(Config{Access: link, Inverters: []Inverter{{Unit: tc.unit, Base: tc.base, Label: "mismatch"}}})
+			err := StartSunSpecFromChain(ctx, family.session, owner, snapshot)
+			if err == nil || !strings.Contains(err.Error(), "different "+tc.field) || owner.running {
+				t.Fatalf("startup with a different %s: running=%t, error=%v", tc.field, owner.running, err)
+			}
+			if bessFrameCount(link) != before {
+				t.Fatal("a different chain identity triggered a fresh wire read")
+			}
+		})
+	}
+}
+
 func bessHeartbeat(t *testing.T, family *SunSpecByHand) handPoint {
 	t.Helper()
-	points, err := family.collect(context.Background())
+	points, err := family.collect(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

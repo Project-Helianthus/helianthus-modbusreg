@@ -104,6 +104,10 @@ func (f *SunSpecPv) Stop(context.Context) driver.CloseReport {
 
 // Start publishes one capability and setting route for each inverter whose chain carries models 121 and 123 and a positive WMax, and registers the executor.
 func (f *SunSpecPv) Start(ctx context.Context, session driver.Session) error {
+	return f.start(ctx, session, nil)
+}
+
+func (f *SunSpecPv) start(ctx context.Context, session driver.Session, snapshot *sunspec.ChainSnapshot) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if ctx == nil || session == nil || f.cfg.Access == nil {
@@ -114,7 +118,7 @@ func (f *SunSpecPv) Start(ctx context.Context, session driver.Session) error {
 	}
 	f.fenced.Store(false)
 	f.session = session
-	ready, err := f.collect(ctx, session)
+	ready, err := f.collect(ctx, session, snapshot)
 	if err != nil || len(ready) == 0 {
 		if err != nil {
 			f.session = nil
@@ -131,11 +135,13 @@ func (f *SunSpecPv) Start(ctx context.Context, session driver.Session) error {
 	return nil
 }
 
-func (f *SunSpecPv) collect(ctx context.Context, session driver.Session) ([]prepared, error) {
+func (f *SunSpecPv) collect(ctx context.Context, session driver.Session, snapshot *sunspec.ChainSnapshot) ([]prepared, error) {
 	var ready []prepared
 	root := session.Native().Root()
 	for _, inv := range f.cfg.Inverters {
-		snap, err := f.readChain(ctx, inv)
+		snap, err := startSunSpecChain(snapshot, inv.Unit, inv.Base, func() (sunspec.ChainSnapshot, error) {
+			return f.readChain(ctx, inv)
+		})
 		if err != nil {
 			return nil, err
 		}
