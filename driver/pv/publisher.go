@@ -136,6 +136,8 @@ type Publication struct {
 	Claims       []driver.ManufacturerSerialClaim
 	Unclaimed    []Unclaimed
 	Members      []Member
+
+	huaweiChildUnits map[semreg.ResourceID]uint8
 }
 
 // Publisher publishes the PV pack from native evaluations.
