@@ -165,12 +165,12 @@ PRIMARY_REASON = "storage.reason.no_admitted_battery_profile"
 NATIVE_ONLY_REASON = "storage.reason.group_native_only_no_catalog_row"
 STATUS_REASON = "storage.reason.status_symbols_not_stated"
 REQUESTED = ["storage.energy.charged", "storage.energy.discharged", "storage.energy.nominal_capacity", "storage.pack.power", "storage.state.soc", "storage.status.operating"]
-NEVER_REQUESTED = ["storage.limit.charge_power", "storage.limit.discharge_power", "storage.status.interlock", "storage.operation.set_charge_limit", "storage.operation.set_discharge_limit"]
+NEVER_REQUESTED = ["storage.limit.charge_power", "storage.limit.discharge_power", "storage.operation.set_charge_limit", "storage.operation.set_discharge_limit"]
 # Write authority is declared from the vendor's published interface; the charge and discharge executor belongs to the executor row, so this gate requests no operation.
 WRITE_AUTHORITY = {"declared": True, "source": "vendor_published_interface", "pages": ["protocols/huawei/monitoring-readonly-v1.md", "protocols/huawei/inverter-battery-readonly-v1.md"], "executor": "battery_charge_and_discharge_executor_owned_by_MM09", "gate_requests_no_operation": True}
 NATIVE_NAMESPACE = {"namespace": "modbusreg", "reason": "no_catalog_element"}
 OPERATIONS_DISPOSITION = "write_authority_declared_executor_owned_by_MM09"
-UNSUPPORTED = ["state_of_health", "cell_and_module_values", "charge_and_discharge_power_limits", "interlock", "working_mode_or_schedule", "remote_dispatch", "acknowledgement", "readback", "retry", "control_routes"]
+UNSUPPORTED = ["state_of_health", "cell_and_module_values", "charge_and_discharge_power_limits", "working_mode_or_schedule", "remote_dispatch", "acknowledgement", "readback", "retry", "control_routes"]
 SIGNS = {"unknown_no_value_without_a_graded_sign", "positive_while_charging_negative_while_discharging"}
 COUNTERS = {"reset_wrap_and_continuity_never_inferred"}
 DOC_TOKENS = ("gateway-allocated", "operator label", "no anchor key source", "unknown, not absent", "section 15", "en-1", "unknown, never zero", "no binary floating point", "rated storage capacity is mapped in joules", "outbound_allowed=false", "one atomic cutover", "never converted")

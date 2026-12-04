@@ -867,7 +867,6 @@
     "state_of_health",
     "cell_and_module_values",
     "charge_and_discharge_power_limits",
-    "interlock",
     "working_mode_or_schedule",
     "remote_dispatch",
     "acknowledgement",
@@ -888,7 +887,6 @@
   "pack_items_never_requested": [
     "storage.limit.charge_power",
     "storage.limit.discharge_power",
-    "storage.status.interlock",
     "storage.operation.set_charge_limit",
     "storage.operation.set_discharge_limit"
   ],
@@ -3942,7 +3940,7 @@
       "id": "STG-NEG-008-charge-limit-operation",
       "polarity": "negative",
       "baseline": "default",
-      "note": "the gate has no limit, interlock, route or authority",
+      "note": "the gate has no limit, route or authority",
       "mutations": [
         {
           "path": "request_operation",
