@@ -343,10 +343,9 @@ because no Huawei ampere-hour quantity is evidenced.
 
 ## Control-adjacent items
 
-The charge and discharge power limits, the interlock, working modes, schedules,
+The charge and discharge power limits, working modes, schedules,
 remote dispatch and every write are withheld or unsupported. `storage.limit.charge_power`,
-`storage.limit.discharge_power`, `storage.status.interlock`,
-`storage.operation.set_charge_limit` and `storage.operation.set_discharge_limit`
+`storage.limit.discharge_power`, `storage.operation.set_charge_limit` and `storage.operation.set_discharge_limit`
 are never requested by this gate. The write authority is declared from the
 vendor's published interface, in the member `write_authority`; the battery charge
 and discharge executor is owned by the executor row, not by this gate, and the
@@ -410,7 +409,7 @@ generation-fenced.
 | `STG-NEG-005-pack-identity-missing` | A pack resource at its native position is required to publish. |
 | `STG-NEG-006-lifecycle-missing` | The source epoch is required. |
 | `STG-NEG-007-mapping-unqualified` | A mapping that is not declared qualified is rejected. |
-| `STG-NEG-008-charge-limit-operation` | The gate has no limit, interlock, route or authority. |
+| `STG-NEG-008-charge-limit-operation` | The gate has no limit, route or authority. |
 | `STG-NEG-009-ampere-hour-to-kilowatt-hour` | Capacity is never converted to energy units. |
 | `STG-NEG-010-limit-item-requested` | A control-adjacent item is not requestable. |
 | `STG-NEG-011-error-precedence` | The first error of the precedence list is reported. |

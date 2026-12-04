@@ -116,7 +116,7 @@ def test_no_binary_floating_point():
     ("authority-listed-unsupported", lambda d: d["unsupported"].append("authority"), "unsupported"),
     ("operations-denied-for-no-authority", lambda d: set_path(d, "projection.operations", "unsupported_no_authority"), "projection"),
     ("limit-item-requested", lambda d: set_path(d, "pack_items_never_requested.0", "storage.limit.discharge_power"), "control-adjacent items"),
-    ("operation-item-not-in-pack", lambda d: set_path(d, "pack_items_never_requested.4", "storage.operation.set_dispatch"), "control-adjacent items"),
+    ("operation-item-not-in-pack", lambda d: set_path(d, "pack_items_never_requested.3", "storage.operation.set_dispatch"), "control-adjacent items"),
     ("requested-added", lambda d: d["projection"]["requested_items"].append({"kind": "fact", "item_id": "storage.limit.charge_power"}), "requested items"),
     ("requested-dropped", lambda d: v.mutate(d, {"path": "projection.requested_items.0", "remove": True}), "requested items"),
     ("primary-reason", lambda d: set_path(d, "projection.primary_reason", "storage.reason.battery_group_not_read"), "projection"),
@@ -552,7 +552,7 @@ def test_the_single_pack_of_the_configured_battery_holds_the_aggregate_reading()
     assert [(fact["item_id"], fact["subject"]["resource"]) for fact in output["facts"]] == [("storage.state.soc", "resource:demo-pack-gamma-1")]
 
 
-def test_no_limit_interlock_or_operation_is_requested_or_available():
+def test_no_limit_or_operation_is_requested_or_available():
     for operation in ("storage.operation.set_charge_limit", "storage.operation.set_discharge_limit"):
         document = case()
         document["request_operation"] = operation
@@ -565,6 +565,19 @@ def test_no_limit_interlock_or_operation_is_requested_or_available():
         document["request_item"] = item
         with Raises(ValueError, match="unsupported_or_withheld"):
             project(document)
+
+
+def test_removed_interlock_is_absent_from_the_mapping():
+    document = v.load()
+    removed = "storage.status.interlock"
+    assert removed not in document["pack_items_never_requested"]
+    assert "interlock" not in document["unsupported"]
+    assert all(item["item_id"] != removed for item in document["projection"]["requested_items"])
+    assert all(rule.get("prospective", {}).get("target") != removed for rule in document["field_rules"])
+    request = case()
+    request["request_item"] = removed
+    with Raises(ValueError, match="unsupported_or_withheld"):
+        project(request)
 
 
 def test_only_the_active_rows_are_in_force_and_every_row_matches_the_pack():
@@ -581,7 +594,7 @@ def test_only_the_active_rows_are_in_force_and_every_row_matches_the_pack():
         seen.add(plan["target"])
     assert seen == set(v.REQUESTED)
     assert "storage.pack.power" in seen and "storage.capacity.charge" not in seen and "storage.capacity.discharge" not in seen
-    assert not any(token in str(document["field_rules"]) for token in ("storage.limit.", "storage.status.interlock", "storage.operation."))
+    assert not any(token in str(document["field_rules"]) for token in ("storage.limit.", "storage.operation."))
 
 
 def test_the_conversion_table_states_an_exact_factor_and_offset():
