@@ -542,6 +542,11 @@ func TestSunSpecV2BESSBankRequiresExactDynamicDefinitions(t *testing.T) {
 		}
 		words := make([]uint16, int(want.length)+2)
 		words[0], words[1], words[2] = 803, want.length, want.strings
+		if want.strings == 2 {
+			words[25], words[26] = 0xfffe, 0xffff
+			words[32], words[33] = 735, 9123
+			words[64], words[65] = 896, 8456
+		}
 		spans := []SourceSpan{{LogicalViewID: 11, PDUOffset: 0, WordCount: want.length + 2}}
 		decoded, err := registry.DecodeOccurrence(Occurrence{Ordinal: 1, WireKey: WireKey{ModelID: 803, ModelLength: want.length}, SchemaRevision: ModelsRevisionV2, Disposition: ChainDispositionAdmitted, decoderKey: &key, words: words, spans: spans})
 		if err != nil || !decoded.GeometryValid() || !decoded.Qualifies() {
@@ -549,13 +554,39 @@ func TestSunSpecV2BESSBankRequiresExactDynamicDefinitions(t *testing.T) {
 		}
 		if want.strings == 2 {
 			counts := map[uint16]int{}
-			for _, fact := range decoded.Facts() {
+			facts := decoded.Facts()
+			for _, fact := range facts {
 				if fact.Repeated && fact.GroupID == "string" {
 					counts[fact.RepeatIndex]++
 				}
 			}
 			if counts[1] != 26 || counts[2] != 26 || len(counts) != 2 || !reflect.DeepEqual(decoded.SourceSpans(), spans) {
 				t.Fatalf("Model 803 repeat facts=%v spans=%#v", counts, decoded.SourceSpans())
+			}
+			for _, point := range []struct {
+				name  string
+				index uint16
+				value Decimal
+			}{
+				{"StrSoC", 1, Decimal{Coefficient: 735, Exponent: -1}},
+				{"StrSoC", 2, Decimal{Coefficient: 896, Exponent: -1}},
+				{"StrSoH", 1, Decimal{Coefficient: 9123, Exponent: -2}},
+				{"StrSoH", 2, Decimal{Coefficient: 8456, Exponent: -2}},
+			} {
+				matches := 0
+				for _, fact := range facts {
+					if !fact.Repeated || fact.GroupID != "string" || fact.RepeatIndex != point.index || fact.PointName != point.name {
+						continue
+					}
+					matches++
+					value, ok := fact.Value.Decimal()
+					if fact.Unit != "%" || !ok || value != point.value {
+						t.Errorf("string %d %s: unit=%q decimal=%#v present=%t, want %% and %#v", point.index, point.name, fact.Unit, value, ok, point.value)
+					}
+				}
+				if matches != 1 {
+					t.Errorf("string %d %s: got %d facts, want 1", point.index, point.name, matches)
+				}
 			}
 		}
 	}
@@ -809,19 +840,23 @@ func TestSunSpecV2DERStoragePreservesValueOrderAndScale(t *testing.T) {
 	}
 	for _, want := range []struct {
 		field       string
+		unit        string
 		coefficient int64
 		exponent    int16
 	}{
-		{"sunspec.der.v2.713.WHRtg", 100, 0},
-		{"sunspec.der.v2.713.WHAvail", 50, 0},
-		{"sunspec.der.v2.713.SoC", 75, -1},
-		{"sunspec.der.v2.713.SoH", 95, -1},
+		{"sunspec.der.v2.713.WHRtg", "Wh", 100, 0},
+		{"sunspec.der.v2.713.WHAvail", "Wh", 50, 0},
+		{"sunspec.der.v2.713.SoC", "Pct", 75, -1},
+		{"sunspec.der.v2.713.SoH", "Pct", 95, -1},
 	} {
 		fact, ok := decoded.Fact(want.field)
 		if !ok {
 			t.Fatalf("fact %q absent", want.field)
 		}
 		value, ok := fact.Value.Decimal()
+		if fact.Unit != want.unit {
+			t.Errorf("fact %q unit=%q, want %q", want.field, fact.Unit, want.unit)
+		}
 		if !ok || value != (Decimal{Coefficient: want.coefficient, Exponent: want.exponent}) {
 			t.Fatalf("fact %q decimal=%#v present=%v", want.field, value, ok)
 		}

@@ -202,8 +202,8 @@ func bessBankV2SunSpecDefinition(length uint16) (sunSpecModelDefinition, error) 
 			sf   string
 		}{
 			{"StrNMod", TypeUint16, "", ""}, {"StrSt", TypeBitfield32, "", ""},
-			{"StrConFail", TypeEnum16, "", ""}, {"StrSoC", TypeUint16, "", "SoC_SF"},
-			{"StrSoH", TypeUint16, "", "SoH_SF"}, {"StrA", TypeInt16, "A", "A_SF"},
+			{"StrConFail", TypeEnum16, "", ""}, {"StrSoC", TypeUint16, "%", "SoC_SF"},
+			{"StrSoH", TypeUint16, "%", "SoH_SF"}, {"StrA", TypeInt16, "A", "A_SF"},
 			{"StrCellVMax", TypeUint16, "V", "CellV_SF"}, {"StrCellVMaxMod", TypeUint16, "", ""},
 			{"StrCellVMin", TypeUint16, "V", "CellV_SF"}, {"StrCellVMinMod", TypeUint16, "", ""},
 			{"StrCellVAvg", TypeUint16, "V", "CellV_SF"}, {"StrModTmpMax", TypeInt16, "C", "ModTmp_SF"},
@@ -452,8 +452,8 @@ func derStorageCapacityV2SunSpecPoints() []sunSpecPointDefinition {
 		v2DERPoint("713", "L", TypeUint16, "", "", true),
 		v2DERPoint("713", "WHRtg", TypeUint16, "Wh", "WH_SF", false),
 		v2DERPoint("713", "WHAvail", TypeUint16, "Wh", "WH_SF", false),
-		v2DERPoint("713", "SoC", TypeUint16, "", "Pct_SF", false),
-		v2DERPoint("713", "SoH", TypeUint16, "", "Pct_SF", false),
+		v2DERPoint("713", "SoC", TypeUint16, "Pct", "Pct_SF", false),
+		v2DERPoint("713", "SoH", TypeUint16, "Pct", "Pct_SF", false),
 		v2DERPoint("713", "Sta", TypeEnum16, "", "", false),
 		v2DERPoint("713", "WH_SF", TypeScaleFactor, "", "", false),
 		v2DERPoint("713", "Pct_SF", TypeScaleFactor, "", "", false),
