@@ -41,7 +41,7 @@ func publishSunSpecPV(ctx context.Context, session *endpointPublicationSession, 
 		return inverter, err
 	}
 	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
-		graph := tcpPublicationGraph{family: "pv", profile: "sunspec.inverter.monitoring"}
+		graph := tcpPublicationGraph{sunSpecRevision: session.sunSpecRevision, family: "pv", profile: "sunspec.inverter.monitoring"}
 		for _, node := range publication.Nodes {
 			graph.nodes = append(graph.nodes, tcpPublicationNode(node))
 		}
@@ -96,6 +96,7 @@ func tcpFactTemplate(stamp semreg.PublicationBatch, reading semreg.EvidenceRef, 
 }
 
 type tcpPublicationGraph struct {
+	sunSpecRevision     sunspec.SchemaRevision
 	protocol            string
 	registry            semreg.EvidenceRef
 	family              string
@@ -123,14 +124,14 @@ func (g tcpPublicationGraph) namespace() string {
 }
 
 func (g tcpPublicationGraph) fillBatch(batch *semreg.PublicationBatch, stamp semreg.PublicationBatch, origin semreg.OriginRef, existing map[semreg.ResourceID]bool) {
-	source := sunSpecSource(stamp)
+	source := sunSpecSource(stamp, g.sunSpecRevision)
 	if g.protocol != "" {
 		source.ProtocolID = semreg.DefinitionID(g.protocol)
 	}
 	source.ProfileID = g.profile
 	source.RegistryEvidence = g.registry
 	if g.protocol == "" {
-		source.RegistryEvidence = sunSpecEvidence(semreg.DefinitionID("registry."+g.profile), string(sunspec.ModelsRevisionV1))
+		source.RegistryEvidence = sunSpecEvidence(semreg.DefinitionID("registry."+g.profile), string(g.sunSpecRevision))
 	}
 	batch.SourceUpserts = append(batch.SourceUpserts, source)
 	for _, node := range g.nodes {

@@ -49,7 +49,7 @@ func publishSunSpecMeter(ctx context.Context, session *endpointPublicationSessio
 		return err
 	}
 	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
-		graph := tcpPublicationGraph{family: "meter", profile: "sunspec.meter.monitoring"}
+		graph := tcpPublicationGraph{sunSpecRevision: session.sunSpecRevision, family: "meter", profile: "sunspec.meter.monitoring"}
 		for _, node := range publication.Nodes {
 			graph.nodes = append(graph.nodes, tcpPublicationNode(node))
 		}

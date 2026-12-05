@@ -14,6 +14,7 @@ import (
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
 	rows "github.com/Project-Helianthus/helianthus-modbusreg/driver/rows/evse"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
+	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -203,7 +204,7 @@ func (p *legacyPublisher) publish(ctx context.Context, obs reader.LegacyObservat
 	template.Quality.Reasons = []semreg.DefinitionID{}
 	binding := tcpBinding("tesla-legacy", stamp.SourceEpochID, obs.Connector)
 	template.BindingID, template.Origin.BindingID = &binding, &binding
-	source := sunSpecSource(stamp)
+	source := sunSpecSource(stamp, sunspec.ModelsRevisionV1)
 	source.ProtocolID, source.ProfileID = "modbus.tesla", "tesla.legacy.fbe0_fde0"
 	source.RegistryEvidence = sunSpecEvidence("registry.tesla.legacy", string(obs.Native.Compatibility()))
 	source.RegistryEvidence.Contract = evidence.Contract

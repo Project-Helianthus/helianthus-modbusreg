@@ -14,10 +14,11 @@ import (
 )
 
 type tcpRegisterAccess struct {
-	endpoint   *modbus.TCPEndpoint
-	connection modbus.TCPConnectionHandle
-	scope      string
-	pacing     *tcpPacing
+	endpoint    *modbus.TCPEndpoint
+	connection  modbus.TCPConnectionHandle
+	scope       string
+	pacing      *tcpPacing
+	sunSpecPlan sunspec.ChainPlan
 
 	run           chan struct{}
 	fenced        atomic.Bool
@@ -50,7 +51,7 @@ func openTCPRegisterAccess(ctx context.Context, resolved resolvedTCP, scope stri
 	}
 	connected := time.Now()
 	return &tcpRegisterAccess{
-		endpoint: endpoint, connection: connection, scope: scope, pacing: resolved.options.Pacing,
+		endpoint: endpoint, connection: connection, scope: scope, pacing: resolved.options.Pacing, sunSpecPlan: resolved.sunSpecPlan,
 		run: make(chan struct{}, 1), connectedAt: connected, dialedAt: connected,
 	}, nil
 }
@@ -230,19 +231,18 @@ func (a *tcpRegisterAccess) WriteMultiple(ctx context.Context, unit byte, addres
 
 const sunSpecBase uint16 = 40000
 
+func sunSpecAcquisitionPlan(models []uint16) (sunspec.ChainPlan, error) {
+	return sunspec.NewListedChainPlan(models, []uint16{sunSpecBase}, sunspec.ChainLimits{MaxTotalWords: 1024, MaxOccurrences: 32})
+}
+
 func (a *tcpRegisterAccess) sunSpecChain(ctx context.Context, unit byte, cycle uint64) (sunspec.ChainSnapshot, error) {
-	registry, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV1)
-	if err != nil {
-		return sunspec.ChainSnapshot{}, err
-	}
-	plan, err := sunspec.NewChainPlan(sunspec.ChainPlanSpec{
-		SchemaRevision: sunspec.ModelsRevisionV1,
-		BaseCandidates: []uint16{sunSpecBase},
-		Limits:         sunspec.ChainLimits{MaxTotalWords: 1024, MaxOccurrences: 32},
-		DecoderKeys:    registry.DecoderKeys(),
-	})
-	if err != nil {
-		return sunspec.ChainSnapshot{}, err
+	plan := a.sunSpecPlan
+	if plan.SchemaRevision() == "" {
+		var err error
+		plan, err = sunSpecAcquisitionPlan(nil)
+		if err != nil {
+			return sunspec.ChainSnapshot{}, err
+		}
 	}
 	chain := sunspec.NewChain(plan)
 	for {
