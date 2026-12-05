@@ -25,7 +25,7 @@ func TestManagedHuaweiRegistersPowerSettingsAfterLateQualification(t *testing.T)
 
 func testManagedHuaweiPowerSettings(t *testing.T, late bool) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
 	defer cancel()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -75,7 +75,7 @@ func testManagedHuaweiPowerSettings(t *testing.T, late bool) {
 	}()
 	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: "logger-east", Enabled: true, Config: config}},
-	}, runtime.HostOptions{}, fixture)
+	}, managedHostOptions(ctx, 0), fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func assertManagedWattSettingForRoute(t *testing.T, ctx context.Context, session
 			}
 			result := invokeManagedWattSetting(t, ctx, session, route, snapshot, capability, semreg.Decimal{Coefficient: "45", Exponent10: 2})
 			if result.KernelOutcome != operation.OutcomeApplied {
-				t.Fatalf("managed %s at 4500 W on %s: %+v, steps %+v", op, snapshot.AssetID, result, result.CompoundExecution)
+				t.Fatalf("managed %s at 4500 W on %s: %+v, steps %+v (test context: %v)", op, snapshot.AssetID, result, result.CompoundExecution, ctx.Err())
 			}
 			return
 		}

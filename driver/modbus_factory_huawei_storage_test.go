@@ -31,7 +31,7 @@ func TestManagedHuaweiBatterySettingsReachTheDocumentedCard(t *testing.T) {
 
 func testManagedHuaweiBatterySettings(t *testing.T, name, family string, script []huaweiExchange) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
 	defer cancel()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -56,7 +56,7 @@ func testManagedHuaweiBatterySettings(t *testing.T, name, family string, script 
 	factory := batteryReplayFactory{Factory: new(Factory), started: make(chan startObservation, 1), provider: make(chan batteryReplayProvider, 1), name: name}
 	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(name), Enabled: true, Config: config}},
-	}, runtime.HostOptions{RetainedObservationCapacity: 118}, factory)
+	}, managedHostOptions(ctx, 118), factory)
 	if err != nil {
 		t.Fatal(err)
 	}

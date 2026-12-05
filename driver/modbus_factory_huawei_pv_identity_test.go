@@ -16,7 +16,7 @@ import (
 )
 
 func TestManagedHuaweiPVChildIdentityLoss(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
 	defer cancel()
 	config := semdriver.Config{Instance: "logger", Enabled: true,
 		Transport: json.RawMessage(`{"endpoint":"tcp://localhost:502","dial_timeout":1000000000}`),
@@ -26,7 +26,7 @@ func TestManagedHuaweiPVChildIdentityLoss(t *testing.T) {
 	factory := huaweiPVReplayFactory{Factory: new(Factory), publishers: make(chan huaweiPublishers, 1)}
 	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
-	}, runtime.HostOptions{RetainedObservationCapacity: 118}, factory)
+	}, managedHostOptions(ctx, 118), factory)
 	if err != nil {
 		t.Fatal(err)
 	}

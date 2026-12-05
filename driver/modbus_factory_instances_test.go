@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
@@ -60,10 +59,10 @@ type chargerGraphShape struct {
 
 func collectChargerGraphs(t *testing.T, instances []life.InstanceConfig, state string) map[semdriver.InstanceKey]chargerGraphShape {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
 	defer cancel()
 	factory := mixedReplayFactory{Factory: new(Factory), started: make(chan mixedStart, len(instances))}
-	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: state, Instances: instances}, runtime.HostOptions{}, factory)
+	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: state, Instances: instances}, managedHostOptions(ctx, 0), factory)
 	if err != nil {
 		t.Fatal(err)
 	}

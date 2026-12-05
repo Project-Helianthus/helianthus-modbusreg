@@ -68,7 +68,7 @@ type chargerReplayState struct {
 
 func testManagedChargerHost(t *testing.T, state string, setting checkChargerRoute) []semreg.ResourceID {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
 	defer cancel()
 	config := gen3CurrentTestConfig(t)
 	if setting != nil {
@@ -78,7 +78,7 @@ func testManagedChargerHost(t *testing.T, state string, setting checkChargerRout
 	host, err := runtime.OpenHost(ctx, life.Installation{
 		Key: "installation.test", Bridge: "bridge.test", StateDir: state,
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
-	}, runtime.HostOptions{}, factory)
+	}, managedHostOptions(ctx, 0), factory)
 	if err != nil {
 		t.Fatal(err)
 	}

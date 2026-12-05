@@ -14,7 +14,7 @@ import (
 )
 
 func TestManagedSunSpecRefreshesEveryPublishedObservationAfterSetting(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
 	defer cancel()
 	listener := mixedReplayListener(t)
 	config := sunSpecTestConfig(mixedReplayTransport(t, listener))
@@ -41,7 +41,7 @@ func TestManagedSunSpecRefreshesEveryPublishedObservationAfterSetting(t *testing
 	started := make(chan startObservation, 1)
 	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
-	}, runtime.HostOptions{RetainedObservationCapacity: 118}, inspectedFactory{Factory: new(Factory), started: started})
+	}, managedHostOptions(ctx, 118), inspectedFactory{Factory: new(Factory), started: started})
 	if err != nil {
 		t.Fatal(err)
 	}

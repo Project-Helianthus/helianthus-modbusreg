@@ -14,7 +14,7 @@ import (
 )
 
 func TestManagedHuaweiRefreshesQualifiedObservations(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
 	defer cancel()
 	listener := mixedReplayListener(t)
 	config := semdriver.Config{Instance: "logger-east", Enabled: true, Transport: mixedReplayTransport(t, listener), Options: json.RawMessage(`{
@@ -38,7 +38,7 @@ func TestManagedHuaweiRefreshesQualifiedObservations(t *testing.T) {
 	}
 	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: "logger-east", Enabled: true, Config: config}},
-	}, runtime.HostOptions{RetainedObservationCapacity: 118}, factory)
+	}, managedHostOptions(ctx, 118), factory)
 	if err != nil {
 		t.Fatal(err)
 	}
