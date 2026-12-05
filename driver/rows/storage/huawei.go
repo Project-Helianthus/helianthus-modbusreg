@@ -210,7 +210,7 @@ func huaweiOperatingBinding(fact huawei.SUN2000Fact) pointBinding {
 		return pointBinding{}
 	}
 	const element = "storage.status.operating"
-	return pointBinding{element, "", "pack", roweval.Convert{Symbols: map[string]string{strconv.FormatInt(fact.Value.Coefficient, 10): element + "." + state}}}
+	return pointBinding{element, element, "pack", roweval.Convert{Symbols: map[string]string{strconv.FormatInt(fact.Value.Coefficient, 10): element + "." + state}}}
 }
 
 func covers(offset, count uint16, at RegisterSelector) bool {
