@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/limits"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/meter"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
@@ -346,6 +347,12 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 	publication.DongleLinks = slices.DeleteFunc(publication.DongleLinks, func(link semdriver.LinkClaim) bool {
 		return children.withheld[link.Key.From.ID] || children.withheld[link.Key.To.ID]
 	})
+	if err := certification.StageTakeover(ctx, tx, batch, session.SemanticInput); err != nil {
+		return nil, errors.Join(err, tx.Abort(ctx))
+	}
+	if err := certification.StagePVIdentityWithdrawal(tx, batch, cut); err != nil {
+		return nil, errors.Join(err, tx.Abort(ctx))
+	}
 	if err := owner.StageDongle(ctx, tx, batch, publication); err != nil {
 		return nil, errors.Join(err, tx.Abort(ctx))
 	}

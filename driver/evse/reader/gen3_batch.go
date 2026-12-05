@@ -4,7 +4,10 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
+	references "github.com/Project-Helianthus/helianthus-modbusreg/driverdata/certification"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
 func batchEmpty(b semreg.PublicationBatch) bool {
@@ -94,6 +97,29 @@ func (r *ChargerReader) batch(view View, at At) (semreg.PublicationBatch, map[se
 	sort.Slice(b.ServiceUpserts, func(i, j int) bool { return b.ServiceUpserts[i].InstanceID < b.ServiceUpserts[j].InstanceID })
 	sort.Slice(b.CapabilityUpserts, func(i, j int) bool { return b.CapabilityUpserts[i].InstanceID < b.CapabilityUpserts[j].InstanceID })
 	return b, revisions, items, append([]Disposition(nil), view.Dispositions...)
+}
+
+// accuracyTargets associates the publication with its configured meter.
+// The Gen3 feed has no device-reported meter variant or firmware.
+func (r *ChargerReader) accuracyTargets(facts []Fact, at At) []certification.Target {
+	for _, fact := range facts {
+		template := r.pub.candidate(fact, at, 1)
+		if template.Value.Kind != semreg.ValueQuantity {
+			continue
+		}
+		producer := r.session.Native().Root()
+		for _, resource := range r.graph.resources {
+			if resource.Kind == KindMeter {
+				return []certification.Target{{
+					Device: references.Query{Driver: "tesla-gen3-evse", Vendor: "Tesla", Flavor: versionToken(r.cfg.Version)},
+					Domain: certification.EVSE, Subject: driver.NodeRef{Bridge: producer.Bridge, ID: resource.ResourceID},
+					Producer: producer, Template: &template,
+				}}
+			}
+		}
+		break
+	}
+	return nil
 }
 
 func sortWithdrawals(ids []semreg.CandidateID) {

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/limits"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
@@ -56,6 +57,9 @@ func publishSunSpecPV(ctx context.Context, session *endpointPublicationSession, 
 	tx, err := session.Publisher().Begin(ctx)
 	if err != nil {
 		return inverter, err
+	}
+	if err := certification.StageTakeover(ctx, tx, batch, session.SemanticInput); err != nil {
+		return inverter, errors.Join(err, tx.Abort(ctx))
 	}
 	if err := owner.StageSunSpec(ctx, tx, batch, publication); err != nil {
 		return inverter, errors.Join(err, tx.Abort(ctx))

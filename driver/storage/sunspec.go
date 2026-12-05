@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
+	references "github.com/Project-Helianthus/helianthus-modbusreg/driverdata/certification"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -149,7 +151,7 @@ type segment struct {
 
 func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 	pl := plan{profile: sunspecProfile, protocol: sunspecProtocol, nativeKind: sunspecNative, registryKind: sunspecRegistry,
-		profileID: sunspecProfile, receipt: obs.Receipt, identity: -1}
+		profileID: sunspecProfile, receipt: obs.Receipt, identity: -1, accuracy: map[int]references.Query{}}
 	segments := map[uint32]*segment{}
 	for _, cfg := range p.cfg.SunSpec {
 		pack, err := p.positioned(&pl, cfg.Pack)
@@ -170,6 +172,9 @@ func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 		seg, ok := p.segmentOf(d, segments)
 		if !ok || !d.Admitted() || d.ProfileID() != sunspec.StorageMonitoringCapabilityID {
 			continue
+		}
+		if common, has := d.CommonOccurrence(); has {
+			pl.accuracy[seg.pack] = certification.SunSpecDevice(common, sunspecProfile, d.ProfileID())
 		}
 		if occ, has := d.SourceOccurrence(); has && occ.ModelID() == 124 {
 			seg.has124 = true

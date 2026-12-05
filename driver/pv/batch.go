@@ -3,6 +3,7 @@ package pv
 import (
 	"context"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
@@ -43,7 +44,11 @@ func (p *Publisher) StageSunSpec(ctx context.Context, tx driver.PublicationTrans
 			return err
 		}
 	}
-	return tx.Stage(withPendingLinks(batch, tx.OperatorLinks(batch.BindingUpserts)))
+	batch = withPendingLinks(batch, tx.OperatorLinks(batch.BindingUpserts))
+	if err := certification.Stage(tx, &batch, pub.sunSpecAccuracy...); err != nil {
+		return err
+	}
+	return tx.Stage(batch)
 }
 
 // StageDongle stages the dongle-family part of a publication. The logger batch
@@ -53,6 +58,9 @@ func (p *Publisher) StageDongle(ctx context.Context, tx driver.PublicationTransa
 		if err := tx.StageLink(link); err != nil {
 			return err
 		}
+	}
+	if err := certification.Stage(tx, &batch, pub.dongleAccuracy...); err != nil {
+		return err
 	}
 	return tx.Stage(batch)
 }

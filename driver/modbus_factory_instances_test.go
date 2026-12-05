@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
@@ -60,10 +59,10 @@ type chargerGraphShape struct {
 
 func collectChargerGraphs(t *testing.T, instances []life.InstanceConfig, state string) map[semdriver.InstanceKey]chargerGraphShape {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
 	defer cancel()
 	factory := mixedReplayFactory{Factory: new(Factory), started: make(chan mixedStart, len(instances))}
-	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: state, Instances: instances}, runtime.HostOptions{}, factory)
+	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: state, Instances: instances}, managedHostOptions(ctx, 0), factory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,17 +153,18 @@ func assertChargerGraphAnchor(t *testing.T, resource semreg.Resource, slot strin
 
 func assertChargerGraphLinks(t *testing.T, snapshot semreg.Snapshot, station, evse, connector semreg.ResourceID) {
 	t.Helper()
-	relations := map[semreg.DefinitionID][2]semreg.ResourceID{
-		"evse.relation.asset_evse":     {station, evse},
-		"evse.relation.evse_connector": {evse, connector},
+	pack := semreg.PackRef{ID: "helianthus.pack.evse", Version: "1.0.0"}
+	relations := map[semreg.ElementRef][2]semreg.ResourceID{
+		semreg.PackElement(semreg.DefinitionRef{Pack: pack, ID: "evse.relation.asset_evse", Version: "1.0.0"}):     {station, evse},
+		semreg.PackElement(semreg.DefinitionRef{Pack: pack, ID: "evse.relation.evse_connector", Version: "1.0.0"}): {evse, connector},
 	}
 	for _, relation := range snapshot.Relations {
-		link, ok := relations[relation.Definition.ID]
-		if !ok || relation.Definition.Pack.ID != "helianthus.pack.evse" || relation.From != link[0] || relation.To != link[1] ||
+		link, ok := relations[relation.Definition]
+		if !ok || relation.From != link[0] || relation.To != link[1] ||
 			relation.State != semreg.LinkQualified || relation.BasisClass != semreg.RelationConfiguration {
 			t.Fatalf("unexpected charger relation: %+v", relation)
 		}
-		delete(relations, relation.Definition.ID)
+		delete(relations, relation.Definition)
 	}
 	if len(relations) != 0 {
 		t.Fatalf("missing charger relations: %v", relations)

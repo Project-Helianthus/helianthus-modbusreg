@@ -7,6 +7,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -126,16 +127,18 @@ type Member struct {
 // dongle-family relations are kept apart: the SunSpec batch carries the
 // pending operator links, the dongle-family logger batch does not.
 type Publication struct {
-	Nodes        []Node
-	Links        []driver.LinkClaim
-	DongleLinks  []driver.LinkClaim
-	Facts        []Fact
-	UnknownLinks []UnknownLink
-	Withheld     []Withheld
-	Decisions    []Decision
-	Claims       []driver.ManufacturerSerialClaim
-	Unclaimed    []Unclaimed
-	Members      []Member
+	sunSpecAccuracy []certification.Target
+	dongleAccuracy  []certification.Target
+	Nodes           []Node
+	Links           []driver.LinkClaim
+	DongleLinks     []driver.LinkClaim
+	Facts           []Fact
+	UnknownLinks    []UnknownLink
+	Withheld        []Withheld
+	Decisions       []Decision
+	Claims          []driver.ManufacturerSerialClaim
+	Unclaimed       []Unclaimed
+	Members         []Member
 
 	huaweiChildUnits map[semreg.ResourceID]uint8
 }

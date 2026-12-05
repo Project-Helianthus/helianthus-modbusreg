@@ -35,7 +35,7 @@ func TestHuaweiGraphIdentities(t *testing.T) {
 	pack := semreg.PackRef{ID: "helianthus.pack.infrastructure", Version: "1.0.0"}
 	meterRelation := semreg.DefinitionRef{Pack: pack, ID: "infrastructure.relation.grid_connection_meter", Version: "1.0.0"}
 	siteRelation := semreg.DefinitionRef{Pack: pack, ID: "infrastructure.relation.site_grid_connection", Version: "1.0.0"}
-	relation, ok := catalog.RelationDefinition(meterRelation)
+	relation, ok := catalog.RelationDefinition(semreg.PackElement(meterRelation))
 	if !ok || !slices.Contains(relation.FromKinds, semreg.DefinitionID("resource.grid_connection")) ||
 		!slices.Contains(relation.ToKinds, semreg.DefinitionID("resource.meter")) {
 		t.Fatalf("meter link endpoints: %+v", relation)

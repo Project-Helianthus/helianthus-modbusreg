@@ -3,11 +3,14 @@ package driver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
+	references "github.com/Project-Helianthus/helianthus-modbusreg/driverdata/certification"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
@@ -16,7 +19,7 @@ import (
 )
 
 func TestManagedHuaweiPVChildIdentityLoss(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
 	defer cancel()
 	config := semdriver.Config{Instance: "logger", Enabled: true,
 		Transport: json.RawMessage(`{"endpoint":"tcp://localhost:502","dial_timeout":1000000000}`),
@@ -26,7 +29,7 @@ func TestManagedHuaweiPVChildIdentityLoss(t *testing.T) {
 	factory := huaweiPVReplayFactory{Factory: new(Factory), publishers: make(chan huaweiPublishers, 1)}
 	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
-	}, runtime.HostOptions{RetainedObservationCapacity: 118}, factory)
+	}, managedHostOptions(ctx, 118), factory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,9 +85,27 @@ func TestManagedHuaweiPVChildIdentityLoss(t *testing.T) {
 			t.Fatalf("public facts: sibling=%d (want %d), affected=%d (want %d)", healthy, siblingCount, affected, wantVictim)
 		}
 	}
+	siblingCertificate := seedHuaweiPVCertificate(t, ctx, owners.session, initial, siblingLinks)
+	victimCertificate := seedHuaweiPVCertificate(t, ctx, owners.session, initial, old)
+	assertCertificates := func(snapshot semreg.Snapshot, wantVictim bool) {
+		t.Helper()
+		found := make(map[semreg.OriginID]bool)
+		for _, fact := range snapshot.Facts {
+			for _, candidate := range fact.Candidates {
+				found[candidate.Origin.OriginID] = true
+			}
+		}
+		if !found[siblingCertificate] || found[victimCertificate] != wantVictim {
+			t.Fatalf("published certification: sibling=%t, affected=%t (want %t)", found[siblingCertificate], found[victimCertificate], wantVictim)
+		}
+	}
 	stale := huaweiPVReceiptChild(t, victim, cycle.Cycle, true)
 	assertFacts(run(huawei.ProviderCycleComplete, sibling, stale), old, victimCount)
 	assertFacts(run(huawei.ProviderCycleIncomplete, sibling), old, victimCount)
+	incomplete := run(huawei.ProviderCycleIncomplete, sibling, huawei.ProviderChildObservation{
+		UnitID: 2, Evidence: huawei.ProviderEvidenceWithheld, Reason: huawei.ProviderReasonIdentityMismatch})
+	assertFacts(incomplete, old, victimCount)
+	assertCertificates(incomplete, true)
 	loss := huawei.ProviderChildObservation{UnitID: 2, Evidence: huawei.ProviderEvidenceWithheld, Reason: huawei.ProviderReasonIdentityMismatch}
 	assertWithdrawn := func(snapshot semreg.Snapshot) {
 		t.Helper()
@@ -108,7 +129,9 @@ func TestManagedHuaweiPVChildIdentityLoss(t *testing.T) {
 			}
 		}
 	}
-	assertWithdrawn(run(huawei.ProviderCycleComplete, sibling, loss))
+	withdrawn := run(huawei.ProviderCycleComplete, sibling, loss)
+	assertWithdrawn(withdrawn)
+	assertCertificates(withdrawn, false)
 	for _, snapshot := range []semreg.Snapshot{
 		run(huawei.ProviderCycleIncomplete),
 		run(huawei.ProviderCycleIncomplete, sibling, victim),
@@ -133,6 +156,83 @@ func TestManagedHuaweiPVChildIdentityLoss(t *testing.T) {
 		}
 	}
 	assertFacts(restored, replacement, victimCount)
+	assertCertificates(restored, false)
+	seedHuaweiPVCertificate(t, ctx, owners.session, restored, replacement)
+	assertCertificates(run(huawei.ProviderCycleComplete, sibling, victim), true)
+	loss.Reason = huawei.ProviderReasonNotListed
+	assertCertificates(run(huawei.ProviderCycleComplete, sibling, loss), false)
+}
+
+func seedHuaweiPVCertificate(t *testing.T, ctx context.Context, session *endpointPublicationSession, snapshot semreg.Snapshot,
+	links map[semreg.NativeBindingID]semreg.IdentityLink) semreg.OriginID {
+	t.Helper()
+	var ref semdriver.NodeRef
+	resources := huaweiPVReplayResources(links)
+	for _, resource := range snapshot.Resources {
+		if resource.Kind == "resource.inverter" && resources[resource.ResourceID] > 0 {
+			ref = semdriver.NodeRef{Bridge: "bridge.test", ID: resource.ResourceID}
+			break
+		}
+	}
+	if ref.ID == "" {
+		t.Fatal("missing inverter resource for synthetic certificate")
+	}
+	var candidate semreg.FactCandidate
+	for _, fact := range snapshot.Facts {
+		for _, native := range fact.Candidates {
+			if native.BindingID != nil && links[*native.BindingID].Resource != nil {
+				candidate = native
+			}
+		}
+	}
+	if candidate.BindingID == nil {
+		t.Fatal("missing acquisition receipt for synthetic certificate")
+	}
+	subject := string(ref.ID)
+	batch, err := session.Prepare(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate.CandidateID = semreg.CandidateID(fmt.Sprintf("candidate:certification:test:%s:%s", ref.ID, batch.Sequence))
+	candidate.Key = semreg.FactKey{PackID: "helianthus.pack.pv", PackVersion: "1.0.0", FactID: "pv.accuracy.measured"}
+	candidate.Key.Dimensions = []semreg.Dimension{
+		{ID: "pv.dimension.inverter", Value: semreg.Value{Kind: semreg.ValueText, Text: &subject}},
+		{ID: "pv.dimension.measurement_type", Value: semreg.Value{Kind: semreg.ValueSymbol,
+			Symbol: &semreg.Symbol{Namespace: "pv.dimension.measurement_type", Token: "active_power", Known: true}}},
+	}
+	measured := true
+	candidate.Value = &semreg.Value{Kind: semreg.ValueBoolean, Boolean: &measured}
+	candidate.Revision = batch.Sequence
+	candidate.BindingID, candidate.SourceEpochID, candidate.DriverGeneration = nil, nil, nil
+	candidate.Times.PhenomenonAt, candidate.Times.SourceAt = nil, nil
+	candidate.Quality.Assertion = semreg.AssertionInferred
+	candidate.Derivation = nil
+	candidate.Evidence = []semreg.EvidenceRef{{Owner: "helianthus.modbusreg", Kind: semreg.EvidenceKindCertification,
+		Contract: references.Contract, Digest: semreg.Digest("sha256:" + strings.Repeat("a", 64)),
+		Access: semreg.EvidenceAccessPublic, Redaction: semreg.RedactionNone}}
+	candidate.Origin = semreg.OriginRef{OriginID: semreg.OriginID("origin:certification:test:" + subject),
+		Kind: semreg.OriginDeclared, Evidence: candidate.Evidence}
+	source := semdriver.Source{For: semdriver.Element{Subject: ref, Key: candidate.Key}, Producer: ref,
+		PathKey: "certification:test", Priority: -2147483648}
+	tx, err := session.Publisher().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Abort(ctx) }()
+	if err := tx.DeclareSource(source); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.StageSample(semdriver.Sample{From: source, Candidate: candidate}); err != nil {
+		t.Fatal(err)
+	}
+	batch.FactUpserts = []semreg.FactCandidate{candidate}
+	if err := tx.Stage(batch); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return candidate.Origin.OriginID
 }
 
 func huaweiPVReplayFactCount(snapshot semreg.Snapshot, links map[semreg.NativeBindingID]semreg.IdentityLink) int {

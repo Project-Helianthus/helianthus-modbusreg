@@ -17,6 +17,18 @@ import (
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/operation"
 )
 
+const managedHostTestTimeout = 4 * time.Minute
+
+// Give managed startup extra time on slow race runners while respecting the
+// time remaining in the replay's context.
+func managedHostOptions(ctx context.Context, retained int) runtime.HostOptions {
+	deadline, _ := ctx.Deadline()
+	return runtime.HostOptions{
+		StartupBudget:               min(3*time.Minute, time.Until(deadline)),
+		RetainedObservationCapacity: retained,
+	}
+}
+
 type inspectedFactory struct {
 	*Factory
 	started chan startObservation
@@ -66,7 +78,8 @@ func TestManagedSunSpecPublishesOnReopenedHost(t *testing.T) {
 
 func runSunSpecOnHost(t *testing.T, listener net.Listener, transport json.RawMessage, state string) map[semreg.ResourceID]semreg.DefinitionID {
 	t.Helper()
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
+	defer cancel()
 	image := sunSpecStorageTestImage(t)
 	go func() {
 		peer, err := listener.Accept()
@@ -83,7 +96,7 @@ func runSunSpecOnHost(t *testing.T, listener net.Listener, transport json.RawMes
 	host, err := runtime.OpenHost(ctx, life.Installation{
 		Key: "installation.test", Bridge: "bridge.test", StateDir: state,
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
-	}, runtime.HostOptions{RetainedObservationCapacity: 124}, inspectedFactory{Factory: new(Factory), started: started})
+	}, managedHostOptions(ctx, 124), inspectedFactory{Factory: new(Factory), started: started})
 	if err != nil {
 		t.Fatal(err)
 	}
