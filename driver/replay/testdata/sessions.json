@@ -1017,63 +1017,588 @@
         }
       ]
     },
-    "exceptions": [
+    "approved_changes": [
       {
         "field": "/publications/0/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "run": "full"
       },
       {
         "field": "/publications/0/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/coefficient",
         "old": "15",
-        "new": "54"
+        "new": "54",
+        "run": "full"
       },
       {
         "field": "/publications/0/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/exponent10",
         "old": 3,
-        "new": 9
+        "new": 9,
+        "run": "full"
       },
       {
         "field": "/publications/1/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "run": "full"
       },
       {
         "field": "/publications/1/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/coefficient",
         "old": "15",
-        "new": "54"
+        "new": "54",
+        "run": "full"
       },
       {
         "field": "/publications/1/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/exponent10",
         "old": 3,
-        "new": 9
+        "new": 9,
+        "run": "full"
       },
       {
         "field": "/publications/2/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "run": "full"
       },
       {
         "field": "/publications/2/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/coefficient",
         "old": "15",
-        "new": "54"
+        "new": "54",
+        "run": "full"
       },
       {
         "field": "/publications/2/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/exponent10",
         "old": 3,
-        "new": 9
+        "new": 9,
+        "run": "full"
       }
     ],
-    "gaps": [
+    "additions_regression_pins": [
       {
-        "field": "/outcomes/0/cycle/Children/0/Evidence",
-        "old": "CURRENT",
-        "new": "STALE"
+        "field": "/acquisitions/29",
+        "new": {
+          "after": 11,
+          "answered": true,
+          "response_pdu_hex": "8302",
+          "step": "",
+          "unit": 100
+        }
       },
       {
-        "field": "/outcomes/0/cycle/Children/0/Reason",
-        "old": "read",
-        "new": "child_exception"
+        "field": "/acquisitions/30",
+        "new": {
+          "after": 11,
+          "answered": true,
+          "response_pdu_hex": "8302",
+          "step": "",
+          "unit": 100
+        }
+      },
+      {
+        "field": "/acquisitions/31",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/32",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/33",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/34",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/35",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/36",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/37",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/38",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/39",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/40",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/41",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/42",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/43",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/44",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/45",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/46",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/47",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/48",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/49",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/50",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/51",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/52",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/53",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/54",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/55",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/56",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/57",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/58",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/59",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/60",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/61",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/62",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/63",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/64",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/65",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/66",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/67",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/68",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/69",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/70",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/71",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/72",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/73",
+        "new": {
+          "after": 19,
+          "answered": true,
+          "response_pdu_hex": "8302",
+          "step": "",
+          "unit": 100
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/74",
+        "new": {
+          "after": 19,
+          "answered": true,
+          "response_pdu_hex": "8302",
+          "step": "",
+          "unit": 100
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/75",
+        "new": {
+          "after": 24,
+          "answered": true,
+          "response_pdu_hex": "8302",
+          "step": "",
+          "unit": 100
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/76",
+        "new": {
+          "after": 24,
+          "answered": true,
+          "response_pdu_hex": "8302",
+          "step": "",
+          "unit": 100
+        },
+        "run": "full"
       },
       {
         "field": "/publications/0/facts/1~1pv.energy.yield_day~1resource.pv_system:1",
@@ -1086,7 +1611,8 @@
             },
             "unit": "unit.joule"
           }
-        }
+        },
+        "run": "full"
       },
       {
         "field": "/publications/0/facts/1~1pv.energy.yield_month~1resource.pv_system:1",
@@ -1099,7 +1625,8 @@
             },
             "unit": "unit.joule"
           }
-        }
+        },
+        "run": "full"
       },
       {
         "field": "/publications/0/facts/1~1pv.energy.yield_year~1resource.pv_system:1",
@@ -1112,51 +1639,32 @@
             },
             "unit": "unit.joule"
           }
-        }
-      },
-      {
-        "field": "/publications/0/facts/1~1pv.status.operating~1resource.inverter:1#1",
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "namespace": "pv.status.operating",
-            "token": "generating",
-            "known": true
-          }
         },
-        "old": null
-      },
-      {
-        "field": "/publications/0/facts/1~1pv.status.fault~1resource.inverter:1#1",
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "namespace": "pv.status.fault",
-            "token": "clear",
-            "known": true
-          }
-        }
+        "run": "full"
       },
       {
         "field": "/publications/0/facts/1~1pv.status.derating~1resource.inverter:1#1",
         "new": {
           "kind": "symbol",
           "symbol": {
+            "known": true,
             "namespace": "pv.status.derating",
-            "token": "clear",
-            "known": true
+            "token": "clear"
           }
-        }
+        },
+        "run": "full"
       },
       {
-        "field": "/outcomes/1/cycle/Children/0/Evidence",
-        "old": "CURRENT",
-        "new": "STALE"
-      },
-      {
-        "field": "/outcomes/1/cycle/Children/0/Reason",
-        "old": "read",
-        "new": "child_exception"
+        "field": "/publications/0/facts/1~1pv.status.fault~1resource.inverter:1#1",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.fault",
+            "token": "clear"
+          }
+        },
+        "run": "full"
       },
       {
         "field": "/publications/1/facts/1~1pv.energy.yield_day~1resource.pv_system:1",
@@ -1169,7 +1677,8 @@
             },
             "unit": "unit.joule"
           }
-        }
+        },
+        "run": "full"
       },
       {
         "field": "/publications/1/facts/1~1pv.energy.yield_month~1resource.pv_system:1",
@@ -1182,7 +1691,8 @@
             },
             "unit": "unit.joule"
           }
-        }
+        },
+        "run": "full"
       },
       {
         "field": "/publications/1/facts/1~1pv.energy.yield_year~1resource.pv_system:1",
@@ -1195,41 +1705,32 @@
             },
             "unit": "unit.joule"
           }
-        }
-      },
-      {
-        "field": "/publications/1/facts/1~1pv.status.operating~1resource.inverter:1#1",
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "namespace": "pv.status.operating",
-            "token": "generating",
-            "known": true
-          }
         },
-        "old": null
-      },
-      {
-        "field": "/publications/1/facts/1~1pv.status.fault~1resource.inverter:1#1",
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "namespace": "pv.status.fault",
-            "token": "clear",
-            "known": true
-          }
-        }
+        "run": "full"
       },
       {
         "field": "/publications/1/facts/1~1pv.status.derating~1resource.inverter:1#1",
         "new": {
           "kind": "symbol",
           "symbol": {
+            "known": true,
             "namespace": "pv.status.derating",
-            "token": "clear",
-            "known": true
+            "token": "clear"
           }
-        }
+        },
+        "run": "full"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.status.fault~1resource.inverter:1#1",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.fault",
+            "token": "clear"
+          }
+        },
+        "run": "full"
       },
       {
         "field": "/publications/2/facts/1~1pv.energy.yield_day~1resource.pv_system:1",
@@ -1242,7 +1743,8 @@
             },
             "unit": "unit.joule"
           }
-        }
+        },
+        "run": "full"
       },
       {
         "field": "/publications/2/facts/1~1pv.energy.yield_month~1resource.pv_system:1",
@@ -1255,7 +1757,8 @@
             },
             "unit": "unit.joule"
           }
-        }
+        },
+        "run": "full"
       },
       {
         "field": "/publications/2/facts/1~1pv.energy.yield_year~1resource.pv_system:1",
@@ -1268,41 +1771,1056 @@
             },
             "unit": "unit.joule"
           }
-        }
-      },
-      {
-        "field": "/publications/2/facts/1~1pv.status.operating~1resource.inverter:1#1",
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "namespace": "pv.status.operating",
-            "token": "generating",
-            "known": true
-          }
         },
-        "old": null
-      },
-      {
-        "field": "/publications/2/facts/1~1pv.status.fault~1resource.inverter:1#1",
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "namespace": "pv.status.fault",
-            "token": "clear",
-            "known": true
-          }
-        }
+        "run": "full"
       },
       {
         "field": "/publications/2/facts/1~1pv.status.derating~1resource.inverter:1#1",
         "new": {
           "kind": "symbol",
           "symbol": {
+            "known": true,
             "namespace": "pv.status.derating",
-            "token": "clear",
-            "known": true
+            "token": "clear"
           }
+        },
+        "run": "full"
+      },
+      {
+        "field": "/publications/2/facts/1~1pv.status.fault~1resource.inverter:1#1",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.fault",
+            "token": "clear"
+          }
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/29",
+        "new": {
+          "after": 11,
+          "pdu_hex": "03927a0008",
+          "step": "",
+          "unit": 100
         }
+      },
+      {
+        "field": "/sends/30",
+        "new": {
+          "after": 11,
+          "pdu_hex": "03928c0002",
+          "step": "",
+          "unit": 100
+        }
+      },
+      {
+        "field": "/sends/31",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0390880005",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/32",
+        "new": {
+          "after": 18,
+          "pdu_hex": "03908e0005",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/33",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0390960005",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/34",
+        "new": {
+          "after": 18,
+          "pdu_hex": "03909d0002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/35",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0390a10001",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/36",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0390b60004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/37",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0390ca0004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/38",
+        "new": {
+          "after": 18,
+          "pdu_hex": "03936d0001",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/39",
+        "new": {
+          "after": 18,
+          "pdu_hex": "03936f0002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/40",
+        "new": {
+          "after": 18,
+          "pdu_hex": "039372000b",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/41",
+        "new": {
+          "after": 18,
+          "pdu_hex": "03937e0003",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/42",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0393820005",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/43",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0393940008",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/44",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0394200006",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/45",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0395540002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/46",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0395590004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/47",
+        "new": {
+          "after": 18,
+          "pdu_hex": "03955e0004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/48",
+        "new": {
+          "after": 18,
+          "pdu_hex": "03957e0002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/49",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0395830004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/50",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0395880004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/51",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0395a80002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/52",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0395ad0004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/53",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0395b20004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/54",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0395d20002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/55",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0395d70004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/56",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0395dc0004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/57",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0395fc0002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/58",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0396010004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/59",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0396060004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/60",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0396260002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/61",
+        "new": {
+          "after": 18,
+          "pdu_hex": "03962b0004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/62",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0396300004",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/63",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0396340002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/64",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0396360002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/65",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0396380002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/66",
+        "new": {
+          "after": 18,
+          "pdu_hex": "03963a0002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/67",
+        "new": {
+          "after": 18,
+          "pdu_hex": "03963c0002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/68",
+        "new": {
+          "after": 18,
+          "pdu_hex": "03963e0002",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/69",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0390ec0001",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/70",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0390ed0018",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/71",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0391050001",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/72",
+        "new": {
+          "after": 18,
+          "pdu_hex": "039106000d",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/73",
+        "new": {
+          "after": 19,
+          "pdu_hex": "03927a0008",
+          "step": "",
+          "unit": 100
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/74",
+        "new": {
+          "after": 19,
+          "pdu_hex": "03928c0002",
+          "step": "",
+          "unit": 100
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/75",
+        "new": {
+          "after": 24,
+          "pdu_hex": "03927a0008",
+          "step": "",
+          "unit": 100
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/76",
+        "new": {
+          "after": 24,
+          "pdu_hex": "03928c0002",
+          "step": "",
+          "unit": 100
+        },
+        "run": "full"
+      }
+    ],
+    "open_comparisons": [
+      {
+        "field": "/outcomes/0/cycle/Children/0/Evidence",
+        "old": "CURRENT",
+        "new": "STALE",
+        "run": "full",
+        "cause": "The provider marks the child stale because extra monitoring windows outside the recorded device image return Modbus exceptions."
+      },
+      {
+        "field": "/outcomes/0/cycle/Children/0/Reason",
+        "old": "read",
+        "new": "child_exception",
+        "run": "full",
+        "cause": "The provider marks the child stale because extra monitoring windows outside the recorded device image return Modbus exceptions."
+      },
+      {
+        "field": "/outcomes/1/cycle/Children/0/Evidence",
+        "old": "CURRENT",
+        "new": "STALE",
+        "run": "full",
+        "cause": "The provider marks the child stale because extra monitoring windows outside the recorded device image return Modbus exceptions."
+      },
+      {
+        "field": "/outcomes/1/cycle/Children/0/Reason",
+        "old": "read",
+        "new": "child_exception",
+        "run": "full",
+        "cause": "The provider marks the child stale because extra monitoring windows outside the recorded device image return Modbus exceptions."
+      },
+      {
+        "field": "/publications/0/facts/1~1pv.status.operating~1resource.inverter:1#1",
+        "old": null,
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.operating",
+            "token": "generating"
+          }
+        },
+        "run": "full",
+        "cause": "The publisher maps the retained native operating status to the generating symbol while the recording has an untyped null."
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.status.operating~1resource.inverter:1#1",
+        "old": null,
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.operating",
+            "token": "generating"
+          }
+        },
+        "run": "full",
+        "cause": "The publisher maps the retained native operating status to the generating symbol while the recording has an untyped null."
+      },
+      {
+        "field": "/publications/2/facts/1~1pv.status.operating~1resource.inverter:1#1",
+        "old": null,
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.operating",
+            "token": "generating"
+          }
+        },
+        "run": "full",
+        "cause": "The publisher maps the retained native operating status to the generating symbol while the recording has an untyped null."
+      },
+      {
+        "field": "/acquisitions/18",
+        "old": {
+          "step": "refresh-guard-held",
+          "unit": 100,
+          "response_pdu_hex": "0306000400000007",
+          "answered": true
+        },
+        "run": "default",
+        "cause": "The refresh-guard-held cut was not reached in the default run."
+      },
+      {
+        "field": "/acquisitions/19",
+        "old": {
+          "step": "refresh-guard-held",
+          "unit": 1,
+          "response_pdu_hex": "03200006000200070000000000000000000000000000000000000000000000000000",
+          "answered": true
+        },
+        "run": "default",
+        "cause": "The refresh-guard-held cut was not reached in the default run."
+      },
+      {
+        "field": "/acquisitions/20",
+        "old": {
+          "step": "refresh-guard-held",
+          "unit": 1,
+          "response_pdu_hex": "0330199600470000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "answered": true
+        },
+        "run": "default",
+        "cause": "The refresh-guard-held cut was not reached in the default run."
+      },
+      {
+        "field": "/acquisitions/21",
+        "old": {
+          "step": "refresh-guard-held",
+          "unit": 1,
+          "response_pdu_hex": "0340000001e60fa10faa0fc3090e08fd091e000003d2000003d3000003d00000029b000001d2fffffe4902d81384256501930bb80200000000000000000000000000",
+          "answered": true
+        },
+        "run": "default",
+        "cause": "The refresh-guard-held cut was not reached in the default run."
+      },
+      {
+        "field": "/acquisitions/22",
+        "old": {
+          "step": "refresh-guard-held",
+          "unit": 1,
+          "response_pdu_hex": "031c0016e36000175af40000000000000018000000250000000000000000",
+          "answered": true
+        },
+        "run": "default",
+        "cause": "The refresh-guard-held cut was not reached in the default run."
+      },
+      {
+        "field": "/acquisitions/23",
+        "old": {
+          "step": "refresh-child-timeout",
+          "unit": 100,
+          "response_pdu_hex": "0306000400000007",
+          "answered": true
+        },
+        "run": "default",
+        "cause": "The refresh-child-timeout cut was not reached in the default run."
+      },
+      {
+        "field": "/acquisitions/24",
+        "old": {
+          "step": "refresh-child-timeout",
+          "unit": 1,
+          "response_pdu_hex": "03200006000200070000000000000000000000000000000000000000000000000000",
+          "answered": true
+        },
+        "run": "default",
+        "cause": "The refresh-child-timeout cut was not reached in the default run."
+      },
+      {
+        "field": "/acquisitions/25",
+        "old": {
+          "step": "refresh-child-timeout",
+          "unit": 1,
+          "response_pdu_hex": "",
+          "answered": false
+        },
+        "run": "default",
+        "cause": "The refresh-child-timeout cut was not reached in the default run."
+      },
+      {
+        "field": "/acquisitions/26",
+        "old": {
+          "step": "refresh-child-timeout",
+          "unit": 1,
+          "response_pdu_hex": "",
+          "answered": false
+        },
+        "run": "default",
+        "cause": "The refresh-child-timeout cut was not reached in the default run."
+      },
+      {
+        "field": "/acquisitions/27",
+        "old": {
+          "step": "refresh-child-timeout",
+          "unit": 1,
+          "response_pdu_hex": "",
+          "answered": false
+        },
+        "run": "default",
+        "cause": "The refresh-child-timeout cut was not reached in the default run."
+      },
+      {
+        "field": "/acquisitions/28",
+        "old": {
+          "step": "refresh-child-timeout",
+          "unit": 1,
+          "response_pdu_hex": "",
+          "answered": false
+        },
+        "run": "default",
+        "cause": "The refresh-child-timeout cut was not reached in the default run."
+      },
+      {
+        "field": "/sends/18",
+        "old": {
+          "step": "refresh-guard-held",
+          "unit": 100,
+          "pdu_hex": "0392220003"
+        },
+        "run": "default",
+        "cause": "The refresh-guard-held cut was not reached in the default run."
+      },
+      {
+        "field": "/sends/19",
+        "old": {
+          "step": "refresh-guard-held",
+          "unit": 1,
+          "pdu_hex": "037d000010"
+        },
+        "run": "default",
+        "cause": "The refresh-guard-held cut was not reached in the default run."
+      },
+      {
+        "field": "/sends/20",
+        "old": {
+          "step": "refresh-guard-held",
+          "unit": 1,
+          "pdu_hex": "037d100018"
+        },
+        "run": "default",
+        "cause": "The refresh-guard-held cut was not reached in the default run."
+      },
+      {
+        "field": "/sends/21",
+        "old": {
+          "step": "refresh-guard-held",
+          "unit": 1,
+          "pdu_hex": "037d400020"
+        },
+        "run": "default",
+        "cause": "The refresh-guard-held cut was not reached in the default run."
+      },
+      {
+        "field": "/sends/22",
+        "old": {
+          "step": "refresh-guard-held",
+          "unit": 1,
+          "pdu_hex": "037d6a000e"
+        },
+        "run": "default",
+        "cause": "The refresh-guard-held cut was not reached in the default run."
+      },
+      {
+        "field": "/sends/23",
+        "old": {
+          "step": "refresh-child-timeout",
+          "unit": 100,
+          "pdu_hex": "0392220003"
+        },
+        "run": "default",
+        "cause": "The refresh-child-timeout cut was not reached in the default run."
+      },
+      {
+        "field": "/sends/24",
+        "old": {
+          "step": "refresh-child-timeout",
+          "unit": 1,
+          "pdu_hex": "037d000010"
+        },
+        "run": "default",
+        "cause": "The refresh-child-timeout cut was not reached in the default run."
+      },
+      {
+        "field": "/sends/25",
+        "old": {
+          "step": "refresh-child-timeout",
+          "unit": 1,
+          "pdu_hex": "037d100018"
+        },
+        "run": "default",
+        "cause": "The refresh-child-timeout cut was not reached in the default run."
+      },
+      {
+        "field": "/sends/26",
+        "old": {
+          "step": "refresh-child-timeout",
+          "unit": 1,
+          "pdu_hex": "037d100018"
+        },
+        "run": "default",
+        "cause": "The refresh-child-timeout cut was not reached in the default run."
+      },
+      {
+        "field": "/sends/27",
+        "old": {
+          "step": "refresh-child-timeout",
+          "unit": 1,
+          "pdu_hex": "037d100018"
+        },
+        "run": "default",
+        "cause": "The refresh-child-timeout cut was not reached in the default run."
+      },
+      {
+        "field": "/sends/28",
+        "old": {
+          "step": "refresh-child-timeout",
+          "unit": 1,
+          "pdu_hex": "037d100018"
+        },
+        "run": "default",
+        "cause": "The refresh-child-timeout cut was not reached in the default run."
+      },
+      {
+        "field": "/publications/0",
+        "old": {
+          "step": "publish-identification",
+          "facts": {
+            "1/pv.dc.current/resource.dc_input:1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "71",
+                  "exponent10": -2
+                },
+                "unit": "unit.ampere"
+              }
+            },
+            "1/pv.dc.voltage/resource.dc_input:1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "655",
+                  "exponent10": 0
+                },
+                "unit": "unit.volt"
+              }
+            },
+            "1/pv.ac.aggregate_active_power/resource.inverter:1#1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "466",
+                  "exponent10": 0
+                },
+                "unit": "unit.watt"
+              }
+            },
+            "1/pv.dc.aggregate_power/resource.inverter:1#1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "486",
+                  "exponent10": 0
+                },
+                "unit": "unit.watt"
+              }
+            },
+            "1/pv.status.operating/resource.inverter:1#1": null,
+            "1/pv.energy.generated/resource.pv_system:1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "15",
+                  "exponent10": 3
+                },
+                "unit": "unit.kilowatt_hour"
+              }
+            }
+          }
+        },
+        "run": "default",
+        "cause": "The publish-identification cut was not reached in the default run."
+      },
+      {
+        "field": "/publications/1",
+        "old": {
+          "step": "publish-guard-held",
+          "facts": {
+            "1/pv.dc.current/resource.dc_input:1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "71",
+                  "exponent10": -2
+                },
+                "unit": "unit.ampere"
+              }
+            },
+            "1/pv.dc.voltage/resource.dc_input:1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "655",
+                  "exponent10": 0
+                },
+                "unit": "unit.volt"
+              }
+            },
+            "1/pv.ac.aggregate_active_power/resource.inverter:1#1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "466",
+                  "exponent10": 0
+                },
+                "unit": "unit.watt"
+              }
+            },
+            "1/pv.dc.aggregate_power/resource.inverter:1#1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "486",
+                  "exponent10": 0
+                },
+                "unit": "unit.watt"
+              }
+            },
+            "1/pv.status.operating/resource.inverter:1#1": null,
+            "1/pv.energy.generated/resource.pv_system:1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "15",
+                  "exponent10": 3
+                },
+                "unit": "unit.kilowatt_hour"
+              }
+            }
+          }
+        },
+        "run": "default",
+        "cause": "The publish-guard-held cut was not reached in the default run."
+      },
+      {
+        "field": "/publications/2",
+        "old": {
+          "step": "publish-child-timeout",
+          "facts": {
+            "1/pv.dc.current/resource.dc_input:1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "71",
+                  "exponent10": -2
+                },
+                "unit": "unit.ampere"
+              }
+            },
+            "1/pv.dc.voltage/resource.dc_input:1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "655",
+                  "exponent10": 0
+                },
+                "unit": "unit.volt"
+              }
+            },
+            "1/pv.ac.aggregate_active_power/resource.inverter:1#1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "466",
+                  "exponent10": 0
+                },
+                "unit": "unit.watt"
+              }
+            },
+            "1/pv.dc.aggregate_power/resource.inverter:1#1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "486",
+                  "exponent10": 0
+                },
+                "unit": "unit.watt"
+              }
+            },
+            "1/pv.status.operating/resource.inverter:1#1": null,
+            "1/pv.energy.generated/resource.pv_system:1": {
+              "kind": "quantity",
+              "quantity": {
+                "number": {
+                  "coefficient": "15",
+                  "exponent10": 3
+                },
+                "unit": "unit.kilowatt_hour"
+              }
+            }
+          }
+        },
+        "run": "default",
+        "cause": "The publish-child-timeout cut was not reached in the default run."
+      },
+      {
+        "field": "/outcomes/0",
+        "old": {
+          "step": "refresh-identification",
+          "cycle": {
+            "Cycle": 1,
+            "Outcome": "COMPLETE",
+            "Reason": "identified",
+            "Children": [
+              {
+                "UnitID": 1,
+                "Evidence": "CURRENT",
+                "Reason": "read"
+              }
+            ]
+          }
+        },
+        "run": "default",
+        "cause": "The refresh-identification cut was not reached in the default run."
+      },
+      {
+        "field": "/outcomes/1",
+        "old": {
+          "step": "refresh-guard-held",
+          "cycle": {
+            "Cycle": 2,
+            "Outcome": "COMPLETE",
+            "Reason": "guard_held",
+            "Children": [
+              {
+                "UnitID": 1,
+                "Evidence": "CURRENT",
+                "Reason": "read"
+              }
+            ]
+          }
+        },
+        "run": "default",
+        "cause": "The refresh-guard-held cut was not reached in the default run."
+      },
+      {
+        "field": "/outcomes/2",
+        "old": {
+          "step": "refresh-child-timeout",
+          "cycle": {
+            "Cycle": 3,
+            "Outcome": "COMPLETE",
+            "Reason": "guard_held",
+            "Children": [
+              {
+                "UnitID": 1,
+                "Evidence": "STALE",
+                "Reason": "child_timeout"
+              }
+            ]
+          }
+        },
+        "run": "default",
+        "cause": "The refresh-child-timeout cut was not reached in the default run."
       }
     ]
   },
@@ -2986,7 +4504,7 @@
         }
       ]
     },
-    "exceptions": [
+    "approved_changes": [
       {
         "field": "/publications/0/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/unit",
         "old": "unit.kilowatt_hour",
@@ -3048,16 +4566,126 @@
         "new": 8
       }
     ],
-    "gaps": [
+    "additions_regression_pins": [
       {
-        "field": "/outcomes/0/cycle/Children/9/Evidence",
-        "old": "WITHHELD",
-        "new": "CURRENT"
+        "field": "/acquisitions/38",
+        "new": {
+          "after": 16,
+          "answered": true,
+          "response_pdu_hex": "8302",
+          "step": "",
+          "unit": 0
+        }
       },
       {
-        "field": "/outcomes/0/cycle/Children/9/Reason",
-        "old": "no_class_contract",
-        "new": "read"
+        "field": "/acquisitions/39",
+        "new": {
+          "after": 16,
+          "answered": true,
+          "response_pdu_hex": "8302",
+          "step": "",
+          "unit": 0
+        }
+      },
+      {
+        "field": "/acquisitions/40",
+        "new": {
+          "after": 30,
+          "answered": true,
+          "response_pdu_hex": "034280000065000059d9000059da000b000c000d000e000f0010ffffff850000007c0000007dfffffb2e0011001200130014ff0600000000000000000000000000000000",
+          "step": "",
+          "unit": 11
+        }
+      },
+      {
+        "field": "/acquisitions/41",
+        "new": {
+          "after": 30,
+          "answered": true,
+          "response_pdu_hex": "033c000003f3fffff80a00000bd900010002000300040015001600170018fffe123456789abc0019001a001b001c000000000009001d0000000000000000",
+          "step": "",
+          "unit": 11
+        }
+      },
+      {
+        "field": "/acquisitions/42",
+        "new": {
+          "after": 30,
+          "answered": true,
+          "response_pdu_hex": "030400001388",
+          "step": "",
+          "unit": 1
+        }
+      },
+      {
+        "field": "/acquisitions/43",
+        "new": {
+          "after": 30,
+          "answered": true,
+          "response_pdu_hex": "030400001388",
+          "step": "",
+          "unit": 2
+        }
+      },
+      {
+        "field": "/acquisitions/44",
+        "new": {
+          "after": 30,
+          "answered": true,
+          "response_pdu_hex": "030400001388",
+          "step": "",
+          "unit": 1
+        }
+      },
+      {
+        "field": "/acquisitions/45",
+        "new": {
+          "after": 30,
+          "answered": true,
+          "response_pdu_hex": "030400001388",
+          "step": "",
+          "unit": 2
+        }
+      },
+      {
+        "field": "/acquisitions/46",
+        "new": {
+          "after": 31,
+          "answered": true,
+          "response_pdu_hex": "8302",
+          "step": "",
+          "unit": 0
+        }
+      },
+      {
+        "field": "/acquisitions/47",
+        "new": {
+          "after": 31,
+          "answered": true,
+          "response_pdu_hex": "8302",
+          "step": "",
+          "unit": 0
+        }
+      },
+      {
+        "field": "/acquisitions/48",
+        "new": {
+          "after": 38,
+          "answered": true,
+          "response_pdu_hex": "034280000065000059d9000059da000b000c000d000e000f0010ffffff850000007c0000007dfffffb2e0011001200130014ff0600000000000000000000000000000000",
+          "step": "",
+          "unit": 11
+        }
+      },
+      {
+        "field": "/acquisitions/49",
+        "new": {
+          "after": 38,
+          "answered": true,
+          "response_pdu_hex": "033c000003f3fffff80a00000bd900010002000300040015001600170018fffe123456789abc0019001a001b001c000000000009001d0000000000000000",
+          "step": "",
+          "unit": 11
+        }
       },
       {
         "field": "/publications/0/facts/1~1pv.energy.yield_day~1resource.pv_system:1",
@@ -3138,16 +4766,6 @@
         }
       },
       {
-        "field": "/outcomes/1/cycle/Children/9/Evidence",
-        "old": "WITHHELD",
-        "new": "CURRENT"
-      },
-      {
-        "field": "/outcomes/1/cycle/Children/9/Reason",
-        "old": "no_class_contract",
-        "new": "read"
-      },
-      {
         "field": "/publications/1/facts/1~1pv.energy.yield_day~1resource.pv_system:1",
         "new": {
           "kind": "quantity",
@@ -3226,193 +4844,280 @@
         }
       },
       {
-        "field": "/outcomes/2/children/9/Evidence",
-        "old": "WITHHELD",
-        "new": "CURRENT"
-      },
-      {
-        "field": "/outcomes/2/children/9/Reason",
-        "old": "no_class_contract",
-        "new": "read"
-      },
-      {
-        "field": "/publications/2/preceding_publication",
+        "field": "/sends/38",
         "new": {
-          "step": "publish-before-identity-loss",
+          "after": 16,
+          "pdu_hex": "039e490006",
+          "step": "",
+          "unit": 0
+        }
+      },
+      {
+        "field": "/sends/39",
+        "new": {
+          "after": 16,
+          "pdu_hex": "039e700004",
+          "step": "",
+          "unit": 0
+        }
+      },
+      {
+        "field": "/sends/40",
+        "new": {
+          "after": 30,
+          "pdu_hex": "037e040021",
+          "step": "",
+          "unit": 11
+        }
+      },
+      {
+        "field": "/sends/41",
+        "new": {
+          "after": 30,
+          "pdu_hex": "037e4f001e",
+          "step": "",
+          "unit": 11
+        }
+      },
+      {
+        "field": "/sends/42",
+        "new": {
+          "after": 30,
+          "pdu_hex": "039cbe0002",
+          "step": "",
+          "unit": 1
+        }
+      },
+      {
+        "field": "/sends/43",
+        "new": {
+          "after": 30,
+          "pdu_hex": "039cbe0002",
+          "step": "",
+          "unit": 2
+        }
+      },
+      {
+        "field": "/sends/44",
+        "new": {
+          "after": 30,
+          "pdu_hex": "03b9380002",
+          "step": "",
+          "unit": 1
+        }
+      },
+      {
+        "field": "/sends/45",
+        "new": {
+          "after": 30,
+          "pdu_hex": "03b9380002",
+          "step": "",
+          "unit": 2
+        }
+      },
+      {
+        "field": "/sends/46",
+        "new": {
+          "after": 31,
+          "pdu_hex": "039e490006",
+          "step": "",
+          "unit": 0
+        }
+      },
+      {
+        "field": "/sends/47",
+        "new": {
+          "after": 31,
+          "pdu_hex": "039e700004",
+          "step": "",
+          "unit": 0
+        }
+      },
+      {
+        "field": "/sends/48",
+        "new": {
+          "after": 38,
+          "pdu_hex": "037e040021",
+          "step": "",
+          "unit": 11
+        }
+      },
+      {
+        "field": "/sends/49",
+        "new": {
+          "after": 38,
+          "pdu_hex": "037e4f001e",
+          "step": "",
+          "unit": 11
+        }
+      },
+      {
+        "field": "/publications/0/published_units/1",
+        "new": 2,
+        "run": "driven"
+      }
+    ],
+    "open_comparisons": [
+      {
+        "field": "/outcomes/0/cycle/Children/9/Evidence",
+        "old": "WITHHELD",
+        "new": "CURRENT",
+        "cause": "The provider admits and reads the listed meter at unit 11 while the recording excludes it from monitoring."
+      },
+      {
+        "field": "/outcomes/0/cycle/Children/9/Reason",
+        "old": "no_class_contract",
+        "new": "read",
+        "cause": "The provider admits and reads the listed meter at unit 11 while the recording excludes it from monitoring."
+      },
+      {
+        "field": "/outcomes/1/cycle/Children/9/Evidence",
+        "old": "WITHHELD",
+        "new": "CURRENT",
+        "cause": "The provider admits and reads the listed meter at unit 11 while the recording excludes it from monitoring."
+      },
+      {
+        "field": "/outcomes/1/cycle/Children/9/Reason",
+        "old": "no_class_contract",
+        "new": "read",
+        "cause": "The provider admits and reads the listed meter at unit 11 while the recording excludes it from monitoring."
+      },
+      {
+        "field": "/outcomes/0/children",
+        "old": 0,
+        "new": 12,
+        "run": "driven",
+        "cause": "The driven guard change retains both children with unconfirmed listings while the recording reports an incomplete listing for one published unit."
+      },
+      {
+        "field": "/outcomes/0/step",
+        "old": "incomplete-listing",
+        "new": "guard-changed",
+        "run": "driven",
+        "cause": "The driven guard change retains both children with unconfirmed listings while the recording reports an incomplete listing for one published unit."
+      },
+      {
+        "field": "/outcomes/1",
+        "old": {
+          "children": [
+            {
+              "Evidence": "CURRENT",
+              "Reason": "read",
+              "UnitID": 1
+            },
+            {
+              "Evidence": "WITHHELD",
+              "Reason": "identity_mismatch",
+              "UnitID": 2
+            },
+            {
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted",
+              "UnitID": 3
+            },
+            {
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted",
+              "UnitID": 4
+            },
+            {
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted",
+              "UnitID": 5
+            },
+            {
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted",
+              "UnitID": 6
+            },
+            {
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted",
+              "UnitID": 7
+            },
+            {
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted",
+              "UnitID": 8
+            },
+            {
+              "Evidence": "WITHHELD",
+              "Reason": "no_class_contract",
+              "UnitID": 9
+            },
+            {
+              "Evidence": "WITHHELD",
+              "Reason": "no_class_contract",
+              "UnitID": 11
+            },
+            {
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted",
+              "UnitID": 19
+            },
+            {
+              "Evidence": "WITHHELD",
+              "Reason": "not_listed",
+              "UnitID": 20
+            }
+          ],
+          "step": "lose-child-identity",
+          "victim_unit": 2
+        },
+        "run": "driven",
+        "cause": "The driven guard change retains both children and ends before the recording loses a child identity."
+      },
+      {
+        "field": "/outcomes/2",
+        "old": {
+          "cycle": 5,
+          "step": "restore-child"
+        },
+        "run": "driven",
+        "cause": "The driven guard-change case ends before the recording restores a child."
+      },
+      {
+        "field": "/publications/0/step",
+        "old": "publish-incomplete",
+        "new": "publish-guard-changed",
+        "run": "driven",
+        "cause": "The driven guard change retains both children with unconfirmed listings while the recording reports an incomplete listing for one published unit."
+      },
+      {
+        "field": "/publications/1",
+        "old": {
+          "cycle_outcome": "COMPLETE",
+          "published_units": [
+            1
+          ],
+          "step": "publish-lost-child"
+        },
+        "run": "driven",
+        "cause": "The driven guard change retains both children and ends before the recording loses a child identity."
+      },
+      {
+        "field": "/publications/2",
+        "old": {
+          "cycle_outcome": "COMPLETE",
           "published_units": [
             1,
             2
+          ],
+          "step": "publish-restored"
+        },
+        "run": "driven",
+        "cause": "The driven guard-change case ends before the recording restores a child."
+      },
+      {
+        "field": "/withdrawals/0",
+        "old": {
+          "step": "publish-lost-child",
+          "withdrawn_units": [
+            2
           ]
-        }
-      },
-      {
-        "field": "/outcomes/2/preceding_cycle",
-        "new": {
-          "step": "requalify-before-identity-loss",
-          "cycle": {
-            "Cycle": 3,
-            "Outcome": "INCOMPLETE",
-            "Reason": "guard_changed",
-            "Children": [
-              {
-                "UnitID": 1,
-                "Evidence": "STALE",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 2,
-                "Evidence": "STALE",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 3,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 4,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 5,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 6,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 7,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 8,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 9,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 11,
-                "Evidence": "STALE",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 19,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 20,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              }
-            ]
-          }
-        }
-      },
-      {
-        "field": "/publications/3/preceding_publication",
-        "new": {
-          "step": "publish-before-incomplete-listing",
-          "published_units": [
-            1
-          ]
-        }
-      },
-      {
-        "field": "/outcomes/3/preceding_cycle",
-        "new": {
-          "step": "requalify-before-incomplete-listing",
-          "cycle": {
-            "Cycle": 5,
-            "Outcome": "INCOMPLETE",
-            "Reason": "guard_changed",
-            "Children": [
-              {
-                "UnitID": 1,
-                "Evidence": "STALE",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 2,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 3,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 4,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 5,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 6,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 7,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 8,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 9,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 11,
-                "Evidence": "STALE",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 19,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              },
-              {
-                "UnitID": 20,
-                "Evidence": "WITHHELD",
-                "Reason": "listing_unconfirmed"
-              }
-            ]
-          }
-        }
-      },
-      {
-        "field": "/outcomes/3/children",
-        "old": 0,
-        "new": 12
-      },
-      {
-        "field": "/outcomes/3/reason",
-        "new": "listing_unstable"
-      },
-      {
-        "field": "/outcomes/4/cycle",
-        "old": 5,
-        "new": 7
+        },
+        "run": "driven",
+        "cause": "The driven guard change retains both children and ends before the recording loses a child identity."
       }
     ]
   },
@@ -3927,7 +5632,7 @@
         }
       ]
     },
-    "exceptions": [
+    "approved_changes": [
       {
         "field": "/publications/0/facts/storage.state.soc/quantity/unit",
         "old": "unit.percent",
@@ -4002,7 +5707,9 @@
         "field": "/publications/2/facts/storage.temperature.pack/quantity/number/exponent10",
         "old": 0,
         "new": -2
-      },
+      }
+    ],
+    "additions_regression_pins": [
       {
         "field": "/publications/0/facts/storage.status.charge_direction",
         "new": {
@@ -4035,9 +5742,7 @@
             "token": "starting"
           }
         }
-      }
-    ],
-    "gaps": [
+      },
       {
         "field": "/publications/0/facts/storage.capacity.remaining",
         "new": {
@@ -4234,13 +5939,6 @@
         }
       },
       {
-        "field": "/withdrawals/0",
-        "new": {
-          "step": "publish3_soft_starting",
-          "fact": "storage.status.operating"
-        }
-      },
-      {
         "field": "/publications/3",
         "new": {
           "step": "mcp-publish4",
@@ -4365,6 +6063,213 @@
             }
           }
         }
+      },
+      {
+        "field": "/withdrawals/0",
+        "new": {
+          "step": "publish3_soft_starting",
+          "fact": "storage.status.operating"
+        }
+      },
+      {
+        "field": "/sends/16",
+        "new": {
+          "after": 4,
+          "step": "diagnostic/0070",
+          "request_adu_hex": "07030070000185b7"
+        }
+      },
+      {
+        "field": "/acquisitions/16",
+        "new": {
+          "after": 4,
+          "step": "diagnostic/0070",
+          "response_adu_hex": "07030200077186"
+        }
+      },
+      {
+        "field": "/sends/17",
+        "new": {
+          "after": 4,
+          "step": "diagnostic/0071",
+          "request_adu_hex": "070300710010147b"
+        }
+      },
+      {
+        "field": "/acquisitions/17",
+        "new": {
+          "after": 4,
+          "step": "diagnostic/0071",
+          "response_adu_hex": "0703200ce50ce60ce40ce90cee0ce30cec0ceb0cea0ce80ce70ced0cef0cf00cf10cf2e6c5"
+        }
+      },
+      {
+        "field": "/sends/18",
+        "new": {
+          "after": 4,
+          "step": "diagnostic/0081",
+          "request_adu_hex": "0703008100101448"
+        }
+      },
+      {
+        "field": "/acquisitions/18",
+        "new": {
+          "after": 4,
+          "step": "diagnostic/0081",
+          "response_adu_hex": "0703200cdf0ce000000d160cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee2f40"
+        }
+      },
+      {
+        "field": "/sends/19",
+        "new": {
+          "after": 8,
+          "step": "diagnostic/0070",
+          "request_adu_hex": "07030070000185b7"
+        }
+      },
+      {
+        "field": "/acquisitions/19",
+        "new": {
+          "after": 8,
+          "step": "diagnostic/0070",
+          "response_adu_hex": "07030200077186"
+        }
+      },
+      {
+        "field": "/sends/20",
+        "new": {
+          "after": 8,
+          "step": "diagnostic/0071",
+          "request_adu_hex": "070300710010147b"
+        }
+      },
+      {
+        "field": "/acquisitions/20",
+        "new": {
+          "after": 8,
+          "step": "diagnostic/0071",
+          "response_adu_hex": "0703200ce50ce60ce40ce90cee0ce30cec0ceb0cea0ce80ce70ced0cef0cf00cf10cf2e6c5"
+        }
+      },
+      {
+        "field": "/sends/21",
+        "new": {
+          "after": 8,
+          "step": "diagnostic/0081",
+          "request_adu_hex": "0703008100101448"
+        }
+      },
+      {
+        "field": "/acquisitions/21",
+        "new": {
+          "after": 8,
+          "step": "diagnostic/0081",
+          "response_adu_hex": "0703200cdf0ce000000d160cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee2f40"
+        }
+      },
+      {
+        "field": "/sends/22",
+        "new": {
+          "after": 12,
+          "step": "diagnostic/0070",
+          "request_adu_hex": "07030070000185b7"
+        }
+      },
+      {
+        "field": "/acquisitions/22",
+        "new": {
+          "after": 12,
+          "step": "diagnostic/0070",
+          "response_adu_hex": "07030200077186"
+        }
+      },
+      {
+        "field": "/sends/23",
+        "new": {
+          "after": 12,
+          "step": "diagnostic/0071",
+          "request_adu_hex": "070300710010147b"
+        }
+      },
+      {
+        "field": "/acquisitions/23",
+        "new": {
+          "after": 12,
+          "step": "diagnostic/0071",
+          "response_adu_hex": "0703200ce50ce60ce40ce90cee0ce30cec0ceb0cea0ce80ce70ced0cef0cf00cf10cf2e6c5"
+        }
+      },
+      {
+        "field": "/sends/24",
+        "new": {
+          "after": 12,
+          "step": "diagnostic/0081",
+          "request_adu_hex": "0703008100101448"
+        }
+      },
+      {
+        "field": "/acquisitions/24",
+        "new": {
+          "after": 12,
+          "step": "diagnostic/0081",
+          "response_adu_hex": "0703200cdf0ce000000d160cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee2f40"
+        }
+      },
+      {
+        "field": "/sends/25",
+        "new": {
+          "after": 16,
+          "step": "diagnostic/0070",
+          "request_adu_hex": "07030070000185b7"
+        }
+      },
+      {
+        "field": "/acquisitions/25",
+        "new": {
+          "after": 16,
+          "step": "diagnostic/0070",
+          "response_adu_hex": "07030200077186"
+        }
+      },
+      {
+        "field": "/sends/26",
+        "new": {
+          "after": 16,
+          "step": "diagnostic/0071",
+          "request_adu_hex": "070300710010147b"
+        }
+      },
+      {
+        "field": "/acquisitions/26",
+        "new": {
+          "after": 16,
+          "step": "diagnostic/0071",
+          "response_adu_hex": "0703200ce50ce60ce40ce90cee0ce30cec0ceb0cea0ce80ce70ced0cef0cf00cf10cf2e6c5"
+        }
+      },
+      {
+        "field": "/sends/27",
+        "new": {
+          "after": 16,
+          "step": "diagnostic/0081",
+          "request_adu_hex": "0703008100101448"
+        }
+      },
+      {
+        "field": "/acquisitions/27",
+        "new": {
+          "after": 16,
+          "step": "diagnostic/0081",
+          "response_adu_hex": "0703200cdf0ce000000d160cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee0cee2f40"
+        }
+      }
+    ],
+    "open_comparisons": [
+      {
+        "field": "/outcomes/4/request_frames_written",
+        "old": 16,
+        "new": 28,
+        "cause": "The provider reads three diagnostic windows after each of the four recorded observations."
       }
     ]
   },
@@ -5199,7 +7104,7 @@
         }
       ]
     },
-    "exceptions": [
+    "approved_changes": [
       {
         "field": "/publications/0/facts/pv.temperature.inverter/quantity/unit",
         "old": "unit.celsius",
@@ -5241,7 +7146,7 @@
         "new": "unit.joule"
       }
     ],
-    "gaps": [
+    "additions_regression_pins": [
       {
         "field": "/publications/0/facts/infrastructure.ac.voltage_line_line~1line_ab",
         "new": {
@@ -5529,24 +7434,24 @@
         }
       },
       {
-        "field": "/publications/0/facts/pv.status.fault",
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "namespace": "pv.status.fault",
-            "token": "clear",
-            "known": true
-          }
-        }
-      },
-      {
         "field": "/publications/0/facts/pv.status.derating",
         "new": {
           "kind": "symbol",
           "symbol": {
+            "known": true,
             "namespace": "pv.status.derating",
-            "token": "clear",
-            "known": true
+            "token": "clear"
+          }
+        }
+      },
+      {
+        "field": "/publications/0/facts/pv.status.fault",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.fault",
+            "token": "clear"
           }
         }
       },
@@ -5837,24 +7742,24 @@
         }
       },
       {
-        "field": "/publications/1/facts/pv.status.fault",
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "namespace": "pv.status.fault",
-            "token": "clear",
-            "known": true
-          }
-        }
-      },
-      {
         "field": "/publications/1/facts/pv.status.derating",
         "new": {
           "kind": "symbol",
           "symbol": {
+            "known": true,
             "namespace": "pv.status.derating",
-            "token": "clear",
-            "known": true
+            "token": "clear"
+          }
+        }
+      },
+      {
+        "field": "/publications/1/facts/pv.status.fault",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.fault",
+            "token": "clear"
           }
         }
       },
@@ -5947,14 +7852,15 @@
         "new": true
       },
       {
-        "field": "/withdrawals/0/facts/pv.status.fault",
+        "field": "/withdrawals/0/facts/pv.status.derating",
         "new": true
       },
       {
-        "field": "/withdrawals/0/facts/pv.status.derating",
+        "field": "/withdrawals/0/facts/pv.status.fault",
         "new": true
       }
-    ]
+    ],
+    "open_comparisons": []
   },
   {
     "name": "sunspec-generation-replacement",
@@ -8013,7 +9919,7 @@
         }
       ]
     },
-    "exceptions": [
+    "approved_changes": [
       {
         "field": "/publications/0/facts/pv.temperature.inverter/quantity/unit",
         "old": "unit.celsius",
@@ -8115,12 +10021,7 @@
         "new": "unit.joule"
       }
     ],
-    "gaps": [
-      {
-        "field": "/outcomes/3/reused",
-        "old": false,
-        "new": true
-      },
+    "additions_regression_pins": [
       {
         "field": "/publications/0/facts/infrastructure.ac.voltage_line_line~1line_ab",
         "new": {
@@ -8408,24 +10309,24 @@
         }
       },
       {
-        "field": "/publications/0/facts/pv.status.fault",
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "namespace": "pv.status.fault",
-            "token": "clear",
-            "known": true
-          }
-        }
-      },
-      {
         "field": "/publications/0/facts/pv.status.derating",
         "new": {
           "kind": "symbol",
           "symbol": {
+            "known": true,
             "namespace": "pv.status.derating",
-            "token": "clear",
-            "known": true
+            "token": "clear"
+          }
+        }
+      },
+      {
+        "field": "/publications/0/facts/pv.status.fault",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.fault",
+            "token": "clear"
           }
         }
       },
@@ -8716,24 +10617,24 @@
         }
       },
       {
-        "field": "/publications/1/facts/pv.status.fault",
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "namespace": "pv.status.fault",
-            "token": "clear",
-            "known": true
-          }
-        }
-      },
-      {
         "field": "/publications/1/facts/pv.status.derating",
         "new": {
           "kind": "symbol",
           "symbol": {
+            "known": true,
             "namespace": "pv.status.derating",
-            "token": "clear",
-            "known": true
+            "token": "clear"
+          }
+        }
+      },
+      {
+        "field": "/publications/1/facts/pv.status.fault",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.fault",
+            "token": "clear"
           }
         }
       },
@@ -9024,24 +10925,24 @@
         }
       },
       {
-        "field": "/publications/2/facts/pv.status.fault",
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "namespace": "pv.status.fault",
-            "token": "clear",
-            "known": true
-          }
-        }
-      },
-      {
         "field": "/publications/2/facts/pv.status.derating",
         "new": {
           "kind": "symbol",
           "symbol": {
+            "known": true,
             "namespace": "pv.status.derating",
-            "token": "clear",
-            "known": true
+            "token": "clear"
+          }
+        }
+      },
+      {
+        "field": "/publications/2/facts/pv.status.fault",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.fault",
+            "token": "clear"
           }
         }
       },
@@ -9332,24 +11233,24 @@
         }
       },
       {
-        "field": "/publications/3/facts/pv.status.fault",
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "namespace": "pv.status.fault",
-            "token": "clear",
-            "known": true
-          }
-        }
-      },
-      {
         "field": "/publications/3/facts/pv.status.derating",
         "new": {
           "kind": "symbol",
           "symbol": {
+            "known": true,
             "namespace": "pv.status.derating",
-            "token": "clear",
-            "known": true
+            "token": "clear"
+          }
+        }
+      },
+      {
+        "field": "/publications/3/facts/pv.status.fault",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.fault",
+            "token": "clear"
           }
         }
       },
@@ -9640,24 +11541,24 @@
         }
       },
       {
-        "field": "/publications/4/facts/pv.status.fault",
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "namespace": "pv.status.fault",
-            "token": "clear",
-            "known": true
-          }
-        }
-      },
-      {
         "field": "/publications/4/facts/pv.status.derating",
         "new": {
           "kind": "symbol",
           "symbol": {
+            "known": true,
             "namespace": "pv.status.derating",
-            "token": "clear",
-            "known": true
+            "token": "clear"
+          }
+        }
+      },
+      {
+        "field": "/publications/4/facts/pv.status.fault",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.fault",
+            "token": "clear"
           }
         }
       },
@@ -9750,11 +11651,11 @@
         "new": true
       },
       {
-        "field": "/withdrawals/0/facts/pv.status.fault",
+        "field": "/withdrawals/0/facts/pv.status.derating",
         "new": true
       },
       {
-        "field": "/withdrawals/0/facts/pv.status.derating",
+        "field": "/withdrawals/0/facts/pv.status.fault",
         "new": true
       },
       {
@@ -9846,11 +11747,11 @@
         "new": true
       },
       {
-        "field": "/withdrawals/1/facts/pv.status.fault",
+        "field": "/withdrawals/1/facts/pv.status.derating",
         "new": true
       },
       {
-        "field": "/withdrawals/1/facts/pv.status.derating",
+        "field": "/withdrawals/1/facts/pv.status.fault",
         "new": true
       },
       {
@@ -9942,12 +11843,20 @@
         "new": true
       },
       {
-        "field": "/withdrawals/2/facts/pv.status.fault",
+        "field": "/withdrawals/2/facts/pv.status.derating",
         "new": true
       },
       {
-        "field": "/withdrawals/2/facts/pv.status.derating",
+        "field": "/withdrawals/2/facts/pv.status.fault",
         "new": true
+      }
+    ],
+    "open_comparisons": [
+      {
+        "field": "/outcomes/3/reused",
+        "old": false,
+        "new": true,
+        "cause": "The binding identity survives a generation replacement in the same source epoch."
       }
     ]
   }

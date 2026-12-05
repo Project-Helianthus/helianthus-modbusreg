@@ -47,12 +47,19 @@ func decodeValue(raw json.RawMessage) (value, error) {
 // compareSession compares the five classes observed through the driver
 // contract. Served API responses belong to the separate host comparisons.
 func compareSession(caseID string, frozen, observed map[string]json.RawMessage, approved []difference) error {
-	_, err := compareWithGaps(caseID, frozen, observed, approved, nil)
-	return err
+	reported, err := reportSessionDifferences(caseID, frozen, observed, approved)
+	if err != nil {
+		return err
+	}
+	if len(reported) != 0 {
+		return fmt.Errorf("%s: unapproved difference at %s", caseID, strings.Join(reported, "; unapproved difference at "))
+	}
+	return nil
 }
 
-// Exact evidence gaps are reported independently of approved changes.
-func compareWithGaps(caseID string, frozen, observed map[string]json.RawMessage, approved, gaps []difference) ([]string, error) {
+// reportSessionDifferences checks the approved exceptions and lists all other
+// differences as observations. Only compareSession can establish parity.
+func reportSessionDifferences(caseID string, frozen, observed map[string]json.RawMessage, approved []difference) ([]string, error) {
 	classes := sessionClasses
 	changes := make(map[string][2]value)
 	for _, class := range classes {
@@ -68,15 +75,13 @@ func compareWithGaps(caseID string, frozen, observed map[string]json.RawMessage,
 			return nil, fmt.Errorf("%s: unexpected output classes: %s", caseID, strings.Join(unknown, ", "))
 		}
 	}
-	var reported []string
-	for _, gap := range gaps {
-		actual := changes[gap.field]
-		if !removeDifference(caseID, changes, gap) {
-			return nil, fmt.Errorf("%s: evidence gap changed at %s: %s → %s", caseID, gap.field, formatOperand(actual[0]), formatOperand(actual[1]))
-		}
-		reported = append(reported, fmt.Sprintf("%s: %s → %s", gap.field, formatOperand(actual[0]), formatOperand(actual[1])))
+	err := requireApprovedDifferences(caseID, changes, approved)
+	reported := make([]string, 0, len(changes))
+	for field, operands := range changes {
+		reported = append(reported, fmt.Sprintf("%s: %s → %s", field, formatOperand(operands[0]), formatOperand(operands[1])))
 	}
-	return reported, matchDifferences(caseID, changes, approved)
+	sort.Strings(reported)
+	return reported, err
 }
 
 func unknownSessionClasses(output map[string]json.RawMessage, classes []string) []string {
@@ -131,7 +136,7 @@ func jsonPointerKey(key string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
 }
 
-func matchDifferences(caseID string, changes map[string][2]value, approved []difference) error {
+func requireApprovedDifferences(caseID string, changes map[string][2]value, approved []difference) error {
 	var problems []string
 	for _, entry := range approved {
 		if entry.caseID != caseID {
@@ -140,9 +145,6 @@ func matchDifferences(caseID string, changes map[string][2]value, approved []dif
 		if !removeDifference(caseID, changes, entry) {
 			problems = append(problems, "approved difference did not match "+entry.field)
 		}
-	}
-	for field := range changes {
-		problems = append(problems, fmt.Sprintf("unapproved difference at %s: %s → %s", field, formatOperand(changes[field][0]), formatOperand(changes[field][1])))
 	}
 	if len(problems) == 0 {
 		return nil

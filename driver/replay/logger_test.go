@@ -1,9 +1,7 @@
 package replay
 
 import (
-	"context"
-	"encoding/hex"
-	"reflect"
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,184 +10,177 @@ import (
 	sem "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 )
 
-// The final logger cuts have no recorded wire exchanges. Reuse the recorded
-// inventory and monitoring replies with counter and routed-identity changes.
-func loggerContinuation(input huaweiInput) []huaweiAdditionalExchange {
-	after := len(input.Exchanges)
-	var exchanges []huaweiAdditionalExchange
-	add := func(step string, wire huaweiExchange) {
-		wire.Step = step
-		exchanges = append(exchanges, huaweiAdditionalExchange{After: after, huaweiExchange: wire})
-	}
-	counter := func(step, reply string) {
-		add(step, huaweiExchange{Unit: 0, PDU: "03fff10001", Reply: reply})
-	}
-	inventory := func(step, before, after string) {
-		counter(step, before)
-		for _, wire := range input.Exchanges {
-			if wire.Unit == 0 && strings.HasPrefix(wire.PDU, "2b0e03") {
-				add(step, wire)
-			}
-		}
-		counter(step, after)
-	}
-	identify := func(step, count string, loseChild bool) {
-		inventory(step, count, count)
-		for _, wire := range input.Exchanges {
-			if wire.Step != "refresh-identification" || (wire.Unit == 0 && wire.PDU != "2b0e0100") {
-				continue
-			}
-			if loseChild && wire.Unit == 2 {
-				if wire.PDU == "037530000f" {
-					model := make([]byte, 30)
-					copy(model, "fixture-family-conflict")
-					wire.Reply = "031e" + hex.EncodeToString(model)
-					add(step, wire)
-				}
-				continue
-			}
-			add(step, wire)
-			if wire.Unit == 0 {
-				for _, extra := range input.Additional {
-					if extra.After == 16 {
-						add(step, extra.huaweiExchange)
-					}
-				}
-			}
-		}
-		for _, wire := range input.Additional {
-			if wire.Unit == 11 && wire.After == 30 {
-				add(step, wire.huaweiExchange)
-			}
-		}
-	}
+const loggerRecordedCycles = 2
 
-	counter("requalify-before-identity-loss", "03020008")
-	identify("lose-child-identity", "03020008", true)
-	counter("requalify-before-incomplete-listing", "03020009")
-	inventory("incomplete-listing", "03020009", "0302000a")
-	identify("restore-child", "0302000a", false)
-	return exchanges
+func checkLoggerRecordedCuts(t *testing.T, fixture sessionFixture, observed replayOutput) []string {
+	t.Helper()
+	if publications, withdrawals, outcomes := len(observed.publications), len(observed.withdrawals), len(observed.outcomes); publications != loggerRecordedCycles || withdrawals != 0 || outcomes != loggerRecordedCycles {
+		t.Errorf("logger wire recording covers 2 publications, 0 withdrawals and 2 outcomes, got %d, %d and %d", publications, withdrawals, outcomes)
+	}
+	var frozen []struct{ Step string }
+	decodeReplay(t, fixture.Expected["outcomes"], &frozen)
+	var unrecorded []string
+	for index, cut := range frozen {
+		if index >= loggerRecordedCycles {
+			unrecorded = append(unrecorded, cut.Step)
+		}
+	}
+	return unrecorded
 }
 
-func recordLoggerContinuation(t *testing.T, ctx context.Context, session *replaySession, result *replayOutput) {
+func loggerExpectedCuts(t *testing.T, fixture sessionFixture) map[string]json.RawMessage {
 	t.Helper()
-	steps := []struct{ outcome, publication string }{
-		{"requalify-before-identity-loss", "publish-before-identity-loss"},
-		{"lose-child-identity", "publish-lost-child"},
-		{"requalify-before-incomplete-listing", "publish-before-incomplete-listing"},
-		{"incomplete-listing", "publish-incomplete"},
-		{"restore-child", "publish-restored"},
+	expected := replayOutput{}.classes(t)
+	expected["sends"], expected["acquisitions"] = fixture.Expected["sends"], fixture.Expected["acquisitions"]
+	for _, class := range []string{"publications", "outcomes"} {
+		var rows []json.RawMessage
+		decodeReplay(t, fixture.Expected[class], &rows)
+		expected[class] = replayJSON(t, rows[:loggerRecordedCycles])
 	}
-	prior := make(map[sem.CandidateID]sem.FactCandidate)
-	identification := session.batch(t, ctx, 0)
-	initialValues := batchFacts(t, session, identification, huaweiFactKey)
-	for _, batch := range []int{0, 1} {
-		for _, fact := range session.batch(t, ctx, batch).FactUpserts {
-			prior[fact.CandidateID] = fact
+	return expected
+}
+
+func loggerDrivenExpectations(t *testing.T, fixture sessionFixture) map[string]json.RawMessage {
+	t.Helper()
+	expected := replayOutput{}.classes(t)
+	expected["withdrawals"] = fixture.Expected["withdrawals"]
+	// Compare the driven guard change with the incomplete-listing cut. The
+	// other two cuts have no driven observation.
+	var publications, outcomes []json.RawMessage
+	decodeReplay(t, fixture.Expected["publications"], &publications)
+	decodeReplay(t, fixture.Expected["outcomes"], &outcomes)
+	expected["publications"] = replayJSON(t, []json.RawMessage{publications[3], publications[2], publications[4]})
+	expected["outcomes"] = replayJSON(t, []json.RawMessage{outcomes[3], outcomes[2], outcomes[4]})
+	return expected
+}
+
+func TestLoggerIdentifiesCutsWithoutRecordedWire(t *testing.T) {
+	for _, fixture := range loadSessions(t) {
+		if fixture.Name == "logger-tcp" {
+			observed := replayOutput{publications: make([]any, 2), outcomes: make([]any, 2)}
+			got := checkLoggerRecordedCuts(t, fixture, observed)
+			want := []string{"lose-child-identity", "incomplete-listing", "restore-child"}
+			if !slices.Equal(got, want) {
+				t.Fatalf("cuts without recorded wire: got %v, want %v", got, want)
+			}
+			return
 		}
 	}
-	var precedingOutcome, precedingPublication map[string]any
-	for i, step := range steps {
-		cycle := i + 3
-		native := waitHuaweiCycle(t, ctx, session, cycle)
-		batch := session.batch(t, ctx, cycle-1)
-		if native.Outcome == "INCOMPLETE" {
-			checkRetainedReceipts(t, batch.FactUpserts, prior, true)
-		}
-		published, withdrawn, values := loggerCut(t, session, batch, prior)
-		checkLoggerCutValues(t, step.publication, published, initialValues, values)
-		publication := map[string]any{"step": step.publication, "published_units": published}
-		outcome := map[string]any{"step": step.outcome}
-		if len(withdrawn) != 0 {
-			result.withdrawals = append(result.withdrawals, map[string]any{"step": step.publication, "withdrawn_units": withdrawn})
-		}
-		switch step.outcome {
-		case "requalify-before-identity-loss", "requalify-before-incomplete-listing":
-			outcome["cycle"] = native
-			precedingOutcome, precedingPublication = outcome, publication
+	t.Fatal("missing logger session")
+}
+
+func TestLoggerWireRecordingRejectsSyntheticContinuation(t *testing.T) {
+	t.Parallel()
+	for _, fixture := range loadSessions(t) {
+		if fixture.Name != "logger-tcp" {
 			continue
-		case "lose-child-identity":
-			outcome["children"] = native.Children
-			for _, child := range native.Children {
-				if child.Evidence == "WITHHELD" && child.Reason == "identity_mismatch" {
-					outcome["victim_unit"] = child.UnitID
-				}
-			}
-		case "incomplete-listing":
-			outcome["cycle_outcome"], outcome["children"] = native.Outcome, len(native.Children)
-			outcome["reason"] = native.Reason
-		case "restore-child":
-			outcome["cycle"] = native.Cycle
 		}
-		publication["cycle_outcome"] = native.Outcome
-		if precedingOutcome != nil {
-			outcome["preceding_cycle"] = precedingOutcome
-			publication["preceding_publication"] = precedingPublication
-			precedingOutcome, precedingPublication = nil, nil
+		var input huaweiInput
+		decodeReplay(t, fixture.Input, &input)
+		if err := checkHuaweiWireRecording(t, fixture, input.Exchanges); err != nil {
+			t.Fatal(err)
 		}
-		result.outcomes = append(result.outcomes, outcome)
-		result.publications = append(result.publications, publication)
-		t.Logf("%s: cycle %d %s %s, published units %v, withdrawn units %v", step.outcome, cycle, native.Outcome, native.Reason, published, withdrawn)
+		synthetic := input.Exchanges[0]
+		synthetic.Step = "lose-child-identity"
+		synthetic.Reply = "03020008"
+		err := checkHuaweiWireRecording(t, fixture, append(input.Exchanges, synthetic))
+		if err == nil || !strings.Contains(err.Error(), "/sends/38") || !strings.Contains(err.Error(), "/acquisitions/38") {
+			t.Fatalf("synthetic continuation must be rejected against the frozen wire: %v", err)
+		}
+		mutated := append([]huaweiExchange(nil), input.Exchanges...)
+		mutated[0].Reply = synthetic.Reply
+		err = checkHuaweiWireRecording(t, fixture, mutated)
+		if err == nil || !strings.Contains(err.Error(), "/acquisitions/0/response_pdu_hex") {
+			t.Fatalf("rewritten response must be rejected against the frozen wire: %v", err)
+		}
+		return
 	}
+	t.Fatal("missing logger session")
 }
 
-func loggerCut(t *testing.T, session *replaySession, batch sem.PublicationBatch, candidates map[sem.CandidateID]sem.FactCandidate) ([]int, []int, map[string]any) {
+func loggerCounterChange(t *testing.T, exchanges []huaweiExchange) []huaweiExchange {
 	t.Helper()
-	session.mu.Lock()
-	defer session.mu.Unlock()
-	units := func(facts map[sem.CandidateID]sem.FactCandidate) []int {
-		result := []int{}
-		for _, fact := range facts {
-			unit, _, _ := strings.Cut(huaweiFactKey(fact, session.resources), "/")
-			if unit == "plant" {
-				continue
-			}
-			value, err := strconv.Atoi(unit)
-			if err != nil {
-				t.Fatalf("cannot identify logger unit for candidate %s: %v", fact.CandidateID, err)
-			}
-			if !slices.Contains(result, value) {
-				result = append(result, value)
-			}
+	for index, exchange := range exchanges {
+		if exchange.Step == "refresh-guard-held-child-timeout" {
+			exchange.Step = "guard-changed"
+			exchange.Reply = "03020008"
+			return append(exchanges[:index:index], exchange)
 		}
-		slices.Sort(result)
-		return result
 	}
-	withdrawals := make(map[sem.CandidateID]sem.FactCandidate)
-	for _, id := range batch.FactWithdrawals {
-		fact, ok := candidates[id]
-		if !ok {
-			t.Fatalf("unknown withdrawn candidate %s", id)
-		}
-		withdrawals[id] = fact
-		delete(candidates, id)
-	}
-	for _, fact := range batch.FactUpserts {
-		candidates[fact.CandidateID] = fact
-	}
-	facts := make([]sem.FactCandidate, 0, len(candidates))
-	for _, fact := range candidates {
-		facts = append(facts, fact)
-	}
-	return units(candidates), units(withdrawals), factValues(t, facts, session.resources, huaweiFactKey)
+	t.Fatal("logger refresh guard is missing")
+	return nil
 }
 
-func checkLoggerCutValues(t *testing.T, step string, units []int, initial, observed map[string]any) {
+func recordLoggerCounterChange(t *testing.T, result *replayOutput, session *replaySession, batch sem.PublicationBatch,
+	prior map[sem.CandidateID]sem.FactCandidate, native huaweiCycle, step string,
+) {
 	t.Helper()
-	// Each recorded logger cut keeps the identification values of the units
-	// it publishes. TestRecordedSessions compares the identification values
-	// against the recording and checks the published unit set at every cut.
-	expected := make(map[string]any)
-	for _, unit := range units {
-		prefix := strconv.Itoa(unit) + "/"
-		for key, value := range initial {
-			if strings.HasPrefix(key, prefix) {
-				expected[key] = value
-			}
+	if native.Outcome != "INCOMPLETE" || native.Reason != "guard_changed" {
+		t.Fatalf("driven counter change: %+v", native)
+	}
+	for _, unit := range []byte{1, 2} {
+		want := huaweiChild{UnitID: unit, Evidence: "STALE", Reason: "listing_unconfirmed"}
+		if !slices.Contains(native.Children, want) {
+			t.Fatalf("changed counter cycle did not retain unit %d: %+v", unit, native.Children)
 		}
 	}
-	if !reflect.DeepEqual(expected, observed) {
-		t.Errorf("%s changed the recorded values of the remaining children", step)
+	checkRetainedReceipts(t, batch.FactUpserts, prior, true)
+	pubUnits := make(map[int]bool)
+	for key := range batchFacts(t, session, batch, huaweiFactKey) {
+		prefix, _, _ := strings.Cut(key, "/")
+		unit, err := strconv.Atoi(prefix)
+		if err != nil {
+			t.Fatalf("driven publication has no child unit: %s", key)
+		}
+		pubUnits[unit] = true
 	}
+	units := make([]int, 0, len(pubUnits))
+	for unit := range pubUnits {
+		units = append(units, unit)
+	}
+	slices.Sort(units)
+	result.outcomes = append(result.outcomes, map[string]any{"step": step, "children": len(native.Children), "cycle_outcome": native.Outcome})
+	result.publications = append(result.publications, map[string]any{
+		"step": "publish-" + step, "cycle_outcome": native.Outcome, "published_units": units,
+	})
+	t.Logf("driven %s: %s %s, %d published candidates", step, native.Outcome, native.Reason, len(batch.FactUpserts))
+}
+
+func checkLoggerCounterChange(t *testing.T, session *replaySession) {
+	t.Helper()
+	for _, batch := range session.batches {
+		if len(batch.FactWithdrawals) != 0 {
+			t.Fatalf("changed counter withdrew %v", batch.FactWithdrawals)
+		}
+	}
+	units := map[string]bool{}
+	for _, fact := range session.facts {
+		unit, _, _ := strings.Cut(huaweiFactKey(fact, session.resources), "/")
+		units[unit] = true
+	}
+	if !units["1"] || !units["2"] {
+		t.Fatalf("changed counter lost a child publication: %v", units)
+	}
+	t.Log("driven listing counter change retained both children without withdrawal")
+}
+
+func TestLoggerDrivenCounterChangeRetainsChildren(t *testing.T) {
+	t.Parallel()
+	for _, fixture := range loadSessions(t) {
+		if fixture.Name == "logger-tcp" {
+			input := recordedHuaweiInput(t, fixture)
+			input.Exchanges = loggerCounterChange(t, input.Exchanges)
+			// A changed guard returns before the second cycle's monitoring reads.
+			input.Additional = slices.DeleteFunc(input.Additional, func(exchange huaweiAdditionalExchange) bool {
+				return exchange.After >= len(input.Exchanges)
+			})
+			observed := runHuaweiReplay(t, fixture.Name, input, huaweiDriven)
+			// The first cycle warms up the instance. The driven guard change
+			// is compared to the later publication and outcome cuts only.
+			continuation := replayOutput{publications: observed.publications[1:], outcomes: observed.outcomes[1:]}
+			compareFixture(t, fixture, "driven", loggerDrivenExpectations(t, fixture), continuation)
+			return
+		}
+	}
+	t.Fatal("missing logger session")
 }

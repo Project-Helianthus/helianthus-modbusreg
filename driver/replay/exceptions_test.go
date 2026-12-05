@@ -2,6 +2,7 @@ package replay
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -93,19 +94,110 @@ func TestSessionComparisonReportsExactEvidenceGap(t *testing.T) {
 	const session = "logger-tcp"
 	frozen := comparisonOutput(`[{"temperature":0}]`)
 	observed := comparisonOutput(`[{"temperature":0,"energy":42}]`)
-	gap := difference{session, "/publications/0/energy", nil, json.RawMessage(`42`)}
-	reported, err := compareWithGaps(session, frozen, observed, nil, []difference{gap})
+	reported, err := reportSessionDifferences(session, frozen, observed, nil)
 	if err != nil || len(reported) != 1 || reported[0] != "/publications/0/energy: (absent) → 42" {
 		t.Fatalf("reported %q, err %v", reported, err)
 	}
 	withAdditional := comparisonOutput(`[{"temperature":1,"energy":42}]`)
-	if _, err := compareWithGaps(session, frozen, withAdditional, nil, []difference{gap}); err == nil ||
+	if err := compareSession(session, frozen, withAdditional, nil); err == nil ||
 		!strings.Contains(err.Error(), "/publications/0/temperature") {
 		t.Fatalf("the gap also covered the additional change: %v", err)
 	}
 	wrongGap := comparisonOutput(`[{"temperature":0,"energy":43}]`)
-	if _, err := compareWithGaps(session, frozen, wrongGap, nil, []difference{gap}); err == nil ||
+	if err := compareSession(session, frozen, wrongGap, nil); err == nil ||
 		!strings.Contains(err.Error(), "(absent) → 43") {
 		t.Fatalf("the gap also covered a different value: %v", err)
+	}
+}
+
+func TestSessionObservationsDoNotEstablishParity(t *testing.T) {
+	const session = "logger-tcp"
+	frozen := comparisonOutput(`[{"temperature":0}]`)
+	observed := comparisonOutput(`[{"temperature":273.15,"energy":42}]`)
+	approved := []difference{{session, "/publications/0/temperature", json.RawMessage(`0`), json.RawMessage(`273.15`)}}
+	reported, err := reportSessionDifferences(session, frozen, observed, approved)
+	if err != nil || len(reported) != 1 || reported[0] != "/publications/0/energy: (absent) → 42" {
+		t.Fatalf("observations: %v, %v", reported, err)
+	}
+	if err := compareSession(session, frozen, observed, approved); err == nil {
+		t.Fatal("an observation outside the approved exceptions established parity")
+	}
+	if _, err := reportSessionDifferences(session, frozen, observed, nil); err != nil {
+		t.Fatalf("reporting unapproved observations: %v", err)
+	}
+	if _, err := reportSessionDifferences(session, frozen, frozen, approved); err == nil {
+		t.Fatal("reporting did not check the approved temperature change")
+	}
+}
+
+func TestSessionFixtureRejectsGapAllowlist(t *testing.T) {
+	const fixture = `[{"name":"logger-tcp","input":{},"expected":{},"approved_changes":[],"additions_regression_pins":[],"open_comparisons":[],"gaps":[{"field":"/sends/38","new":{"unit":1}}]}]`
+	if _, err := decodeSessionFixtures([]byte(fixture)); err == nil || !strings.Contains(err.Error(), `unknown field "gaps"`) {
+		t.Fatalf("fixture accepted a gap allowlist: %v", err)
+	}
+}
+
+func TestSessionFixtureRequiresOpenComparisonCause(t *testing.T) {
+	const fixture = `[{"name":"logger-tcp","input":{},"expected":{},"approved_changes":[],"additions_regression_pins":[],"open_comparisons":[{"field":"/outcomes/0","old":false,"new":true}]}]`
+	if _, err := decodeSessionFixtures([]byte(fixture)); err == nil || !strings.Contains(err.Error(), "cause") {
+		t.Fatalf("fixture accepted an open comparison without a cause: %v", err)
+	}
+}
+
+func TestSessionFixtureRequiresEveryListedDifference(t *testing.T) {
+	const data = `[{"name":"dongle-tcp","input":{},"expected":{},
+		"approved_changes":[{"field":"/publications/0/temperature","old":0,"new":273.15,"run":"full"}],
+		"additions_regression_pins":[{"field":"/publications/0/energy","new":42,"run":"full"}],
+		"open_comparisons":[{"field":"/publications/0/reused","old":false,"new":true,"run":"full","cause":"The binding is reused."}]}]`
+	fixtures, err := decodeSessionFixtures([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := fixtures[0]
+	frozen := comparisonOutput(`[{"temperature":0,"reused":false}]`)
+	observed := comparisonOutput(`[{"temperature":273.15,"energy":42,"reused":true}]`)
+	listed, counts := fixture.differences("full")
+	if counts != [3]int{1, 1, 1} {
+		t.Fatalf("got list counts %v", counts)
+	}
+	if err := compareSession(fixture.Name, frozen, observed, listed); err != nil {
+		t.Fatal(err)
+	}
+	for _, changed := range []string{
+		`[{"temperature":273.15,"reused":true}]`,
+		`[{"temperature":273.15,"energy":43,"reused":true}]`,
+		`[{"temperature":273.15,"energy":42,"reused":false}]`,
+		`[{"temperature":273.15,"energy":42,"reused":true,"unexpected":0}]`,
+	} {
+		if err := compareSession(fixture.Name, frozen, comparisonOutput(changed), listed); err == nil {
+			t.Errorf("accepted changed observation %s", changed)
+		}
+	}
+	if listed, _ := fixture.differences("default"); len(listed) != 0 {
+		t.Fatalf("full-run differences applied to the default run: %v", listed)
+	}
+}
+
+func TestDongleStartupKeepsSupplementalWirePositions(t *testing.T) {
+	wire := make([]json.RawMessage, dongleStartupExchanges)
+	for index := range wire {
+		wire[index] = json.RawMessage(`"recorded"`)
+	}
+	frozen := comparisonOutput(`[]`)
+	observed := comparisonOutput(`[]`)
+	for _, class := range []string{"sends", "acquisitions"} {
+		frozen[class] = replayJSON(t, append(wire, json.RawMessage(`"skipped"`)))
+		observed[class] = replayJSON(t, append(wire, json.RawMessage(`"supplemental"`)))
+	}
+	compareDongleStartupPositions(t, frozen, observed)
+	diff, err := reportSessionDifferences("dongle-tcp", frozen, observed, nil)
+	want := []string{
+		`/acquisitions/18: "skipped" → (absent)`,
+		`/acquisitions/19: (absent) → "supplemental"`,
+		`/sends/18: "skipped" → (absent)`,
+		`/sends/19: (absent) → "supplemental"`,
+	}
+	if err != nil || !slices.Equal(diff, want) {
+		t.Fatalf("wire differences = %v, %v, want %v", diff, err, want)
 	}
 }

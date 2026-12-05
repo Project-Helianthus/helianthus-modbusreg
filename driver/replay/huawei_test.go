@@ -3,6 +3,7 @@ package replay
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -47,24 +48,71 @@ type huaweiCycle struct {
 	Children        []huaweiChild
 }
 
-func replayHuawei(t *testing.T, fixture sessionFixture, changeCounter bool) (replayOutput, []difference) {
+func checkHuaweiWireRecording(t *testing.T, fixture sessionFixture, exchanges []huaweiExchange) error {
+	t.Helper()
+	var wire replayOutput
+	for _, exchange := range exchanges {
+		recordHuawei(&wire, exchange)
+	}
+	frozen := replayOutput{}.classes(t)
+	frozen["sends"] = fixture.Expected["sends"]
+	frozen["acquisitions"] = fixture.Expected["acquisitions"]
+	return compareSession(fixture.Name, frozen, wire.classes(t), nil)
+}
+
+func recordedHuaweiInput(t *testing.T, fixture sessionFixture) huaweiInput {
 	t.Helper()
 	var input huaweiInput
 	decodeReplay(t, fixture.Input, &input)
+	if err := checkHuaweiWireRecording(t, fixture, input.Exchanges); err != nil {
+		t.Fatal(err)
+	}
+	return input
+}
+
+type huaweiRun int
+
+const (
+	huaweiRecorded huaweiRun = iota
+	huaweiStartupWire
+	huaweiDriven
+)
+
+const dongleStartupExchanges = 18
+
+func compareDongleStartupPositions(t *testing.T, expected, observed map[string]json.RawMessage) {
+	t.Helper()
+	for _, class := range []string{"sends", "acquisitions"} {
+		var frozen, actual []json.RawMessage
+		decodeReplay(t, expected[class], &frozen)
+		decodeReplay(t, observed[class], &actual)
+		// Keep supplemental rows after the whole recorded sequence so they
+		// cannot occupy the positions of skipped recorded exchanges.
+		expected[class] = replayJSON(t, huaweiWirePositions(frozen, len(frozen), len(frozen)))
+		observed[class] = replayJSON(t, huaweiWirePositions(actual, dongleStartupExchanges, len(frozen)))
+	}
+}
+
+func huaweiWirePositions(rows []json.RawMessage, prefix, recorded int) map[int]json.RawMessage {
+	positions := make(map[int]json.RawMessage, len(rows))
+	for index, row := range rows {
+		position := index
+		if index >= prefix {
+			position += recorded - prefix
+		}
+		positions[position] = row
+	}
+	return positions
+}
+
+func runHuaweiReplay(t *testing.T, name string, input huaweiInput, run huaweiRun) replayOutput {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var result, extraWire replayOutput
 	var mu sync.Mutex
 	var index, additional int
-	if changeCounter {
-		input.Exchanges = loggerCounterChange(t, input.Exchanges)
-		// The changed guard returns before the second cycle's monitoring reads.
-		input.Additional = slices.DeleteFunc(input.Additional, func(exchange huaweiAdditionalExchange) bool {
-			return exchange.After >= len(input.Exchanges)
-		})
-	} else if fixture.Name == "logger-tcp" {
-		input.Additional = append(input.Additional, loggerContinuation(input)...)
-	}
+	startupReached := false
 	listener := replayTCP(t, func(peer net.Conn) (serveErr error) {
 		defer func() {
 			if serveErr != nil {
@@ -81,10 +129,18 @@ func replayHuawei(t *testing.T, fixture sessionFixture, changeCounter bool) (rep
 			}
 			wire := huaweiExchange{Unit: header[6], PDU: hex.EncodeToString(pdu)}
 			mu.Lock()
+			if run == huaweiStartupWire && index == dongleStartupExchanges {
+				// Arrival of the next request confirms the last selected reply
+				// was consumed. End startup before answering the next window.
+				startupReached = true
+				mu.Unlock()
+				cancel()
+				return nil
+			}
 			isAdditional := additional < len(input.Additional) && input.Additional[additional].After == index
 			if !isAdditional && index == len(input.Exchanges) {
 				mu.Unlock()
-				return fmt.Errorf("%s unexpected exchange after recorded sequence: unit %d PDU %s", fixture.Name, wire.Unit, wire.PDU)
+				return fmt.Errorf("%s unexpected exchange after recorded sequence: unit %d PDU %s", name, wire.Unit, wire.PDU)
 			}
 			var expected huaweiExchange
 			if isAdditional {
@@ -95,7 +151,7 @@ func replayHuawei(t *testing.T, fixture sessionFixture, changeCounter bool) (rep
 			if wire.Unit != expected.Unit || wire.PDU != expected.PDU {
 				mu.Unlock()
 				return fmt.Errorf("%s exchange %d: want unit %d PDU %s, got unit %d PDU %s",
-					fixture.Name, index, expected.Unit, expected.PDU, wire.Unit, wire.PDU)
+					name, index, expected.Unit, expected.PDU, wire.Unit, wire.PDU)
 			}
 			wire.Step, wire.Reply = expected.Step, expected.Reply
 			if isAdditional {
@@ -119,85 +175,73 @@ func replayHuawei(t *testing.T, fixture sessionFixture, changeCounter bool) (rep
 		}
 	})
 
-	cfg := tcpConfig(t, listener, fixture.Name, map[string]any{"family": input.Family, "label": input.Label,
+	cfg := tcpConfig(t, listener, name, map[string]any{"family": input.Family, "label": input.Label,
 		"units": input.Units, "pacing": tcpPacing(time.Second),
 		"pv": map[string]any{"system": "pv", "freshness": replayFreshness()}})
+	if run == huaweiStartupWire {
+		session, _, err := tryStartReplay(t, ctx, cfg, "epoch:huawei", 1)
+		mu.Lock()
+		defer mu.Unlock()
+		if !startupReached || !errors.Is(err, context.Canceled) {
+			t.Fatalf("startup wire cut: matched %d exchanges, stopped with %v", index, err)
+		}
+		if len(session.batches) != 0 || session.reader("last-cycle") != nil {
+			t.Fatal("startup wire cut unexpectedly completed an identification cycle")
+		}
+		result.sends = append(result.sends, extraWire.sends...)
+		result.acquisitions = append(result.acquisitions, extraWire.acquisitions...)
+		t.Logf("default reached startup wire exchange %d of %d (+%d supplemental); identification publication, guard-held and child-timeout cycles not reached in the default run",
+			index, len(input.Exchanges), additional)
+		return result
+	}
+
 	session, stop := startReplay(t, ctx, cfg, "epoch:huawei", 1)
-	var expectedBatches int
-	if fixture.Name == "dongle-tcp" {
-		expectedBatches = 3
-		recordHuaweiRefreshes(t, ctx, session, &result, []string{
-			"refresh-identification", "refresh-guard-held", "refresh-child-timeout",
-		}, false)
-	} else {
-		expectedBatches = 2
-		recordHuaweiRefreshes(t, ctx, session, &result, []string{
-			"refresh-identification", "refresh-guard-held-child-timeout",
-		}, changeCounter)
-		if !changeCounter {
-			expectedBatches = 7
-			recordLoggerContinuation(t, ctx, session, &result)
+	var steps []string
+	for _, exchange := range input.Exchanges {
+		if len(steps) == 0 || steps[len(steps)-1] != exchange.Step {
+			steps = append(steps, exchange.Step)
 		}
 	}
+	recordHuaweiRefreshes(t, ctx, session, &result, steps, run)
 	if report := stop(); !report.Confirmed || report.Err != nil {
 		t.Fatalf("stop: %+v", report)
 	}
-	if got := len(session.batches); got != expectedBatches {
-		t.Errorf("committed %d Huawei publication batches, want %d", got, expectedBatches)
+	if got := len(session.batches); got != len(steps) {
+		t.Errorf("committed %d Huawei publication batches, want %d", got, len(steps))
 	}
-	if changeCounter {
+	if run == huaweiDriven {
 		checkLoggerCounterChange(t, session)
 	}
 	mu.Lock()
 	defer mu.Unlock()
 	wantExchanges := len(input.Exchanges)
 	if index != wantExchanges {
-		t.Errorf("matched %d/%d selected recorded exchanges", index, wantExchanges)
+		t.Errorf("matched %d/%d selected exchanges", index, wantExchanges)
 	}
 	if additional != len(input.Additional) {
 		t.Errorf("matched %d/%d additional wire exchanges", additional, len(input.Additional))
 	}
-	t.Logf("%d recorded exchanges and %d ordered additional exchanges matched", index, additional)
+	if run == huaweiDriven {
+		t.Logf("driven logger counter-change scenario matched %d exchanges including warmup, plus %d supplemental exchanges", index, additional)
+	} else {
+		t.Logf("%d recorded exchanges and %d ordered additional exchanges matched", index, additional)
+	}
 
-	gaps := huaweiWireGaps(t, fixture.Name, wantExchanges, input.Additional)
 	result.sends = append(result.sends, extraWire.sends...)
 	result.acquisitions = append(result.acquisitions, extraWire.acquisitions...)
-	return result, gaps
+	return result
 }
 
-func loggerCounterChange(t *testing.T, exchanges []huaweiExchange) []huaweiExchange {
-	t.Helper()
-	for index, exchange := range exchanges {
-		if exchange.Step == "refresh-guard-held-child-timeout" {
-			exchange.Step = "guard-changed"
-			exchange.Reply = "03020008"
-			return append(exchanges[:index:index], exchange)
-		}
-	}
-	t.Fatal("logger refresh guard is missing")
-	return nil
-}
-
-func recordHuaweiRefreshes(t *testing.T, ctx context.Context, session *replaySession, result *replayOutput, steps []string, changeCounter bool) {
+func recordHuaweiRefreshes(t *testing.T, ctx context.Context, session *replaySession, result *replayOutput, steps []string, run huaweiRun) {
 	t.Helper()
 	var prior map[sem.CandidateID]sem.FactCandidate
 	for i, step := range steps {
 		native := waitHuaweiCycle(t, ctx, session, i+1)
-		if changeCounter && i == 1 {
-			if native.Outcome != "INCOMPLETE" || native.Reason != "guard_changed" {
-				t.Fatalf("changed counter cycle: %+v", native)
-			}
-			for _, unit := range []byte{1, 2} {
-				want := huaweiChild{UnitID: unit, Evidence: "STALE", Reason: "listing_unconfirmed"}
-				if !slices.Contains(native.Children, want) {
-					t.Fatalf("changed counter cycle did not retain unit %d: %+v", unit, native.Children)
-				}
-			}
-			batch := session.batch(t, ctx, i)
-			checkRetainedReceipts(t, batch.FactUpserts, prior, true)
+		batch := session.batch(t, ctx, i)
+		if run == huaweiDriven && i == 1 {
+			recordLoggerCounterChange(t, result, session, batch, prior, native, step)
 			return
 		}
-		batch := session.batch(t, ctx, i)
 		result.outcomes = append(result.outcomes, map[string]any{"step": step, "cycle": native})
 		values := batchFacts(t, session, batch, huaweiFactKey)
 		result.publications = append(result.publications, map[string]any{"step": "publish-" + strings.TrimPrefix(step, "refresh-"), "facts": values})
@@ -238,35 +282,6 @@ func waitHuaweiCycle(t *testing.T, ctx context.Context, session *replaySession, 
 	}
 }
 
-func checkLoggerCounterChange(t *testing.T, session *replaySession) {
-	t.Helper()
-	for _, batch := range session.batches {
-		if len(batch.FactWithdrawals) != 0 {
-			t.Fatalf("changed counter withdrew %v", batch.FactWithdrawals)
-		}
-	}
-	units := map[string]bool{}
-	for _, fact := range session.facts {
-		unit, _, _ := strings.Cut(huaweiFactKey(fact, session.resources), "/")
-		units[unit] = true
-	}
-	if !units["1"] || !units["2"] {
-		t.Fatalf("changed counter lost a child publication: %v", units)
-	}
-	t.Log("changed listing counter retained both children without withdrawal")
-}
-
-func TestLoggerCounterChangeRetainsChildren(t *testing.T) {
-	t.Parallel()
-	for _, fixture := range loadSessions(t) {
-		if fixture.Name == "logger-tcp" {
-			replayHuawei(t, fixture, true)
-			return
-		}
-	}
-	t.Fatal("missing logger session")
-}
-
 func recordHuawei(result *replayOutput, wire huaweiExchange) {
 	result.sends = append(result.sends, map[string]any{"step": wire.Step, "unit": wire.Unit, "pdu_hex": wire.PDU})
 	result.acquisitions = append(result.acquisitions, map[string]any{"step": wire.Step, "unit": wire.Unit,
@@ -285,29 +300,6 @@ func recordAdditionalHuawei(result *replayOutput, wire huaweiAdditionalExchange)
 	})
 }
 
-func huaweiWireGaps(t *testing.T, name string, recorded int, script []huaweiAdditionalExchange) []difference {
-	t.Helper()
-	var gaps []difference
-	for i, wire := range script {
-		gaps = append(gaps,
-			difference{name, fmt.Sprintf("/sends/%d", recorded+i), nil, replayJSON(t, struct {
-				After int    `json:"after"`
-				Step  string `json:"step"`
-				Unit  byte   `json:"unit"`
-				PDU   string `json:"pdu_hex"`
-			}{wire.After, wire.Step, wire.Unit, wire.PDU})},
-			difference{name, fmt.Sprintf("/acquisitions/%d", recorded+i), nil, replayJSON(t, struct {
-				After    int    `json:"after"`
-				Step     string `json:"step"`
-				Unit     byte   `json:"unit"`
-				Answered bool   `json:"answered"`
-				PDU      string `json:"response_pdu_hex"`
-			}{wire.After, wire.Step, wire.Unit, wire.Reply != "", wire.Reply})},
-		)
-	}
-	return gaps
-}
-
 func TestHuaweiAdditionalExchangesCompared(t *testing.T) {
 	t.Parallel()
 	const name = "logger-tcp"
@@ -315,22 +307,34 @@ func TestHuaweiAdditionalExchangesCompared(t *testing.T) {
 		Step: "restore-child", Unit: 2, PDU: "037d000010", Reply: "8302",
 	}}
 	frozen := replayOutput{}.classes(t)
-	gaps := huaweiWireGaps(t, name, 0, []huaweiAdditionalExchange{wire})
-	if _, err := compareWithGaps(name, frozen, frozen, nil, gaps); err == nil {
+	expected := replayOutput{}.classes(t)
+	expected["sends"] = []byte(`[{"after":0,"pdu_hex":"037d000010","step":"restore-child","unit":2}]`)
+	expected["acquisitions"] = []byte(`[{"after":0,"answered":true,"response_pdu_hex":"8302","step":"restore-child","unit":2}]`)
+	if err := compareSession(name, expected, frozen, nil); err == nil {
 		t.Fatal("omitting the supplemental exchange passed comparison")
 	}
 
 	var observed replayOutput
 	recordAdditionalHuawei(&observed, wire)
-	reported, err := compareWithGaps(name, frozen, observed.classes(t), nil, gaps)
-	if err != nil || len(reported) != 2 {
+	if err := compareSession(name, expected, observed.classes(t), nil); err != nil {
+		t.Fatal(err)
+	}
+	reported, err := reportSessionDifferences(name, frozen, observed.classes(t), nil)
+	want := []string{
+		`/acquisitions/0: (absent) → {"after":0,"answered":true,"response_pdu_hex":"8302","step":"restore-child","unit":2}`,
+		`/sends/0: (absent) → {"after":0,"pdu_hex":"037d000010","step":"restore-child","unit":2}`,
+	}
+	if err != nil || !slices.Equal(reported, want) {
 		t.Fatalf("reporting supplemental send and acquisition: %v, %v", reported, err)
+	}
+	if err := compareSession(name, frozen, observed.classes(t), nil); err == nil {
+		t.Fatal("supplemental exchanges established parity with the recording")
 	}
 	observed = replayOutput{}
 	wire.Reply = "8303"
 	recordAdditionalHuawei(&observed, wire)
-	if _, err := compareWithGaps(name, frozen, observed.classes(t), nil, gaps); err == nil ||
-		!strings.Contains(err.Error(), "/acquisitions/0") {
+	if err := compareSession(name, expected, observed.classes(t), nil); err == nil ||
+		!strings.Contains(err.Error(), "/acquisitions/0/response_pdu_hex") {
 		t.Fatalf("changed supplemental response passed comparison: %v", err)
 	}
 }

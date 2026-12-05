@@ -1,13 +1,15 @@
 package replay
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -37,9 +39,9 @@ type rtuInput struct {
 }
 
 type rtuObservation struct {
-	output     replayOutput
-	diagnostic []rtuExchange
-	err        error
+	output          replayOutput
+	diagnosticCount int
+	err             error
 }
 
 func replayRS485(t *testing.T, fixture sessionFixture) replayOutput {
@@ -78,6 +80,7 @@ func replayRS485(t *testing.T, fixture sessionFixture) replayOutput {
 	var out replayOutput
 	out.outcomes = append(out.outcomes, map[string]any{"step": "runtime-start", "unit": config.UnitID, "configured_driver_generation": 1})
 	var operatingID sem.CandidateID
+	var lastTemperature sem.FactCandidate
 	var index int
 	for _, step := range input.Steps {
 		switch step.Kind {
@@ -92,6 +95,9 @@ func replayRS485(t *testing.T, fixture sessionFixture) replayOutput {
 			batch := session.batch(t, ctx, index)
 			values := batchFacts(t, session, batch, storageFactKey)
 			for _, fact := range batch.FactUpserts {
+				if fact.Key.FactID == "storage.temperature.pack" {
+					lastTemperature = fact
+				}
 				if fact.Key.FactID == "storage.status.operating" {
 					if operatingID != "" && operatingID != fact.CandidateID {
 						t.Fatalf("%s: operating candidate changed identity", step.Name)
@@ -113,39 +119,91 @@ func replayRS485(t *testing.T, fixture sessionFixture) replayOutput {
 			}
 			index++
 		case "retained-current", "current-at":
-			// A detached contract member is available here without an RTU send.
-			read := session.reader("temperature_celsius")
-			if read == nil {
-				t.Fatal("temperature_celsius is absent from the detached namespace")
-			}
-			if _, err := read(ctx); err != nil {
-				t.Fatal(err)
-			}
+			assertRetainedStorageTemperature(t, session, step.Name, lastTemperature)
 		default:
 			t.Fatalf("unexpected RTU step %q", step.Kind)
 		}
 	}
 	stop()
+	var diagnosticCount int
 	select {
 	case wire := <-finished:
 		if wire.err != nil {
 			t.Fatal(wire.err)
 		}
 		out.sends, out.acquisitions = wire.output.sends, wire.output.acquisitions
-		t.Logf("%d additional diagnostic requests and replies", len(wire.diagnostic))
+		diagnosticCount = wire.diagnosticCount
+		t.Logf("%d additional diagnostic requests and replies", diagnosticCount)
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
 	out.outcomes = append(out.outcomes, map[string]any{"step": "end", "request_frames_written": len(out.sends),
-		"unconsumed_scripted_exchanges": len(input.Exchanges) - len(out.sends)})
+		"unconsumed_scripted_exchanges": len(input.Exchanges) - (len(out.sends) - diagnosticCount)})
 	return out
+}
+
+func assertRetainedStorageTemperature(t *testing.T, session *replaySession, step string, expected sem.FactCandidate) {
+	t.Helper()
+	// The driver publishes pack temperature as a fact. The detached native
+	// namespace exposes separate diagnostic members.
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	got := session.facts[expected.CandidateID]
+	if expected.CandidateID == "" || !reflect.DeepEqual(got, expected) {
+		t.Fatalf("%s: retained pack temperature differs from the preceding publication", step)
+	}
 }
 
 func storageFactKey(fact sem.FactCandidate, _ map[sem.ResourceID]sem.Resource) string {
 	return string(fact.Key.FactID)
 }
 
-func serveRTU(peer *os.File, exchanges, diagnostic []rtuExchange) (result rtuObservation) {
+func TestRTUDiagnosticsAreObservationOnly(t *testing.T) {
+	t.Parallel()
+	for _, fixture := range loadSessions(t) {
+		if fixture.Name != "rs485-storage-first-incarnation" {
+			continue
+		}
+		var input rtuInput
+		decodeReplay(t, fixture.Input, &input)
+		var requests bytes.Buffer
+		for _, exchange := range input.Exchanges[:4] {
+			requests.Write(mustHex(t, exchange.Request))
+		}
+		requests.Write(mustHex(t, "07030070000185b7"))
+		peer := struct {
+			io.Reader
+			io.Writer
+		}{&requests, io.Discard}
+		wire := serveRTU(peer, input.Exchanges[:4], input.Diagnostic[:1])
+		if wire.err != nil {
+			t.Fatal(wire.err)
+		}
+		frozen := replayOutput{}.classes(t)
+		for _, class := range []string{"sends", "acquisitions"} {
+			var rows []json.RawMessage
+			decodeReplay(t, fixture.Expected[class], &rows)
+			frozen[class] = replayJSON(t, rows[:4])
+		}
+		observed := wire.output.classes(t)
+		reported, err := reportSessionDifferences(fixture.Name, frozen, observed, nil)
+		want := []string{
+			`/acquisitions/4: (absent) → {"after":4,"response_adu_hex":"07030200077186","step":"diagnostic/0070"}`,
+			`/sends/4: (absent) → {"after":4,"request_adu_hex":"07030070000185b7","step":"diagnostic/0070"}`,
+		}
+		if err != nil || !slices.Equal(reported, want) {
+			t.Fatalf("diagnostic send and acquisition: got %v, %v, want %v", reported, err, want)
+		}
+		if err := compareSession(fixture.Name, frozen, observed, nil); err == nil {
+			t.Fatal("diagnostic differences established parity with the recording")
+		}
+		return
+	}
+	t.Fatal("missing RS-485 session")
+}
+
+func serveRTU(peer io.ReadWriter, exchanges, diagnostic []rtuExchange) (result rtuObservation) {
+	var extraWire replayOutput
 	for index, exchange := range exchanges {
 		step := strings.ReplaceAll(strings.SplitN(exchange.Name, "/", 2)[0], "mcp_publish4", "mcp-publish4")
 		got, err := exchangeRTU(peer, exchange)
@@ -162,10 +220,18 @@ func serveRTU(peer *os.File, exchanges, diagnostic []rtuExchange) (result rtuObs
 					result.err = err
 					return
 				}
-				result.diagnostic = append(result.diagnostic, got)
+				extraWire.sends = append(extraWire.sends, map[string]any{
+					"after": index + 1, "step": got.Name, "request_adu_hex": got.Request,
+				})
+				extraWire.acquisitions = append(extraWire.acquisitions, map[string]any{
+					"after": index + 1, "step": got.Name, "response_adu_hex": got.Reply,
+				})
 			}
 		}
 	}
+	result.diagnosticCount = len(extraWire.sends)
+	result.output.sends = append(result.output.sends, extraWire.sends...)
+	result.output.acquisitions = append(result.output.acquisitions, extraWire.acquisitions...)
 	return
 }
 

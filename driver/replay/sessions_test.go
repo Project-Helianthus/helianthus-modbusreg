@@ -1,29 +1,59 @@
 package replay
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
 	"os"
+	"strings"
 	"testing"
 )
 
 type sessionFixture struct {
-	Name             string
-	Input            json.RawMessage
-	Expected         map[string]json.RawMessage
-	Exceptions, Gaps []fixtureDifference
+	Name                    string
+	Input                   json.RawMessage
+	Expected                map[string]json.RawMessage
+	ApprovedChanges         []fixtureDifference `json:"approved_changes"`
+	AdditionsRegressionPins []fixtureDifference `json:"additions_regression_pins"`
+	OpenComparisons         []fixtureDifference `json:"open_comparisons"`
 }
 
 type fixtureDifference struct {
 	Field    string
 	Old, New json.RawMessage
+	Run      string
+	Cause    string
 }
 
-func caseDifferences(name string, entries []fixtureDifference) []difference {
-	result := make([]difference, 0, len(entries))
-	for _, entry := range entries {
-		result = append(result, difference{name, entry.Field, entry.Old, entry.New})
+func (f sessionFixture) differences(run string) ([]difference, [3]int) {
+	var result []difference
+	var counts [3]int
+	for index, entries := range [][]fixtureDifference{f.ApprovedChanges, f.AdditionsRegressionPins, f.OpenComparisons} {
+		for _, entry := range entries {
+			if entry.Run == run || (entry.Run == "" && run != "driven") {
+				result = append(result, difference{f.Name, entry.Field, entry.Old, entry.New})
+				counts[index]++
+			}
+		}
 	}
-	return result
+	return result, counts
+}
+
+func compareFixture(t *testing.T, fixture sessionFixture, run string, expected map[string]json.RawMessage, observed replayOutput) {
+	t.Helper()
+	actual := observed.classes(t)
+	if run == "default" {
+		expected = maps.Clone(expected)
+		compareDongleStartupPositions(t, expected, actual)
+	}
+	differences, counts := fixture.differences(run)
+	t.Logf("%s %s comparison: %d approved changes, %d addition regression pins, %d open comparisons",
+		fixture.Name, run, counts[0], counts[1], counts[2])
+	if err := compareSession(fixture.Name, expected, actual, differences); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func loadSessions(t *testing.T) []sessionFixture {
@@ -32,9 +62,68 @@ func loadSessions(t *testing.T) []sessionFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var sessions []sessionFixture
-	decodeReplay(t, data, &sessions)
+	sessions, err := decodeSessionFixtures(data)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return sessions
+}
+
+func decodeSessionFixtures(data []byte) ([]sessionFixture, error) {
+	var sessions []sessionFixture
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&sessions); err != nil {
+		return nil, err
+	}
+	if len(bytes.TrimSpace(data[decoder.InputOffset():])) != 0 {
+		return nil, errors.New("unexpected data after session fixtures")
+	}
+	for _, session := range sessions {
+		if err := session.validateDifferences(); err != nil {
+			return nil, err
+		}
+	}
+	return sessions, nil
+}
+
+func (f sessionFixture) validateDifferences() error {
+	if f.ApprovedChanges == nil || f.AdditionsRegressionPins == nil || f.OpenComparisons == nil {
+		return fmt.Errorf("%s must declare all three comparison lists", f.Name)
+	}
+	for _, entry := range f.ApprovedChanges {
+		if entry.Old == nil || entry.New == nil {
+			return fmt.Errorf("%s approved change %s needs both operands", f.Name, entry.Field)
+		}
+	}
+	for _, entry := range f.AdditionsRegressionPins {
+		if entry.Old != nil || entry.New == nil {
+			return fmt.Errorf("%s addition %s needs an absent old operand and a present new operand", f.Name, entry.Field)
+		}
+	}
+	for _, entry := range f.OpenComparisons {
+		if entry.Old == nil || strings.TrimSpace(entry.Cause) == "" {
+			return fmt.Errorf("%s open comparison %s needs a recorded operand and a cause", f.Name, entry.Field)
+		}
+	}
+	for _, entries := range [][]fixtureDifference{f.ApprovedChanges, f.AdditionsRegressionPins, f.OpenComparisons} {
+		for _, entry := range entries {
+			switch entry.Run {
+			case "":
+				continue
+			case "default", "full":
+				if f.Name == "dongle-tcp" {
+					continue
+				}
+			case "driven":
+				if f.Name == "logger-tcp" {
+					continue
+				}
+			}
+			return fmt.Errorf("%s difference %s has unknown run %q", f.Name, entry.Field, entry.Run)
+		}
+	}
+	return nil
 }
 
 func decodeReplay(t *testing.T, data []byte, target any) {
@@ -82,26 +171,28 @@ func TestRecordedSessions(t *testing.T) {
 		t.Run(fixture.Name, func(t *testing.T) {
 			t.Parallel()
 			var observed replayOutput
-			approved := caseDifferences(fixture.Name, fixture.Exceptions)
-			gaps := caseDifferences(fixture.Name, fixture.Gaps)
+			expected := fixture.Expected
+			run := "recorded"
 			switch fixture.Name {
-			case "dongle-tcp", "logger-tcp":
-				var wireGaps []difference
-				observed, wireGaps = replayHuawei(t, fixture, false)
-				gaps = append(gaps, wireGaps...)
+			case "dongle-tcp":
+				input := recordedHuaweiInput(t, fixture)
+				if os.Getenv("MODBUSREG_REPLAY_FULL") == "1" {
+					run = "full"
+					observed = runHuaweiReplay(t, fixture.Name, input, huaweiRecorded)
+				} else {
+					run = "default"
+					observed = runHuaweiReplay(t, fixture.Name, input, huaweiStartupWire)
+				}
+			case "logger-tcp":
+				observed = runHuaweiReplay(t, fixture.Name, recordedHuaweiInput(t, fixture), huaweiRecorded)
+				checkLoggerRecordedCuts(t, fixture, observed)
+				expected = loggerExpectedCuts(t, fixture)
 			case "rs485-storage-first-incarnation":
 				observed = replayRS485(t, fixture)
 			default:
 				observed = replaySunSpec(t, fixture)
 			}
-			reported, err := compareWithGaps(fixture.Name, fixture.Expected, observed.classes(t), approved, gaps)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Logf("%d exact exceptions, %d reported evidence gaps", len(approved), len(reported))
-			for _, gap := range reported {
-				t.Log(gap)
-			}
+			compareFixture(t, fixture, run, expected, observed)
 		})
 	}
 }
