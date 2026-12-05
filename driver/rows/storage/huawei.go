@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"fmt"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -166,6 +168,11 @@ func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huaw
 				binding = pointBinding{}
 			}
 			n := normalizedDecimal(strconv.FormatInt(fact.Value.Coefficient, 10), int32(fact.Value.Exponent))
+			if binding.element == huaweiSOC.element {
+				binding.convert.Hook = "derived"
+				result, err := evaluateWords(a, fact.Key, fact.Unit, words, n, binding, validateHuaweiSOCRatio)
+				return p, result, err
+			}
 			result, err := evaluateWords(a, fact.Key, fact.Unit, words, n, binding)
 			return p, result, err
 		}
@@ -175,6 +182,18 @@ func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huaw
 		return HuaweiBatteryPoint{}, roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil
 	}
 	return evaluateHuaweiRawBatteryPoint(childUnit, generation, readings, groups, row, unit, pack, a)
+}
+
+func validateHuaweiSOCRatio(_ roweval.DetachedInputs, _ roweval.RowID, _ roweval.Direction, value roweval.TypedValue) (roweval.DerivedValue, roweval.Reason) {
+	n := value.Quantity.Number
+	ratio, ok := new(big.Rat).SetString(fmt.Sprintf("%se%d", n.Coefficient, n.Exponent10))
+	if !ok {
+		return roweval.DerivedValue{}, roweval.ReasonConversion
+	}
+	if ratio.Sign() < 0 || ratio.Cmp(big.NewRat(1, 1)) > 0 {
+		return roweval.DerivedValue{}, roweval.ReasonOutsideDomain
+	}
+	return roweval.DerivedValue{Value: value}, ""
 }
 
 func evaluateHuaweiRawBatteryPoint(childUnit uint8, generation uint64, readings []huawei.SUN2000GroupReading, groups []huawei.ProviderGroupEvidence, row huaweiRow, unit, pack int, a roweval.Acquired[RegisterSelector]) (HuaweiBatteryPoint, roweval.Evaluation, error) {
