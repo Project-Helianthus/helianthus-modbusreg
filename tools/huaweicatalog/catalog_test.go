@@ -369,6 +369,16 @@ func TestCatalogIsReadOnlyByTheSelection(t *testing.T) {
 			}
 			return nil
 		},
+		"driver/modbus_factory_protocol2.go": func(data []byte) error {
+			if !bytes.Contains(data, []byte("profiles.GrowattProtocolIICatalog()")) ||
+				bytes.Contains(data, []byte("profiles.Huawei")) ||
+				bytes.Contains(data, []byte("huawei/catalog")) ||
+				bytes.Contains(data, []byte("registers-")) ||
+				bytes.Contains(data, []byte("//go:embed")) {
+				return fmt.Errorf("must select only the Growatt Protocol II catalog entry")
+			}
+			return nil
+		},
 		"huawei/huawei_sun2000_catalog_selection.go": func(data []byte) error {
 			if bytes.Contains(data, []byte("smartlogger-sdongle-emma")) || bytes.Contains(data, []byte("HuaweiGatewayCatalog")) {
 				return fmt.Errorf("reads the gateway part")
@@ -409,7 +419,7 @@ func TestCatalogIsReadOnlyByTheSelection(t *testing.T) {
 		}
 		check, ok := allowed[file]
 		if !ok {
-			t.Fatalf("%s reads the catalog; only package profiles and the two selections do", file)
+			t.Fatalf("%s reads the catalog; only the catalog owner and its family selections do", file)
 		}
 		if err := check(data); err != nil {
 			t.Fatalf("%s %v", file, err)
@@ -425,10 +435,11 @@ func TestCatalogIsReadOnlyByTheSelection(t *testing.T) {
 		t.Fatalf("%d product files read the catalog: %v", len(readers), readers)
 	}
 	if !reflect.DeepEqual(importers, map[string]bool{
+		"driver/modbus_factory_protocol2.go":                  true,
 		"huawei/huawei_sun2000_catalog_selection.go":          true,
 		"huawei/huawei_smartlogger_sdongle_emma_selection.go": true,
 	}) {
-		t.Fatalf("package profiles is imported by %v; only the two selections import it", importers)
+		t.Fatalf("package profiles is imported by %v; only the approved family selections import it", importers)
 	}
 }
 

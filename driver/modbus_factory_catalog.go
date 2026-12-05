@@ -39,7 +39,8 @@ func declaredModbusFamilies(moduleVersion string) []catalog.Family {
 
 func managedModbusFamily(id string) bool {
 	switch id {
-	case "growatt-bms-rs485-v202", "huawei-emma", "huawei-sdongle", "huawei-smartlogger", "sunspec-fronius-pv", "tesla-gen3-evse":
+	case "growatt-bms-rs485-v202", "growatt-protocol-ii", "huawei-emma", "huawei-sdongle", "huawei-smartlogger",
+		"sunspec-fronius-pv", "tesla-gen3-evse", "tesla-legacy-fbe0-fde0":
 		return true
 	default:
 		return false

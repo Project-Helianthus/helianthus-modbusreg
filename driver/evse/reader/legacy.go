@@ -26,10 +26,11 @@ type LegacyBinding struct {
 
 // LegacyConfig identifies the receive-only source, profile and optional binding.
 type LegacyConfig struct {
-	SerialPath string
-	Source     semreg.SourceID
-	Profile    tesla.LegacyWallConnectorProfile
-	Binding    *LegacyBinding
+	SerialPath    string
+	Source        semreg.SourceID
+	Profile       tesla.LegacyWallConnectorProfile
+	Binding       *LegacyBinding
+	OnObservation func(context.Context, LegacyObservation)
 }
 
 // LegacyDisposition describes whether a validated frame belongs to a configured connector.
@@ -55,7 +56,7 @@ type LegacyObservation struct {
 }
 
 // LegacySnapshot holds the latest retained heartbeats in each direction.
-type LegacySnapshot struct{ Primary, Secondary *LegacyObservation }
+type LegacySnapshot struct{ Primary, Secondary, Unattributed *LegacyObservation }
 
 // LegacyMonitor owns one receive-only legacy source and its retained heartbeats.
 type LegacyMonitor struct {
@@ -162,7 +163,7 @@ func (m *LegacyMonitor) Snapshot() LegacySnapshot {
 	if m.fenced.Load() {
 		return LegacySnapshot{}
 	}
-	return LegacySnapshot{Primary: cloneLegacyObservation(m.last.Primary), Secondary: cloneLegacyObservation(m.last.Secondary)}
+	return LegacySnapshot{Primary: cloneLegacyObservation(m.last.Primary), Secondary: cloneLegacyObservation(m.last.Secondary), Unattributed: cloneLegacyObservation(m.last.Unattributed)}
 }
 
 func cloneLegacyObservation(record *LegacyObservation) *LegacyObservation {
@@ -197,7 +198,7 @@ func (m *LegacyMonitor) receive(ctx context.Context, source session.ByteSource) 
 		if b == delimiter {
 			if n > 1 {
 				bounded[n] = b
-				m.retain(bounded[:n+1])
+				m.retain(ctx, bounded[:n+1])
 			}
 			bounded[0], n = b, 1
 		} else if n == len(bounded)-1 {
@@ -209,7 +210,7 @@ func (m *LegacyMonitor) receive(ctx context.Context, source session.ByteSource) 
 	}
 }
 
-func (m *LegacyMonitor) retain(wire []byte) {
+func (m *LegacyMonitor) retain(ctx context.Context, wire []byte) {
 	frame, err := tesla.DecodeTeslaLegacyWallConnectorFrame(wire)
 	if err != nil {
 		return
@@ -233,14 +234,21 @@ func (m *LegacyMonitor) retain(wire []byte) {
 		}
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.fenced.Load() {
+		m.mu.Unlock()
 		return
 	}
-	if direction == tesla.LegacyWallConnectorRequest {
+	switch {
+	case m.cfg.Binding != nil && record.Disposition == LegacyUnattributed:
+		m.last.Unattributed = record
+	case direction == tesla.LegacyWallConnectorRequest:
 		m.last.Primary = record
-	} else {
+	default:
 		m.last.Secondary = record
+	}
+	m.mu.Unlock()
+	if m.cfg.OnObservation != nil {
+		m.cfg.OnObservation(ctx, *cloneLegacyObservation(record))
 	}
 }
 
@@ -259,7 +267,7 @@ func (m *LegacyMonitor) attributeHeartbeat(record *LegacyObservation, direction 
 			wantSource, wantDestination = wantDestination, wantSource
 		}
 		if src != wantSource || dst != wantDestination {
-			return false
+			binding = nil
 		}
 	}
 	if direction == tesla.LegacyWallConnectorRequest {
