@@ -113,6 +113,7 @@ func (p huaweiBatteryPlan) fact(field catalogField, groups []SUN2000GroupReading
 	if !ok {
 		return fact
 	}
+	fact.Cycle, fact.Retained = group.Cycle, group.Retained
 	raw, ok := catalogDecodeWord(field, words)
 	// With no native presence rule, a zero field is not a current value.
 	// Neither a nonzero field nor any running state changes presence.
@@ -129,7 +130,7 @@ func (p huaweiBatteryPlan) fact(field catalogField, groups []SUN2000GroupReading
 	if field.unit == "W" && field.signed {
 		fact.PowerSign = p.signs[field.offset]
 	}
-	fact.Availability, fact.Grade, fact.Cycle, fact.Retained = FactValue, GradeHypothesis, group.Cycle, group.Retained
+	fact.Availability, fact.Grade = FactValue, GradeHypothesis
 	return fact
 }
 
