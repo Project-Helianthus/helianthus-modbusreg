@@ -22,8 +22,8 @@ import (
 )
 
 func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
-	defer cancel()
+	startup, cancelStartup := context.WithTimeout(context.Background(), managedHostTestTimeout)
+	defer cancelStartup()
 
 	sunListener, emmaListener := mixedReplayListener(t), mixedReplayListener(t)
 	sun := sunSpecTestConfig(mixedReplayTransport(t, sunListener))
@@ -59,7 +59,7 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 	for _, config := range []semdriver.Config{sun, emma, charger, growatt} {
 		configs = append(configs, life.InstanceConfig{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config})
 	}
-	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(), Instances: configs}, managedHostOptions(ctx, 118), factory)
+	host, err := runtime.OpenHost(startup, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(), Instances: configs}, managedHostOptions(startup, 118), factory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,10 +68,10 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if err := host.Start(ctx); err != nil {
+	if err := host.Start(startup); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.WaitInitial(ctx); err != nil {
+	if err := host.WaitInitial(startup); err != nil {
 		t.Fatal(err)
 	}
 	sessions := make(map[semdriver.InstanceKey]semdriver.Session)
@@ -87,10 +87,14 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 				t.Fatalf("%s start: %v", start.name, start.err)
 			}
 			sessions[start.name] = start.session
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
+		case <-startup.Done():
+			t.Fatal(startup.Err())
 		}
 	}
+	cancelStartup()
+	// All owners have started. Bound the cross-family invocations and checks separately.
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
+	defer cancel()
 	assertManagedHostObservations(t, ctx, sessions[semdriver.InstanceKey(sun.Instance)])
 	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(emma.Instance)], "storage.state.soc", "pv.system.active_power")
 	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(growatt.Instance)], "storage.state.soc")
