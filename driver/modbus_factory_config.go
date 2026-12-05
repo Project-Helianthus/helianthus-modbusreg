@@ -20,6 +20,7 @@ type tcpOptions struct {
 	Label         string                 `json:"label"`
 	Family        string                 `json:"family"`
 	Units         []uint8                `json:"units"`
+	SunSpecModels []uint16               `json:"sunspec_models,omitempty"`
 	Pacing        *tcpPacing             `json:"pacing"`
 	Storage       *sunSpecStorageOptions `json:"storage"`
 	PV            *pvOptions             `json:"pv"`
@@ -99,7 +100,7 @@ type factoryOptions struct {
 }
 
 func (o tcpOptions) hasTCP() bool {
-	return o.Label != "" || o.Family != "" || o.Units != nil || o.Pacing != nil || o.Storage != nil || o.PV != nil || o.Meter != nil ||
+	return o.Label != "" || o.Family != "" || o.Units != nil || o.SunSpecModels != nil || o.Pacing != nil || o.Storage != nil || o.PV != nil || o.Meter != nil ||
 		o.HuaweiStorage != nil || o.HuaweiMeter != nil
 }
 

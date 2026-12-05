@@ -3,14 +3,16 @@ package driver
 import (
 	"errors"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
 const modbusKind semdriver.DriverKind = "modbusreg"
 
 type resolvedTCP struct {
-	tcp     tcpOperand
-	options tcpOptions
+	tcp         tcpOperand
+	options     tcpOptions
+	sunSpecPlan sunspec.ChainPlan
 }
 
 func planModbus(config semdriver.Config, options tcpOptions) (semdriver.InstancePlan, resolvedTCP, error) {
@@ -20,6 +22,9 @@ func planModbus(config semdriver.Config, options tcpOptions) (semdriver.Instance
 	}
 	if resolved.tcp.Endpoint == "" || resolved.tcp.DialTimeout <= 0 || resolved.options.Label == "" {
 		return semdriver.InstancePlan{}, resolvedTCP{}, errors.New("the Modbus TCP endpoint, timeout and label are required")
+	}
+	if options.SunSpecModels != nil && options.Family != "sunspec" {
+		return semdriver.InstancePlan{}, resolvedTCP{}, errors.New("the configured model list requires the SunSpec family")
 	}
 	if options.Storage != nil {
 		if options.Family != "sunspec" {
@@ -66,6 +71,11 @@ func planModbus(config semdriver.Config, options tcpOptions) (semdriver.Instance
 	case "huawei.smartlogger":
 		claim.LinkNodeSlot = resolved.options.Label
 	case "sunspec":
+		var err error
+		resolved.sunSpecPlan, err = sunSpecAcquisitionPlan(options.SunSpecModels)
+		if err != nil {
+			return semdriver.InstancePlan{}, resolvedTCP{}, err
+		}
 		// Both gateway configuration versions use the established SunSpec unit.
 		if resolved.options.Units == nil {
 			resolved.options.Units = []uint8{1}

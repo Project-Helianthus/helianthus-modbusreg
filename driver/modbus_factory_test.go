@@ -551,7 +551,7 @@ func TestSunSpecOwnersShareOneSourceAndRetainRegistryEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := &endpointPublicationSession{Session: base, source: sunSpecSource(stamp)}
+	session := &endpointPublicationSession{Session: base, source: sunSpecSource(stamp, sunspec.ModelsRevisionV1), sunSpecRevision: sunspec.ModelsRevisionV1}
 	for _, profile := range []semreg.DefinitionID{"sunspec.storage.monitoring", "sunspec.inverter.monitoring", "sunspec.inverter.controls"} {
 		ownerEvidence := semreg.EvidenceRef{Owner: "helianthus-modbusreg", Kind: profile}
 		batch, err := session.Prepare(func(b *semreg.PublicationBatch) {
