@@ -85,7 +85,7 @@ func (p ChargerPublication) graphRecords(plan GraphPlan, identity driver.Resourc
 	for _, r := range plan.Relations {
 		from, to := ids[endKey{r.FromKind, r.From}], ids[endKey{r.ToKind, r.To}]
 		origin := p.graphOrigin(r.Definition, string(from), string(to))
-		out.relations = append(out.relations, semreg.RelationInstance{Definition: defRef(semreg.DefinitionID(r.Definition)), From: from, To: to,
+		out.relations = append(out.relations, semreg.RelationInstance{Definition: semreg.PackElement(defRef(semreg.DefinitionID(r.Definition))), From: from, To: to,
 			State: semreg.LinkQualified, BasisClass: semreg.RelationConfiguration, Basis: origin.Evidence, Origin: origin, Revision: "1"})
 	}
 	sort.Slice(out.resources, func(i, j int) bool { return out.resources[i].ResourceID < out.resources[j].ResourceID })

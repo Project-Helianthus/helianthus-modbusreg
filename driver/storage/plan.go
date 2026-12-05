@@ -3,6 +3,7 @@ package storage
 import (
 	"time"
 
+	references "github.com/Project-Helianthus/helianthus-modbusreg/driverdata/certification"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
@@ -111,6 +112,7 @@ type plan struct {
 	members      []memberDecl
 	identity     int
 	legacyIDs    bool
+	accuracy     map[int]references.Query
 }
 
 func (pl *plan) node(n nodeDecl) int {

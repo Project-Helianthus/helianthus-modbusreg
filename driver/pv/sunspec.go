@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
+	references "github.com/Project-Helianthus/helianthus-modbusreg/driverdata/certification"
 	"github.com/Project-Helianthus/helianthus-modbusreg/fronius"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -96,11 +98,16 @@ func (r *run) unit(u SunSpecUnit) error {
 			r.decision(u.Unit, common, d, level)
 		}
 	}
+	occurrences := u.Snapshot.Occurrences()
 	for _, common := range order {
 		if common == 0 {
 			continue
 		}
-		if err := r.device(u.Unit, bySegment[common]); err != nil {
+		flavor := ""
+		if len(occurrences) > 0 && occurrences[0].Ordinal == common {
+			flavor = level
+		}
+		if err := r.device(u.Unit, bySegment[common], flavor); err != nil {
 			return err
 		}
 	}
@@ -178,7 +185,7 @@ func sourceModel(d sunspec.CapabilityDecision) uint16 {
 	return src.ModelID()
 }
 
-func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision) error {
+func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision, flavor string) error {
 	common, _ := ds[0].CommonOccurrence()
 	var inverters, ders []sunspec.CapabilityDecision
 	pvDevice := false
@@ -207,6 +214,23 @@ func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision) error {
 	inv, err := r.node(kindInverter, slot, nil)
 	if err != nil {
 		return err
+	}
+	decoded, err := r.decode(common)
+	if err == nil && mn != "" && md != "" {
+		firmware, _ := decoded.TextFact("device.version")
+		driverID := string(r.p.cfg.Driver)
+		if mn == "Fronius" && strings.HasPrefix(flavor, "sunspec.flavor.fronius.") {
+			driverID = "sunspec-fronius-pv"
+		} else {
+			flavor = ds[0].ProfileID()
+			if len(inverters) > 0 {
+				flavor = inverters[0].ProfileID()
+			} else if len(ders) > 0 {
+				flavor = ders[0].ProfileID()
+			}
+		}
+		r.out.sunSpecAccuracy = append(r.out.sunSpecAccuracy, certification.Target{Subject: inv, Producer: inv, Domain: certification.PV,
+			Device: references.Query{Driver: driverID, Vendor: mn, Flavor: flavor, Model: md, Firmware: firmware}})
 	}
 	systemSlot := slot
 	if r.p.cfg.System != "" {

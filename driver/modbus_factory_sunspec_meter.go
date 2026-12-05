@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/meter"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
@@ -69,6 +70,12 @@ func publishSunSpecMeter(ctx context.Context, session *endpointPublicationSessio
 		if err := tx.StageLink(link); err != nil {
 			return errors.Join(err, tx.Abort(ctx))
 		}
+	}
+	if err := certification.StageTakeover(ctx, tx, batch, session.SemanticInput); err != nil {
+		return errors.Join(err, tx.Abort(ctx))
+	}
+	if err := owner.StageAccuracy(tx, &batch, publication, session.Native().Root()); err != nil {
+		return errors.Join(err, tx.Abort(ctx))
 	}
 	if err := tx.Stage(batch); err != nil {
 		return errors.Join(err, tx.Abort(ctx))

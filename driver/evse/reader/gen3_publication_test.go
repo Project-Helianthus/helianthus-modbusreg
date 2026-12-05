@@ -331,3 +331,37 @@ func mustJSON(t *testing.T, v any) []byte {
 }
 
 var _ = modbus.RTUParityNone
+
+func TestGen3CertificationGapKeepsMeterAccuracyAbsent(t *testing.T) {
+	cfg, pub := mutationConfig(), syntheticPublication()
+	cfg.Version = "wc3_24_44_3"
+	pub.Graph = GraphConfig{Station: "synthetic-station", EVSE: pub.EVSE, Meter: "synthetic-meter",
+		Connectors: []GraphConnector{{Label: pub.Connector, Slot: "1"}}}
+	reader, session, c, _ := runWith(t, cfg, pub, nil)
+	waitFor(t, "the first poll", func() bool { return len(c.endpoint.sent()) == 1 })
+	pushMutation(c, scalars{limit: u(6), timeout: u(900), configured: u(32)},
+		scalars{limit: u(12), timeout: u(900), configured: u(32)}, 1000, 1010)
+	result := settle(t, reader, tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900})
+	if err := reader.IngestSetResult(context.Background(), result); err != nil {
+		t.Fatal(err)
+	}
+
+	targets := reader.accuracyTargets(reader.View().Facts, reader.evaluation())
+	if len(targets) != 1 || targets[0].Subject.ID == "" || targets[0].Device.Flavor != cfg.Version {
+		t.Fatalf("Gen3 did not register its meter for accuracy lookup: %+v", targets)
+	}
+	var electrical bool
+	for _, batch := range session.committed() {
+		for _, fact := range batch.FactUpserts {
+			if fact.Key.FactID == ElementAllocatedCurrent || fact.Key.FactID == ElementConfiguredCurrent {
+				electrical = true
+			}
+			if strings.HasPrefix(string(fact.Key.FactID), "evse.accuracy.") || fact.Origin.Kind == semreg.OriginDeclared {
+				t.Fatalf("production gap produced an accuracy candidate: %+v", fact)
+			}
+		}
+	}
+	if !electrical {
+		t.Fatal("replay did not publish an electrical fact")
+	}
+}

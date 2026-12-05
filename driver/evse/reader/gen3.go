@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -476,6 +477,12 @@ func (r *ChargerReader) publishLocked(ctx context.Context) error {
 			return errors.Join(err, tx.Abort(ctx))
 		}
 		batch.Sequence, batch.ExpectedSemanticRevision = stamp.Sequence, stamp.ExpectedSemanticRevision
+	}
+	if err := certification.StageTakeover(ctx, tx, batch, r.session.SemanticInput); err != nil {
+		return errors.Join(err, tx.Abort(ctx))
+	}
+	if err := certification.Stage(tx, &batch, r.accuracyTargets(items, at)...); err != nil {
+		return errors.Join(err, tx.Abort(ctx))
 	}
 	pending := tx.OperatorLinks(batch.BindingUpserts)
 	batch.IdentityLinkUpserts = carryLinks(batch.IdentityLinkUpserts, r.ownLinks(pending))

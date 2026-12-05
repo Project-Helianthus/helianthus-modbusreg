@@ -7,6 +7,8 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
+	references "github.com/Project-Helianthus/helianthus-modbusreg/driverdata/certification"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -84,11 +86,12 @@ type Member struct {
 
 // Publication is everything one input publishes.
 type Publication struct {
-	Nodes   []Node
-	Links   []driver.LinkClaim
-	Facts   []Fact
-	Unknown []Unknown
-	Members []Member
+	accuracy []certification.Target
+	Nodes    []Node
+	Links    []driver.LinkClaim
+	Facts    []Fact
+	Unknown  []Unknown
+	Members  []Member
 }
 
 // Publisher publishes the infrastructure pack from native evaluations.
@@ -135,8 +138,46 @@ func (p *Publisher) Publish(in Input) (Publication, error) {
 		return Publication{}, err
 	}
 	r.sort()
+	r.registerAccuracy()
 	p.retain(r.out)
 	return r.out, nil
+}
+
+// StageAccuracy stages the meter targets in the existing meter transaction.
+func (p *Publisher) StageAccuracy(tx driver.PublicationTransaction, batch *semreg.PublicationBatch, publication Publication, producer driver.NodeRef) error {
+	targets := append([]certification.Target(nil), publication.accuracy...)
+	for i := range targets {
+		targets[i].Producer = producer
+	}
+	return certification.Stage(tx, batch, targets...)
+}
+
+func (r *run) registerAccuracy() {
+	// The meter's native slot is the source model position. Its identity comes
+	// from the Common model belonging to that same capability decision.
+	identities := map[string]references.Query{}
+	for _, unit := range r.in.SunSpec {
+		decisions, err := sunspec.EvaluateCapabilities(unit.Snapshot)
+		if err != nil {
+			continue
+		}
+		for _, decision := range decisions {
+			if decision.ProfileID() != sunspec.MeterMonitoringCapabilityID || !decision.Admitted() {
+				continue
+			}
+			source, hasSource := decision.SourceOccurrence()
+			common, hasCommon := decision.CommonOccurrence()
+			if hasSource && hasCommon {
+				slot := fmt.Sprintf("unit-%d.position-%d", unit.Unit, source.Ordinal)
+				identities[slot] = certification.SunSpecDevice(common, "sunspec-meter", decision.ProfileID())
+			}
+		}
+	}
+	for _, node := range r.out.Nodes {
+		if node.Key.Kind == kindMeter {
+			r.out.accuracy = append(r.out.accuracy, certification.Target{Subject: node.Ref, Domain: certification.Meter, Device: identities[node.Key.Anchor.Slot]})
+		}
+	}
 }
 
 func (r *run) node(kind semreg.DefinitionID, slot string, parent *driver.NodeRef) (driver.NodeRef, error) {

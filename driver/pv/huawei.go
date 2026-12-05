@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
+	references "github.com/Project-Helianthus/helianthus-modbusreg/driverdata/certification"
 	hw "github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -81,8 +83,12 @@ func (r *run) cycle(c hw.ProviderCycle) error {
 }
 
 func (r *run) child(c hw.ProviderCycle, child hw.ProviderChildObservation, logger *driver.NodeRef) error {
+	device, err := certification.HuaweiInverterDevice(child)
+	if err != nil {
+		return err
+	}
 	first := len(r.out.Nodes)
-	if err := r.childFacts(c, child.UnitID, child.Reading.Facts(), logger); err != nil {
+	if err := r.childFacts(c, child.UnitID, child.Reading.Facts(), logger, device); err != nil {
 		return err
 	}
 	if r.out.huaweiChildUnits == nil {
@@ -95,7 +101,7 @@ func (r *run) child(c hw.ProviderCycle, child hw.ProviderChildObservation, logge
 }
 
 // childFacts publishes the typed readings of one admitted child.
-func (r *run) childFacts(c hw.ProviderCycle, unit uint8, facts []hw.SUN2000Fact, logger *driver.NodeRef) error {
+func (r *run) childFacts(c hw.ProviderCycle, unit uint8, facts []hw.SUN2000Fact, logger *driver.NodeRef, identities ...references.Query) error {
 	slot := string(r.p.cfg.Instance) + "/" + strconv.Itoa(int(unit))
 	system, err := r.node(kindSystem, slot, nil)
 	if err != nil {
@@ -104,6 +110,9 @@ func (r *run) childFacts(c hw.ProviderCycle, unit uint8, facts []hw.SUN2000Fact,
 	inv, err := r.node(kindInverter, slot+"#1", nil)
 	if err != nil {
 		return err
+	}
+	for _, identity := range identities {
+		r.out.dongleAccuracy = append(r.out.dongleAccuracy, certification.Target{Subject: inv, Producer: inv, Domain: certification.PV, Device: identity})
 	}
 	r.link(true, pvDef("pv.relation.system_inverter"), system, inv, gateRule, "one_pv_system_per_admitted_inverter_child")
 	if logger != nil {

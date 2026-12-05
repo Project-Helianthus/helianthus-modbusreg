@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
@@ -147,6 +148,19 @@ func (p *Publisher) publish(ctx context.Context, build func(stamp) (plan, error)
 	})
 	if err == nil {
 		err = fillErr
+	}
+	if err == nil {
+		var targets []certification.Target
+		for i, node := range nodes {
+			if node.decl.kind == kindPack {
+				subject := node.ref
+				targets = append(targets, certification.Target{Subject: subject, Producer: subject, Domain: certification.Storage, Device: pl.accuracy[i]})
+			}
+		}
+		err = certification.Stage(tx, &batch, targets...)
+	}
+	if err == nil {
+		err = certification.StageTakeover(ctx, tx, batch, p.session.SemanticInput)
 	}
 	if err == nil && batchEmpty(batch) {
 		p.remember(out, nodes, pl)
@@ -484,7 +498,7 @@ func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransa
 			continue
 		}
 		rev := next(held.rev, seen)
-		relation := semreg.RelationInstance{Definition: def(l.def), From: from.ref.ID, To: to.ref.ID, State: semreg.LinkQualified,
+		relation := semreg.RelationInstance{Definition: semreg.PackElement(def(l.def)), From: from.ref.ID, To: to.ref.ID, State: semreg.LinkQualified,
 			BasisClass: class, Basis: origin.Evidence, Origin: origin, Revision: semreg.Uint64(strconv.FormatUint(rev, 10))}
 		if old, ok := p.held.relations[key]; ok && !seen {
 			var heldRev uint64

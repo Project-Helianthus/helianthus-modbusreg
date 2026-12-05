@@ -58,7 +58,7 @@ func TestRelationsAreRelationsAndClaimsOfOneTransaction(t *testing.T) {
 	for _, r := range k.relations {
 		var found bool
 		for _, c := range k.claims {
-			found = found || (c.Key.Type == r.Definition && c.Key.From.ID == r.From && c.Key.To.ID == r.To && c.Key.From.Bridge == "bridge.test")
+			found = found || (semreg.PackElement(c.Key.Type) == r.Definition && c.Key.From.ID == r.From && c.Key.To.ID == r.To && c.Key.From.Bridge == "bridge.test")
 		}
 		if !found {
 			t.Errorf("relation %s has no claim", r.Definition.ID)
