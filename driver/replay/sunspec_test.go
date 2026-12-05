@@ -44,6 +44,48 @@ type registerExchange struct {
 	Quantity uint16 `json:"quantity"`
 }
 
+type sunSpecWire struct {
+	mu sync.Mutex
+	replayOutput
+}
+
+func (w *sunSpecWire) reply(peer net.Conn, header [7]byte, send registerExchange, words []byte) error {
+	w.mu.Lock()
+	w.sends = append(w.sends, send)
+	w.acquisitions = append(w.acquisitions, struct {
+		registerExchange
+		Words string `json:"words_hex"`
+	}{send, hex.EncodeToString(words)})
+	w.mu.Unlock()
+	return replyTCP(peer, header, append([]byte{send.Function, byte(len(words))}, words...))
+}
+
+type sunSpecRecordingPeer struct {
+	net.Conn
+	onWrite func()
+}
+
+func (p sunSpecRecordingPeer) Write(data []byte) (int, error) {
+	p.onWrite()
+	return len(data), nil
+}
+
+func TestSunSpecRecordsExchangeBeforeWritingResponse(t *testing.T) {
+	t.Parallel()
+	var wire sunSpecWire
+	send := registerExchange{Step: "poll", Unit: 1, Function: 3, Offset: 40000, Quantity: 1}
+	peer := sunSpecRecordingPeer{onWrite: func() {
+		wire.mu.Lock()
+		defer wire.mu.Unlock()
+		if len(wire.sends) != 1 || wire.sends[0] != send || len(wire.acquisitions) != 1 {
+			t.Errorf("before response write: sends = %v, acquisitions = %v", wire.sends, wire.acquisitions)
+		}
+	}}
+	if err := wire.reply(peer, [7]byte{}, send, []byte{0x12, 0x34}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func replaySunSpec(t *testing.T, fixture sessionFixture) replayOutput {
 	var input sunSpecInput
 	decodeReplay(t, fixture.Input, &input)
@@ -61,8 +103,7 @@ func replaySunSpec(t *testing.T, fixture sessionFixture) replayOutput {
 			}
 			images = append(images, initial)
 		}
-		wire := &replayOutput{}
-		var mu sync.Mutex
+		var wire sunSpecWire
 		var cycle int
 		listener := replayTCP(t, func(peer net.Conn) error {
 			for {
@@ -87,16 +128,9 @@ func replaySunSpec(t *testing.T, fixture sessionFixture) replayOutput {
 				}
 				send := registerExchange{incarnation.Name + "/" + incarnation.Polls[cycle-1].Name, header[6], pdu[0], offset, n}
 				words := images[cycle-1][start:end]
-				if err := replyTCP(peer, header, append([]byte{pdu[0], byte(len(words))}, words...)); err != nil {
+				if err := wire.reply(peer, header, send, words); err != nil {
 					return err
 				}
-				mu.Lock()
-				wire.sends = append(wire.sends, send)
-				wire.acquisitions = append(wire.acquisitions, struct {
-					registerExchange
-					Words string `json:"words_hex"`
-				}{send, hex.EncodeToString(words)})
-				mu.Unlock()
 			}
 		})
 		options := map[string]any{"family": "sunspec", "label": "inverter", "units": []int{int(input.Unit)},
@@ -131,10 +165,10 @@ func replaySunSpec(t *testing.T, fixture sessionFixture) replayOutput {
 				previousBindings[binding.BindingID] = true
 			}
 		}
-		mu.Lock()
+		wire.mu.Lock()
 		result.sends = append(result.sends, wire.sends...)
 		result.acquisitions = append(result.acquisitions, wire.acquisitions...)
-		mu.Unlock()
+		wire.mu.Unlock()
 	}
 	return result
 }

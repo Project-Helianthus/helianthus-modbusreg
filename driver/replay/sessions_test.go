@@ -2,7 +2,6 @@ package replay
 
 import (
 	"encoding/json"
-	"maps"
 	"os"
 	"testing"
 )
@@ -83,47 +82,26 @@ func TestRecordedSessions(t *testing.T) {
 		t.Run(fixture.Name, func(t *testing.T) {
 			t.Parallel()
 			var observed replayOutput
-			expected := fixture.Expected
 			approved := caseDifferences(fixture.Name, fixture.Exceptions)
 			gaps := caseDifferences(fixture.Name, fixture.Gaps)
 			switch fixture.Name {
-			case "dongle-tcp":
-				observed = replayHuawei(t, fixture, false)
-				expected = recordedPrefix(t, expected, map[string]int{
-					"sends": dongleStartupReads, "acquisitions": dongleStartupReads,
-					"publications": 0, "outcomes": 0,
-				})
-				// The recorded publication cuts remain outside this wire comparison.
-				approved, gaps = nil, nil
-			case "logger-tcp":
-				observed = replayHuawei(t, fixture, false)
-				expected = recordedPrefix(t, expected, map[string]int{
-					"publications": 2, "outcomes": 2, "withdrawals": 0,
-				})
+			case "dongle-tcp", "logger-tcp":
+				var wireGaps []difference
+				observed, wireGaps = replayHuawei(t, fixture, false)
+				gaps = append(gaps, wireGaps...)
 			case "rs485-storage-first-incarnation":
 				observed = replayRS485(t, fixture)
 			default:
 				observed = replaySunSpec(t, fixture)
 			}
-			reported, err := compareWithGaps(fixture.Name, expected, observed.classes(t), approved, gaps)
+			reported, err := compareWithGaps(fixture.Name, fixture.Expected, observed.classes(t), approved, gaps)
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Logf("%d exact exceptions, %d reported evidence gaps", len(approved), len(reported))
+			for _, gap := range reported {
+				t.Log(gap)
+			}
 		})
 	}
-}
-
-func recordedPrefix(t *testing.T, expected map[string]json.RawMessage, lengths map[string]int) map[string]json.RawMessage {
-	t.Helper()
-	prefix := maps.Clone(expected)
-	for class, length := range lengths {
-		var rows []json.RawMessage
-		decodeReplay(t, expected[class], &rows)
-		if len(rows) <= length {
-			t.Fatalf("%s has %d records, expected a cut before the end at %d", class, len(rows), length)
-		}
-		prefix[class] = replayJSON(t, rows[:length])
-	}
-	return prefix
 }

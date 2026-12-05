@@ -195,6 +195,282 @@
           "unit": 100,
           "pdu_hex": "03928c0002",
           "response_pdu_hex": "8302"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0390880005",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "03908e0005",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0390960005",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "03909d0002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0390a10001",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0390b60004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0390ca0004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "03936d0001",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "03936f0002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "039372000b",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "03937e0003",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0393820005",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0393940008",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0394200006",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0395540002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0395590004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "03955e0004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "03957e0002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0395830004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0395880004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0395a80002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0395ad0004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0395b20004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0395d20002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0395d70004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0395dc0004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0395fc0002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0396010004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0396060004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0396260002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "03962b0004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0396300004",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0396340002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0396360002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0396380002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "03963a0002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "03963c0002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "03963e0002",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0390ec0001",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0390ed0018",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "0391050001",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 18,
+          "unit": 1,
+          "pdu_hex": "039106000d",
+          "response_pdu_hex": "8303"
+        },
+        {
+          "after": 19,
+          "unit": 100,
+          "pdu_hex": "03927a0008",
+          "response_pdu_hex": "8302"
+        },
+        {
+          "after": 19,
+          "unit": 100,
+          "pdu_hex": "03928c0002",
+          "response_pdu_hex": "8302"
+        },
+        {
+          "after": 24,
+          "unit": 100,
+          "pdu_hex": "03927a0008",
+          "response_pdu_hex": "8302"
+        },
+        {
+          "after": 24,
+          "unit": 100,
+          "pdu_hex": "03928c0002",
+          "response_pdu_hex": "8302"
         }
       ]
     },
@@ -863,6 +1139,162 @@
       },
       {
         "field": "/publications/0/facts/1~1pv.status.derating~1resource.inverter:1#1",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "namespace": "pv.status.derating",
+            "token": "clear",
+            "known": true
+          }
+        }
+      },
+      {
+        "field": "/outcomes/1/cycle/Children/0/Evidence",
+        "old": "CURRENT",
+        "new": "STALE"
+      },
+      {
+        "field": "/outcomes/1/cycle/Children/0/Reason",
+        "old": "read",
+        "new": "child_exception"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.energy.yield_day~1resource.pv_system:1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "1332",
+              "exponent10": 3
+            },
+            "unit": "unit.joule"
+          }
+        }
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.energy.yield_month~1resource.pv_system:1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "0",
+              "exponent10": 0
+            },
+            "unit": "unit.joule"
+          }
+        }
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.energy.yield_year~1resource.pv_system:1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "0",
+              "exponent10": 0
+            },
+            "unit": "unit.joule"
+          }
+        }
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.status.operating~1resource.inverter:1#1",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "namespace": "pv.status.operating",
+            "token": "generating",
+            "known": true
+          }
+        },
+        "old": null
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.status.fault~1resource.inverter:1#1",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "namespace": "pv.status.fault",
+            "token": "clear",
+            "known": true
+          }
+        }
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.status.derating~1resource.inverter:1#1",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "namespace": "pv.status.derating",
+            "token": "clear",
+            "known": true
+          }
+        }
+      },
+      {
+        "field": "/publications/2/facts/1~1pv.energy.yield_day~1resource.pv_system:1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "1332",
+              "exponent10": 3
+            },
+            "unit": "unit.joule"
+          }
+        }
+      },
+      {
+        "field": "/publications/2/facts/1~1pv.energy.yield_month~1resource.pv_system:1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "0",
+              "exponent10": 0
+            },
+            "unit": "unit.joule"
+          }
+        }
+      },
+      {
+        "field": "/publications/2/facts/1~1pv.energy.yield_year~1resource.pv_system:1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "0",
+              "exponent10": 0
+            },
+            "unit": "unit.joule"
+          }
+        }
+      },
+      {
+        "field": "/publications/2/facts/1~1pv.status.operating~1resource.inverter:1#1",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "namespace": "pv.status.operating",
+            "token": "generating",
+            "known": true
+          }
+        },
+        "old": null
+      },
+      {
+        "field": "/publications/2/facts/1~1pv.status.fault~1resource.inverter:1#1",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "namespace": "pv.status.fault",
+            "token": "clear",
+            "known": true
+          }
+        }
+      },
+      {
+        "field": "/publications/2/facts/1~1pv.status.derating~1resource.inverter:1#1",
         "new": {
           "kind": "symbol",
           "symbol": {
@@ -2307,18 +2739,21 @@
         },
         {
           "step": "publish-lost-child",
+          "cycle_outcome": "COMPLETE",
           "published_units": [
             1
           ]
         },
         {
           "step": "publish-incomplete",
+          "cycle_outcome": "INCOMPLETE",
           "published_units": [
             1
           ]
         },
         {
           "step": "publish-restored",
+          "cycle_outcome": "COMPLETE",
           "published_units": [
             1,
             2
@@ -2789,6 +3224,195 @@
             "unit": "unit.joule"
           }
         }
+      },
+      {
+        "field": "/outcomes/2/children/9/Evidence",
+        "old": "WITHHELD",
+        "new": "CURRENT"
+      },
+      {
+        "field": "/outcomes/2/children/9/Reason",
+        "old": "no_class_contract",
+        "new": "read"
+      },
+      {
+        "field": "/publications/2/preceding_publication",
+        "new": {
+          "step": "publish-before-identity-loss",
+          "published_units": [
+            1,
+            2
+          ]
+        }
+      },
+      {
+        "field": "/outcomes/2/preceding_cycle",
+        "new": {
+          "step": "requalify-before-identity-loss",
+          "cycle": {
+            "Cycle": 3,
+            "Outcome": "INCOMPLETE",
+            "Reason": "guard_changed",
+            "Children": [
+              {
+                "UnitID": 1,
+                "Evidence": "STALE",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 2,
+                "Evidence": "STALE",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 3,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 4,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 5,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 6,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 7,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 8,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 9,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 11,
+                "Evidence": "STALE",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 19,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 20,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "field": "/publications/3/preceding_publication",
+        "new": {
+          "step": "publish-before-incomplete-listing",
+          "published_units": [
+            1
+          ]
+        }
+      },
+      {
+        "field": "/outcomes/3/preceding_cycle",
+        "new": {
+          "step": "requalify-before-incomplete-listing",
+          "cycle": {
+            "Cycle": 5,
+            "Outcome": "INCOMPLETE",
+            "Reason": "guard_changed",
+            "Children": [
+              {
+                "UnitID": 1,
+                "Evidence": "STALE",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 2,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 3,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 4,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 5,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 6,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 7,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 8,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 9,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 11,
+                "Evidence": "STALE",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 19,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              },
+              {
+                "UnitID": 20,
+                "Evidence": "WITHHELD",
+                "Reason": "listing_unconfirmed"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "field": "/outcomes/3/children",
+        "old": 0,
+        "new": 12
+      },
+      {
+        "field": "/outcomes/3/reason",
+        "new": "listing_unstable"
+      },
+      {
+        "field": "/outcomes/4/cycle",
+        "old": 5,
+        "new": 7
       }
     ]
   },

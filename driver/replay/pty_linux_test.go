@@ -25,10 +25,10 @@ func openReplayPTY(t *testing.T) (*os.File, string) {
 		t.Fatal(err)
 	}
 	device := fmt.Sprintf("/dev/pts/%d", number)
-	slave, err := os.OpenFile(device, os.O_RDWR|syscall.O_NOCTTY, 0)
+	terminal, err := os.OpenFile(device, os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = slave.Close() })
+	t.Cleanup(func() { _ = terminal.Close() })
 	return peer, device
 }
