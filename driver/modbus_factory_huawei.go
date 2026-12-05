@@ -350,6 +350,9 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 	if err := certification.StageTakeover(ctx, tx, batch, session.SemanticInput); err != nil {
 		return nil, errors.Join(err, tx.Abort(ctx))
 	}
+	if err := certification.StagePVIdentityWithdrawal(tx, batch, cut); err != nil {
+		return nil, errors.Join(err, tx.Abort(ctx))
+	}
 	if err := owner.StageDongle(ctx, tx, batch, publication); err != nil {
 		return nil, errors.Join(err, tx.Abort(ctx))
 	}

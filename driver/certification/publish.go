@@ -155,22 +155,62 @@ func StageTakeover(ctx context.Context, tx driver.PublicationTransaction, batch 
 				continue
 			}
 			for _, candidate := range fact.Candidates {
-				if candidate.Origin.Kind != semreg.OriginDeclared || !slices.ContainsFunc(candidate.Origin.Evidence, isCertificationEvidence) {
-					continue
-				}
-				retirer, ok := tx.(interface {
-					RetireOwnedDeclaredCandidate(semreg.FactKey, semreg.CandidateID) error
-				})
-				if !ok {
-					return fmt.Errorf("certification takeover requires owner candidate retirement, unavailable on %T", tx)
-				}
-				if err := retirer.RetireOwnedDeclaredCandidate(candidate.Key, candidate.CandidateID); err != nil {
+				if err := retireCandidate(tx, candidate); err != nil {
 					return err
 				}
 			}
 		}
 	}
 	return nil
+}
+
+// StagePVIdentityWithdrawal retires certification for resources whose
+// qualified child links are withdrawn in this batch. The committed cut
+// supplies the exact candidate IDs used by the owner retirement operation.
+func StagePVIdentityWithdrawal(tx driver.PublicationTransaction, batch semreg.PublicationBatch, cut driver.SemanticCut) error {
+	withdrawn := make(map[string]bool)
+	for _, link := range batch.IdentityLinkUpserts {
+		if link.State == semreg.LinkWithdrawn && link.Resource != nil {
+			withdrawn[string(*link.Resource)] = true
+		}
+	}
+	if len(withdrawn) == 0 {
+		return nil
+	}
+	for _, snapshot := range cut.Snapshots {
+		if snapshot.AssetID != batch.AssetID {
+			continue
+		}
+		for _, fact := range snapshot.Facts {
+			if !strings.HasPrefix(string(fact.Key.FactID), "pv.accuracy.") {
+				continue
+			}
+			if !slices.ContainsFunc(fact.Key.Dimensions, func(d semreg.Dimension) bool {
+				return d.ID == "pv.dimension.inverter" && d.Value.Text != nil && withdrawn[*d.Value.Text]
+			}) {
+				continue
+			}
+			for _, candidate := range fact.Candidates {
+				if err := retireCandidate(tx, candidate); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func retireCandidate(tx driver.PublicationTransaction, candidate semreg.FactCandidate) error {
+	if candidate.Origin.Kind != semreg.OriginDeclared || !slices.ContainsFunc(candidate.Origin.Evidence, isCertificationEvidence) {
+		return nil
+	}
+	retirer, ok := tx.(interface {
+		RetireOwnedDeclaredCandidate(semreg.FactKey, semreg.CandidateID) error
+	})
+	if !ok {
+		return fmt.Errorf("certification requires owner candidate retirement, unavailable on %T", tx)
+	}
+	return retirer.RetireOwnedDeclaredCandidate(candidate.Key, candidate.CandidateID)
 }
 
 const evidenceOwner = "helianthus.modbusreg"
