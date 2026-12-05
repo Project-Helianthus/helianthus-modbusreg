@@ -96,10 +96,10 @@ func acquireManagedSunSpec(t *testing.T, options string, image []uint16) sunspec
 }
 
 func TestManagedSunSpecACNativeFactParity(t *testing.T) {
-	v2 := managedDERPowerImage(t)
+	derImage := managedDERPowerImage(t)
 	legacy := sunSpecStorageTestImage(t)
-	v1 := append(slices.Clone(legacy[:69]), legacy[121:173]...)
-	v1 = append(v1, 0xffff, 0)
+	legacyImage := append(slices.Clone(legacy[:69]), legacy[121:173]...)
+	legacyImage = append(legacyImage, 0xffff, 0)
 
 	power := func(options string, image []uint16, model uint16, revision sunspec.SchemaRevision) sunspec.CapabilityFact {
 		t.Helper()
@@ -123,8 +123,8 @@ func TestManagedSunSpecACNativeFactParity(t *testing.T) {
 		return sunspec.CapabilityFact{}
 	}
 
-	first := power(`{"label":"synthetic","family":"sunspec","sunspec_models":[1,103]}`, v1, 103, sunspec.ModelsRevisionV1)
-	second := power(`{"label":"synthetic","family":"sunspec","sunspec_models":[1,701]}`, v2, 701, sunspec.ModelsRevisionV2)
+	first := power(`{"label":"synthetic","family":"sunspec","sunspec_models":[1,103]}`, legacyImage, 103, sunspec.ModelsRevisionV1)
+	second := power(`{"label":"synthetic","family":"sunspec","sunspec_models":[1,701]}`, derImage, 701, sunspec.ModelsRevisionV2)
 	firstValue, firstOK := first.Value().Number()
 	secondValue, secondOK := second.Value().Number()
 	if first.FieldID() != second.FieldID() || first.Unit() != "W" || second.Unit() != "W" ||
@@ -298,16 +298,16 @@ func assertManagedDERPower(t *testing.T, ctx context.Context, session semdriver.
 	t.Fatal("host cut omitted signed Model 701 power under the V2 SunSpec source")
 }
 
-func TestManagedSunSpecStorageV2AndNativeFactParity(t *testing.T) {
-	v1, v2 := managedStorageImages(t)
-	v1Members := captureManagedStorage(t, []uint16{1, 120, 124}, v1)
-	v2Members := captureManagedStorage(t, []uint16{1, 713, 714, 802, 803, 804, 805}, v2)
+func TestManagedSunSpecDERStoragePublicationAndNativeFactParity(t *testing.T) {
+	legacyImage, derImage := managedStorageImages(t)
+	legacyMembers := captureManagedStorage(t, []uint16{1, 120, 124}, legacyImage)
+	derMembers := captureManagedStorage(t, []uint16{1, 713, 714, 802, 803, 804, 805}, derImage)
 
 	for _, pair := range []struct {
-		id     string
-		v1, v2 string
-		v1Unit string
-		v2Unit string
+		id                      string
+		legacyPrefix, derPrefix string
+		legacyUnit              string
+		derUnit                 string
 	}{
 		{"storage.rating.energy", "model_120.occurrence_2.", "model_713.occurrence_2.", "Wh", "Wh"},
 		{"storage.rating.energy", "model_120.occurrence_2.", "model_802.occurrence_4.", "Wh", "Wh"},
@@ -318,9 +318,9 @@ func TestManagedSunSpecStorageV2AndNativeFactParity(t *testing.T) {
 		{"storage.status.state_of_charge", "model_124.occurrence_3.", "model_802.occurrence_4.", "% AhrRtg", "%WHRtg"},
 		{"storage.status.charge_state", "model_124.occurrence_3.", "model_802.occurrence_4.", "none", "none"},
 	} {
-		first, second := v1Members[pair.v1+pair.id], v2Members[pair.v2+pair.id]
-		if first.Source != pair.id || second.Source != first.Source || first.Unit != pair.v1Unit || second.Unit != pair.v2Unit {
-			t.Errorf("%s vs %s (%s): native payloads = %+v vs %+v", pair.v1, pair.v2, pair.id, first, second)
+		first, second := legacyMembers[pair.legacyPrefix+pair.id], derMembers[pair.derPrefix+pair.id]
+		if first.Source != pair.id || second.Source != first.Source || first.Unit != pair.legacyUnit || second.Unit != pair.derUnit {
+			t.Errorf("%s vs %s (%s): native payloads = %+v vs %+v", pair.legacyPrefix, pair.derPrefix, pair.id, first, second)
 		}
 	}
 	for _, sample := range []struct {
@@ -334,27 +334,27 @@ func TestManagedSunSpecStorageV2AndNativeFactParity(t *testing.T) {
 		{"model_804.occurrence_6.group_1.", "battery.module.cell_count", "none", "12", 0},
 		{"model_805.occurrence_7.", "battery.module.cell_count", "none", "13", 0},
 	} {
-		got := v2Members[sample.prefix+sample.id]
+		got := derMembers[sample.prefix+sample.id]
 		if got.Source != sample.id || got.Unit != sample.unit || got.Value.Coefficient != sample.coefficient || int(got.Value.Exponent10) != sample.exponent {
 			t.Errorf("%s%s: native payload = %+v", sample.prefix, sample.id, got)
 		}
 	}
 	const capacity = "model_713.occurrence_2."
-	if status := v2Members[capacity+"storage.status.operating_health"]; status.Text != "WARNING" {
+	if status := derMembers[capacity+"storage.status.operating_health"]; status.Text != "WARNING" {
 		t.Errorf("Model 713 operating health: %+v", status)
 	}
-	if _, found := v2Members[capacity+"storage.status.charge_state"]; found {
+	if _, found := derMembers[capacity+"storage.status.charge_state"]; found {
 		t.Error("Model 713 operating health was reported as charge state")
 	}
 }
 
-func managedStorageImages(t *testing.T) (v1, v2 []uint16) {
+func managedStorageImages(t *testing.T) (legacyImage, derImage []uint16) {
 	t.Helper()
-	v1Registry, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV1)
+	legacyRegistry, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	v2Registry, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV2)
+	derRegistry, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,16 +371,16 @@ func managedStorageImages(t *testing.T) (v1, v2 []uint16) {
 	legacy := sunSpecStorageTestImage(t)
 	rating := make([]uint16, 28)
 	rating[0], rating[1] = 120, 26
-	set(v1Registry, sunspec.DecoderKey{ModelID: 120, ModelLength: 26, SchemaRevision: sunspec.ModelsRevisionV1}, rating, map[string]uint16{
+	set(legacyRegistry, sunspec.DecoderKey{ModelID: 120, ModelLength: 26, SchemaRevision: sunspec.ModelsRevisionV1}, rating, map[string]uint16{
 		"storage.rating.energy": 400, "storage.rating.charge": 80,
 		"storage.rating.max_charge_power": 280, "storage.rating.max_discharge_power": 320,
 	})
-	set(v1Registry, sunspec.DecoderKey{ModelID: 124, ModelLength: 24, SchemaRevision: sunspec.ModelsRevisionV1}, legacy[95:121], map[string]uint16{
+	set(legacyRegistry, sunspec.DecoderKey{ModelID: 124, ModelLength: 24, SchemaRevision: sunspec.ModelsRevisionV1}, legacy[95:121], map[string]uint16{
 		"storage.status.charge_state": 3,
 	})
-	v1 = append(slices.Clone(legacy[:69]), rating...)
-	v1 = append(v1, legacy[95:121]...)
-	v1 = append(v1, 0xffff, 0)
+	legacyImage = append(slices.Clone(legacy[:69]), rating...)
+	legacyImage = append(legacyImage, legacy[95:121]...)
+	legacyImage = append(legacyImage, 0xffff, 0)
 
 	block := func(id, length uint16, points map[string]uint16) []uint16 {
 		words := make([]uint16, int(length)+2)
@@ -389,7 +389,7 @@ func managedStorageImages(t *testing.T) (v1, v2 []uint16) {
 		for point, value := range points {
 			fields[fmt.Sprintf("sunspec.der.v2.%d.%s", id, point)] = value
 		}
-		set(v2Registry, sunspec.DecoderKey{ModelID: id, ModelLength: length, SchemaRevision: sunspec.ModelsRevisionV2}, words, fields)
+		set(derRegistry, sunspec.DecoderKey{ModelID: id, ModelLength: length, SchemaRevision: sunspec.ModelsRevisionV2}, words, fields)
 		return words
 	}
 	port := block(714, 43, nil)
@@ -398,7 +398,7 @@ func managedStorageImages(t *testing.T) (v1, v2 []uint16) {
 	bank[2], bank[28] = 1, 2 // NStr and StrNMod
 	str := block(804, 62, nil)
 	str[3], str[48] = 1, 12 // NMod and ModNCell
-	v2 = slices.Clone(managedDERPowerImage(t)[:70])
+	derImage = slices.Clone(managedDERPowerImage(t)[:70])
 	for _, model := range [][]uint16{
 		block(713, 7, map[string]uint16{"WHRtg": 400, "SoC": 65, "Sta": 1}),
 		port,
@@ -407,9 +407,9 @@ func managedStorageImages(t *testing.T) (v1, v2 []uint16) {
 		str,
 		block(805, 42, map[string]uint16{"NCell": 13}),
 	} {
-		v2 = append(v2, model...)
+		derImage = append(derImage, model...)
 	}
-	return v1, append(v2, 0xffff, 0)
+	return legacyImage, append(derImage, 0xffff, 0)
 }
 
 func captureManagedStorage(t *testing.T, models []uint16, image []uint16) map[string]storage.Native {
@@ -472,7 +472,7 @@ func captureManagedStorage(t *testing.T, models []uint16, image []uint16) map[st
 	chainReads := int32(2 + 2*len(models))
 	wantReads := chainReads
 	if slices.Contains(models, 713) {
-		assertManagedV2StorageFacts(t, ctx, session)
+		assertManagedDERStorageFacts(t, ctx, session)
 		// The separate by-hand BESS owner qualifies its settings with its own V2 chain.
 		wantReads += chainReads
 	}
@@ -518,7 +518,7 @@ func captureManagedStorage(t *testing.T, models []uint16, image []uint16) map[st
 	return values
 }
 
-func assertManagedV2StorageFacts(t *testing.T, ctx context.Context, session semdriver.Session) {
+func assertManagedDERStorageFacts(t *testing.T, ctx context.Context, session semdriver.Session) {
 	t.Helper()
 	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
 	if err != nil {
