@@ -87,7 +87,7 @@ func TestManagedSunSpecAcquiresDeclaredDERModels(t *testing.T) {
 	}
 }
 
-func TestManagedSunSpecDefaultsToV1(t *testing.T) {
+func TestManagedSunSpecDefaultsWithoutDeclaredModels(t *testing.T) {
 	for _, options := range []string{
 		`{"label":"synthetic","family":"sunspec"}`,
 		`{"label":"synthetic","family":"sunspec","sunspec_models":[]}`,
@@ -117,7 +117,7 @@ func TestManagedSunSpecPublishesDEROnlyPower(t *testing.T) {
 	t.Run("with unlisted V1 controls", func(t *testing.T) { testManagedSunSpecDERPower(t, true) })
 }
 
-func testManagedSunSpecDERPower(t *testing.T, withV1Controls bool) {
+func testManagedSunSpecDERPower(t *testing.T, includeUnlistedControls bool) {
 	t.Helper()
 	listener := mixedReplayListener(t)
 	config := sunSpecTestConfig(mixedReplayTransport(t, listener))
@@ -137,7 +137,7 @@ func testManagedSunSpecDERPower(t *testing.T, withV1Controls bool) {
 	config.Options = encoded
 	image := managedDERPowerImage(t)
 	wantRequests := int32(7)
-	if withV1Controls {
+	if includeUnlistedControls {
 		legacy := sunSpecStorageTestImage(t)
 		image = append(image[:len(image)-2], legacy[95:121]...)
 		image = append(image, 0xffff, 0)
