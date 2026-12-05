@@ -1,0 +1,21 @@
+{
+  "source": "TEDAPI 6.4.4 and 6.6.2 current-only settings schema",
+  "cases": [
+    {
+      "identity": "matching",
+      "requested_amps": 20,
+      "returned_amps": 20,
+      "comparison": "match",
+      "request_payload_hex": "0832063a040a020814",
+      "terminal_payload_hex": "08320642040a020814"
+    },
+    {
+      "identity": "mismatch",
+      "requested_amps": 22,
+      "returned_amps": 18,
+      "comparison": "mismatch",
+      "request_payload_hex": "0832063a040a020816",
+      "terminal_payload_hex": "08320642040a020812"
+    }
+  ]
+}
