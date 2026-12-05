@@ -30,8 +30,10 @@ type Target struct {
 	Template *semreg.FactCandidate
 }
 
+// Domain identifies the pack that defines the target's accuracy elements.
 type Domain string
 
+// Accuracy domains for photovoltaic, storage, meter, and EVSE resources.
 const (
 	PV      Domain = "pv"
 	Storage Domain = "storage"

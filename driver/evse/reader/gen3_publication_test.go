@@ -332,7 +332,7 @@ func mustJSON(t *testing.T, v any) []byte {
 
 var _ = modbus.RTUParityNone
 
-func TestGen3CertificationGapKeepsMeterAccuracyAbsent(t *testing.T) {
+func TestCertificationGapKeepsMeterAccuracyAbsent(t *testing.T) {
 	cfg, pub := mutationConfig(), syntheticPublication()
 	cfg.Version = "wc3_24_44_3"
 	pub.Graph = GraphConfig{Station: "synthetic-station", EVSE: pub.EVSE, Meter: "synthetic-meter",

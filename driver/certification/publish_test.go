@@ -124,29 +124,40 @@ func commitReplay(t *testing.T, owner *runtime.Session, batch semreg.Publication
 func TestOwnerTransaction(t *testing.T) {
 	doc := replayReferences(t)
 	for _, test := range []struct {
-		name  string
-		alter func(*Target)
-		count int
+		name     string
+		field    string
+		value    string
+		firmware string
+		count    int
 	}{
 		{name: "floor", count: 3},
-		{name: "driver", alter: func(t *Target) { t.Device.Driver += "-other" }},
-		{name: "vendor", alter: func(t *Target) { t.Device.Vendor += " Other" }},
-		{name: "flavor", alter: func(t *Target) { t.Device.Flavor += "-other" }},
-		{name: "model", alter: func(t *Target) { t.Device.Model += "-other" }},
-		{name: "missing model", alter: func(t *Target) { t.Device.Model = "" }},
-		{name: "below floor", alter: func(t *Target) { t.Device.Firmware = "1.3.9" }},
-		{name: "missing firmware", alter: func(t *Target) { t.Device.Firmware = "" }},
-		{name: "unordered firmware", alter: func(t *Target) { t.Device.Firmware = "unknown" }},
-		{name: "later release", alter: func(t *Target) { t.Device.Firmware = "1.10" }, count: 3},
-		{name: "past recorded range", alter: func(t *Target) { t.Device.Model, t.Device.Firmware = "EX-1100", "3.0" }, count: 4},
-		{name: "firmware not stated", alter: func(t *Target) { t.Device.Model, t.Device.Firmware = "EX-1200", "" }, count: 1},
-		{name: "gap", alter: func(t *Target) { t.Device.Model = "EX-2000" }},
-		{name: "unavailable", alter: func(t *Target) { t.Device.Model = "EX-3000" }},
+		{name: "driver", field: "driver", value: "example-driver-other"},
+		{name: "vendor", field: "vendor", value: "Example Vendor Other"},
+		{name: "flavor", field: "flavor", value: "example-profile-other"},
+		{name: "model", field: "model", value: "EX-1000-other", firmware: "1.4.0"},
+		{name: "missing model", field: "model", firmware: "1.4.0"},
+		{name: "below floor", field: "firmware", value: "1.3.9"},
+		{name: "missing firmware", field: "firmware"},
+		{name: "unordered firmware", field: "firmware", value: "unknown"},
+		{name: "later release", field: "firmware", value: "1.10", count: 3},
+		{name: "past recorded range", field: "model", value: "EX-1100", firmware: "3.0", count: 4},
+		{name: "firmware not stated", field: "model", value: "EX-1200", count: 1},
+		{name: "gap", field: "model", value: "EX-2000", firmware: "1.4.0"},
+		{name: "unavailable", field: "model", value: "EX-3000", firmware: "1.4.0"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			target := replayTarget()
-			if test.alter != nil {
-				test.alter(&target)
+			switch test.field {
+			case "driver":
+				target.Device.Driver = test.value
+			case "vendor":
+				target.Device.Vendor = test.value
+			case "flavor":
+				target.Device.Flavor = test.value
+			case "model":
+				target.Device.Model, target.Device.Firmware = test.value, test.firmware
+			case "firmware":
+				target.Device.Firmware = test.value
 			}
 			checkReplay(t, target, doc.Entries, test.count)
 		})
@@ -728,24 +739,7 @@ func TestHostCertificationTakeoverBoundary(t *testing.T) {
 		// Copy the committed state before closing the live host so recovery
 		// sees the journal as it would after a process loss.
 		reopenedDir := t.TempDir()
-		err := filepath.Walk(installation.StateDir, func(path string, info os.FileInfo, err error) error {
-			if err != nil {
-				return err
-			}
-			relative, err := filepath.Rel(installation.StateDir, path)
-			if err != nil {
-				return err
-			}
-			destination := filepath.Join(reopenedDir, relative)
-			if info.IsDir() {
-				return os.MkdirAll(destination, 0700)
-			}
-			data, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			return os.WriteFile(destination, data, 0600)
-		})
+		err := copyTakeoverState(installation.StateDir, reopenedDir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -785,6 +779,27 @@ func TestHostCertificationTakeoverBoundary(t *testing.T) {
 		takeOver(t, reentered.session)
 	})
 	t.Run("same epoch", func(t *testing.T) { takeOver(t, h.session) })
+}
+
+func copyTakeoverState(source, destination string) error {
+	return filepath.Walk(source, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(destination, relative)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0700)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0600)
+	})
 }
 
 func prepareNativeAccuracy(prepare func(func(*semreg.PublicationBatch)) (semreg.PublicationBatch, error),
