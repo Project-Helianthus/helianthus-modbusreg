@@ -14,8 +14,8 @@ import (
 )
 
 func TestManagedSunSpecRefreshesEveryPublishedObservationAfterSetting(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
-	defer cancel()
+	startup, cancelStartup := context.WithTimeout(context.Background(), managedHostTestTimeout)
+	defer cancelStartup()
 	listener := mixedReplayListener(t)
 	config := sunSpecTestConfig(mixedReplayTransport(t, listener))
 	var options tcpOptions
@@ -39,17 +39,18 @@ func TestManagedSunSpecRefreshesEveryPublishedObservationAfterSetting(t *testing
 		serveSunSpecRegisters(peer, image, &count)
 	}()
 	started := make(chan startObservation, 1)
-	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
+	committed := make(chan struct{}, 1)
+	host, err := runtime.OpenHost(startup, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
-	}, managedHostOptions(ctx, 118), inspectedFactory{Factory: new(Factory), started: started})
+	}, managedHostOptions(startup, 118), inspectedFactory{Factory: new(Factory), started: started, committed: committed})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = host.Close(context.Background()) }()
-	if err := host.Start(ctx); err != nil {
+	if err := host.Start(startup); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.WaitInitial(ctx); err != nil {
+	if err := host.WaitInitial(startup); err != nil {
 		t.Fatal(err)
 	}
 	var start startObservation
@@ -58,14 +59,19 @@ func TestManagedSunSpecRefreshesEveryPublishedObservationAfterSetting(t *testing
 		if start.err != nil {
 			t.Fatal(start.err)
 		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	case <-startup.Done():
+		t.Fatal(startup.Err())
 	}
+	cancelStartup()
+	// Bound the initial cut and the verified setting independently of startup.
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
+	defer cancel()
 	stamp, err := start.session.Prepare(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := start.session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
+	filter := semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}}
+	first, err := start.session.SemanticInput().Capture(ctx, filter)
 	if err != nil || len(first.Snapshots) != 1 {
 		t.Fatalf("initial SunSpec cut: %v, %d snapshots", err, len(first.Snapshots))
 	}
@@ -75,7 +81,7 @@ func TestManagedSunSpecRefreshesEveryPublishedObservationAfterSetting(t *testing
 		t.Fatalf("initial observation set has %d candidates", len(initial))
 	}
 	assertManagedWattSetting(t, ctx, start.session, "storage.operation.set_charge_limit")
-	written, err := start.session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
+	written, err := start.session.SemanticInput().Capture(ctx, filter)
 	if err != nil || len(written.Snapshots) != 1 {
 		t.Fatalf("SunSpec cut after setting: %v, %d snapshots", err, len(written.Snapshots))
 	}
@@ -84,14 +90,16 @@ func TestManagedSunSpecRefreshesEveryPublishedObservationAfterSetting(t *testing
 	if readback.CandidateID != charge.CandidateID || readback.Revision == charge.Revision {
 		t.Fatalf("storage setting replaced the observation: initial %s/%s, readback %s/%s", charge.CandidateID, charge.Revision, readback.CandidateID, readback.Revision)
 	}
-	tick := time.NewTicker(50 * time.Millisecond)
-	defer tick.Stop()
+	cancel()
+	// Allow periodic acquisitions and their owner commits after the verified readback.
+	refresh, cancelRefresh := context.WithTimeout(context.Background(), managedHostTestTimeout)
+	defer cancelRefresh()
 	for {
 		select {
-		case <-ctx.Done():
-			t.Fatalf("no refreshed SunSpec observations after %d requests (initial %d)", count.Load(), before)
-		case <-tick.C:
-			current, err := start.session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
+		case <-refresh.Done():
+			t.Fatalf("no refreshed SunSpec observations after %d requests (initial %d): %v", count.Load(), before, refresh.Err())
+		case <-committed:
+			current, err := start.session.SemanticInput().Capture(refresh, filter)
 			if err == nil && len(current.Snapshots) == 1 && observationsRefreshed(initial, current.Snapshots[0]) {
 				if count.Load() <= before || len(current.Snapshots[0].Resources) != len(first.Snapshots[0].Resources) {
 					t.Fatalf("refresh replaced resource identity or missed the wire: requests %d, resources %d", count.Load(), len(current.Snapshots[0].Resources))
@@ -103,6 +111,45 @@ func TestManagedSunSpecRefreshesEveryPublishedObservationAfterSetting(t *testing
 			}
 		}
 	}
+}
+
+type sunSpecCommitSession struct {
+	semdriver.ResourceIdentitySession
+	committed chan<- struct{}
+}
+
+func (s sunSpecCommitSession) Publisher() semdriver.Publisher {
+	return sunSpecCommitPublisher{Publisher: s.ResourceIdentitySession.Publisher(), committed: s.committed}
+}
+
+type sunSpecCommitPublisher struct {
+	semdriver.Publisher
+	committed chan<- struct{}
+}
+
+func (p sunSpecCommitPublisher) Begin(ctx context.Context) (semdriver.PublicationTransaction, error) {
+	tx, err := p.Publisher.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return sunSpecCommitTransaction{PublicationTransaction: tx, committed: p.committed}, nil
+}
+
+type sunSpecCommitTransaction struct {
+	semdriver.PublicationTransaction
+	committed chan<- struct{}
+}
+
+func (t sunSpecCommitTransaction) Commit(ctx context.Context) error {
+	if err := t.PublicationTransaction.Commit(ctx); err != nil {
+		return err
+	}
+	// A pending notification covers any additional commits before the next capture.
+	select {
+	case t.committed <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 func storageChargeLimitObservation(t *testing.T, snapshot semreg.Snapshot) semreg.FactCandidate {

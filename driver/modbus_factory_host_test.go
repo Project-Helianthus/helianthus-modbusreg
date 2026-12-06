@@ -31,7 +31,8 @@ func managedHostOptions(ctx context.Context, retained int) runtime.HostOptions {
 
 type inspectedFactory struct {
 	*Factory
-	started chan startObservation
+	started   chan startObservation
+	committed chan<- struct{}
 }
 
 func (f inspectedFactory) Construct(ctx context.Context, plan semdriver.InstancePlan) (semdriver.Instance, error) {
@@ -39,15 +40,19 @@ func (f inspectedFactory) Construct(ctx context.Context, plan semdriver.Instance
 	if err != nil {
 		return nil, err
 	}
-	return inspectedInstance{Instance: instance, started: f.started}, nil
+	return inspectedInstance{Instance: instance, started: f.started, committed: f.committed}, nil
 }
 
 type inspectedInstance struct {
 	semdriver.Instance
-	started chan startObservation
+	started   chan startObservation
+	committed chan<- struct{}
 }
 
 func (i inspectedInstance) Start(ctx context.Context, session semdriver.Session) error {
+	if i.committed != nil {
+		session = sunSpecCommitSession{ResourceIdentitySession: session.(semdriver.ResourceIdentitySession), committed: i.committed}
+	}
 	err := i.Instance.Start(ctx, session)
 	i.started <- startObservation{session: session, err: err}
 	return err
@@ -78,8 +83,8 @@ func TestManagedSunSpecPublishesOnReopenedHost(t *testing.T) {
 
 func runSunSpecOnHost(t *testing.T, listener net.Listener, transport json.RawMessage, state string) map[semreg.ResourceID]semreg.DefinitionID {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
-	defer cancel()
+	startup, cancelStartup := context.WithTimeout(context.Background(), managedHostTestTimeout)
+	defer cancelStartup()
 	image := sunSpecStorageTestImage(t)
 	go func() {
 		peer, err := listener.Accept()
@@ -93,10 +98,10 @@ func runSunSpecOnHost(t *testing.T, listener net.Listener, transport json.RawMes
 	config := sunSpecTestConfig(transport)
 	config.Options = extendTestRetention(t, config.Options)
 	started := make(chan startObservation, 1)
-	host, err := runtime.OpenHost(ctx, life.Installation{
+	host, err := runtime.OpenHost(startup, life.Installation{
 		Key: "installation.test", Bridge: "bridge.test", StateDir: state,
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
-	}, managedHostOptions(ctx, 124), inspectedFactory{Factory: new(Factory), started: started})
+	}, managedHostOptions(startup, 124), inspectedFactory{Factory: new(Factory), started: started})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,10 +110,10 @@ func runSunSpecOnHost(t *testing.T, listener net.Listener, transport json.RawMes
 			t.Error(err)
 		}
 	}()
-	if err := host.Start(ctx); err != nil {
+	if err := host.Start(startup); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.WaitInitial(ctx); err != nil {
+	if err := host.WaitInitial(startup); err != nil {
 		t.Fatal(err)
 	}
 	var observed startObservation
@@ -124,6 +129,10 @@ func runSunSpecOnHost(t *testing.T, listener net.Listener, transport json.RawMes
 	if err != nil || status.ObservedState != life.ObservedRunning {
 		t.Fatalf("managed factory state %s: %+v (%v)", status.ObservedState, status.Reason, err)
 	}
+	cancelStartup()
+	// Give the setting invocations and the final cut their own budget after startup.
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
+	defer cancel()
 	assertManagedHostObservations(t, ctx, observed.session)
 	assertManagedSunSpecPVSetting(t, ctx, observed.session)
 	for _, op := range []semreg.DefinitionID{"storage.operation.set_charge_limit", "storage.operation.set_discharge_limit"} {
