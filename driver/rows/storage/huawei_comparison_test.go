@@ -142,6 +142,10 @@ func huaweiProfileAbsence(at RegisterSelector, point HuaweiBatteryPoint, result 
 		return "charge-direction-unspecified"
 	case at.Offset == 38228 && result.Reason == roweval.ReasonNoBinding:
 		return "native-state-retained"
+	case (at.Offset == 37000 || at.Offset == 37741 || at.Offset == 37762) && result.Reason == roweval.ReasonSentinel && point.Fact.Availability == huawei.FactUnknown:
+		return "unknown-state"
+	case at.Offset == 37758 && result.Reason == roweval.ReasonSentinel && result.Native != nil && result.Native.Raw == 0:
+		return "zero-capacity-placeholder"
 	default:
 		return string(result.Reason)
 	}
