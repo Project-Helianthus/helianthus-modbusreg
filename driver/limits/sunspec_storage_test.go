@@ -12,6 +12,7 @@ import (
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
@@ -355,6 +356,7 @@ func TestSunSpecStorageChargeAndDischargeWriteRateThenMode(t *testing.T) {
 }
 
 func TestSunSpecStorageQualifiedLimitComparison(t *testing.T) {
+	top := t
 	const row = "sunspec-124-storage-limit"
 	requested := os.Getenv("MANIFEST_CASE")
 	matched := false
@@ -444,12 +446,13 @@ func TestSunSpecStorageQualifiedLimitComparison(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			resultFile := manifestresult.New(top, caseID, manifestresult.Specification)
 			t.Logf("MANIFEST_RESULT case=%s row=%s assertion=native", caseID, row)
 			t.Logf("MANIFEST_INPUT raw=%04x qualifiers=qualified clock=clock.synthetic state=observed", frames[0].words[0])
-			t.Logf("MANIFEST_FIELD %s", payload)
-			t.Logf("MANIFEST_FIELD field=native.rate_word expected=%d observed=%d", rateWord, frames[0].words[0])
-			t.Logf("MANIFEST_FIELD field=native.write_count expected=2 observed=%d", len(frames))
-			t.Logf("MANIFEST_FIELD field=native.readback expected=match observed=%s", readback)
+			resultFile.Logf(t, "MANIFEST_FIELD %s", payload)
+			resultFile.Logf(t, "MANIFEST_FIELD field=native.rate_word expected=%d observed=%d", rateWord, frames[0].words[0])
+			resultFile.Logf(t, "MANIFEST_FIELD field=native.write_count expected=2 observed=%d", len(frames))
+			resultFile.Logf(t, "MANIFEST_FIELD field=native.readback expected=match observed=%s", readback)
 			t.Logf("observed owner=%s source=%s operation=%s occurrence=%d rate=%+v mode=%+v writes=%s",
 				owner.iface, owner.route.Route.SourceID, owner.route.Operation.ID, occ.Ordinal, rate.Request, mode.Request, bank.writeHex())
 		})
@@ -810,6 +813,7 @@ func TestSunSpecStorageRefusalsSendNothing(t *testing.T) {
 }
 
 func TestSunSpecStorageRefusedLimitComparison(t *testing.T) {
+	top := t
 	requested := os.Getenv("MANIFEST_CASE")
 	matched := false
 	for _, direction := range []struct {
@@ -902,11 +906,12 @@ func TestSunSpecStorageRefusedLimitComparison(t *testing.T) {
 					"negative_set": "negative", "out_of_bound": "bounds-exceeded", "guard_mismatch": "guard-mismatch",
 					"bound_absent": "missing-rating", "model_absent": "model-absent", "unencodable": "unencodable-duration",
 				}
+				resultFile := manifestresult.New(top, caseID, manifestresult.Specification)
 				t.Logf("MANIFEST_RESULT case=%s row=%s assertion=native", caseID, row)
 				t.Log("MANIFEST_INPUT raw= qualifiers=qualified clock=clock.synthetic state=refused")
-				t.Logf("MANIFEST_FIELD field=native.send_count expected=0 observed=%d", len(frames))
-				t.Log("MANIFEST_FIELD {\"field\":\"native.readback\",\"expected\":null,\"observed\":null}")
-				t.Logf("MANIFEST_FIELD field=native.refusal expected=%s observed=%s", tc.name, labels[reason])
+				resultFile.Logf(t, "MANIFEST_FIELD field=native.send_count expected=0 observed=%d", len(frames))
+				resultFile.Log(t, "MANIFEST_FIELD {\"field\":\"native.readback\",\"expected\":null,\"observed\":null}")
+				resultFile.Logf(t, "MANIFEST_FIELD field=native.refusal expected=%s observed=%s", tc.name, labels[reason])
 				t.Logf("observed owner=%s source=%s operation=%s requested-W=%s reason=%s", owner.iface, owner.route.Route.SourceID, direction.id, tc.watts, reason)
 			})
 		}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 )
 
@@ -47,6 +48,7 @@ func TestALimitInForceIsSentAgainEveryThreeHundredSeconds(t *testing.T) {
 }
 
 func TestManagedEVSERenewalComparison(t *testing.T) {
+	top := t
 	requested := os.Getenv("MANIFEST_CASE")
 	matched := false
 	for _, tc := range []struct {
@@ -117,12 +119,13 @@ func TestManagedEVSERenewalComparison(t *testing.T) {
 			if os.Getenv("MANIFEST_ROW") != row || os.Getenv("MANIFEST_ASSERTION") != "native" {
 				t.Fatalf("unexpected renewal comparison identity for %s", requested)
 			}
+			resultFile := manifestresult.New(top, caseID, manifestresult.Specification)
 			t.Logf("MANIFEST_RESULT case=%s row=%s assertion=native", caseID, row)
 			t.Log("MANIFEST_INPUT raw= qualifiers=qualified clock=clock.synthetic state=observed")
-			t.Logf("MANIFEST_FIELD field=native.renewal_send_count expected=%d observed=%d", tc.sends, sends)
-			t.Logf("MANIFEST_FIELD field=native.returned_current_A expected=%d observed=%d", tc.current, current)
-			t.Logf("MANIFEST_FIELD {\"field\":\"native.renewal_armed_after_tick\",\"expected\":%t,\"observed\":%t}", tc.armed, armed)
-			t.Logf("MANIFEST_FIELD {\"field\":\"native.retry_after_mismatch\",\"expected\":false,\"observed\":%t}", retry)
+			resultFile.Logf(t, "MANIFEST_FIELD field=native.renewal_send_count expected=%d observed=%d", tc.sends, sends)
+			resultFile.Logf(t, "MANIFEST_FIELD field=native.returned_current_A expected=%d observed=%d", tc.current, current)
+			resultFile.Logf(t, "MANIFEST_FIELD {\"field\":\"native.renewal_armed_after_tick\",\"expected\":%t,\"observed\":%t}", tc.armed, armed)
+			resultFile.Logf(t, "MANIFEST_FIELD {\"field\":\"native.retry_after_mismatch\",\"expected\":false,\"observed\":%t}", retry)
 			t.Logf("observed source=%s connector=%s renewal requests=%v readback=%+v", r.pub.Source, r.pub.Connector, after[before:], readback)
 		})
 	}
@@ -234,6 +237,7 @@ func logRenewalPrior(t *testing.T, r *rig, name string, rawCurrent uint32, wantA
 	if err != nil {
 		t.Fatal(err)
 	}
+	resultFile := manifestresult.New(t, caseID, manifestresult.Retained)
 	t.Logf("MANIFEST_RESULT case=%s row=%s assertion=native", caseID, row)
 	t.Logf("MANIFEST_INPUT raw=%s", key)
 	fields := []struct {
@@ -255,7 +259,7 @@ func logRenewalPrior(t *testing.T, r *rig, name string, rawCurrent uint32, wantA
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("MANIFEST_FIELD %s", payload)
+		resultFile.Logf(t, "MANIFEST_FIELD %s", payload)
 	}
 }
 

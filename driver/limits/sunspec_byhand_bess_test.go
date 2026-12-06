@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/tree"
 )
 
@@ -79,6 +80,7 @@ func bessHandCases() []handCase {
 }
 
 func TestSunSpecBESSHandWritesExactFrames(t *testing.T) {
+	top := t
 	link := bessHandLink(t)
 	rt, family := openHand(t, link)
 	root := family.session.Native().Root()
@@ -98,7 +100,7 @@ func TestSunSpecBESSHandWritesExactFrames(t *testing.T) {
 			t.Errorf("unsupported method %s was callable", local)
 		}
 		if local == "chain-a.m804.o9.SetEna" && err != nil {
-			logBESSComparison(t, "804-setena-read-only", "refused", "", local, "1", bessFrameCount(link)-before,
+			logBESSComparison(t, t, "804-setena-read-only", "refused", "", local, "1", bessFrameCount(link)-before,
 				bessComparisonField{"native.outcome", "read-only", "read-only"},
 				bessComparisonField{"native.command_value", nil, nil})
 		}
@@ -122,19 +124,19 @@ func TestSunSpecBESSHandWritesExactFrames(t *testing.T) {
 				t.Fatalf("unexpected result %+v", result)
 			}
 			if strings.HasPrefix(item.local, "chain-a.") {
-				logBESSComparison(t, bessCaseName(strings.TrimPrefix(item.local, "chain-a.")), "observed",
+				logBESSComparison(t, top, bessCaseName(strings.TrimPrefix(item.local, "chain-a.")), "observed",
 					fmt.Sprintf("%04x", words[0]), item.local, item.arg, frames,
 					bessComparisonField{"native.command_word", item.word, words[0]},
 					bessComparisonField{"native.outcome", "acknowledged", result.WriteStatus},
 					bessComparisonField{"native.readback", "match", result.Readback},
 					bessComparisonField{"native.readback_word", item.word, result.Reread[0]})
 			}
-			logBESSPriorComparison(t, item, result, frames, frame[6], frame[7], addr, qty, words)
+			logBESSPriorComparison(t, top, item, result, frames, frame[6], frame[7], addr, qty, words)
 		})
 	}
 }
 
-func logBESSPriorComparison(t *testing.T, item handCase, result handResult, frames int, unit, function byte, address, count uint16, words []uint16) {
+func logBESSPriorComparison(t, top *testing.T, item handCase, result handResult, frames int, unit, function byte, address, count uint16, words []uint16) {
 	t.Helper()
 	name := "bess-prior-" + bessCaseName(item.local)
 	caseID := "bb04-" + name
@@ -148,6 +150,7 @@ func logBESSPriorComparison(t *testing.T, item handCase, result handResult, fram
 	if err != nil {
 		t.Fatal(err)
 	}
+	resultFile := manifestresult.New(top, caseID, manifestresult.Retained)
 	t.Logf("MANIFEST_RESULT case=%s row=%s assertion=native", caseID, name)
 	t.Logf("MANIFEST_INPUT raw=%s", key)
 	for _, field := range []bessComparisonField{
@@ -164,7 +167,7 @@ func logBESSPriorComparison(t *testing.T, item handCase, result handResult, fram
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("MANIFEST_FIELD %s", payload)
+		resultFile.Logf(t, "MANIFEST_FIELD %s", payload)
 	}
 }
 
@@ -193,7 +196,7 @@ func TestSunSpecBESSHandRefusalsSendNoWrite(t *testing.T) {
 		name := bessCaseName(tc.point) + "-refused"
 		if os.Getenv("MANIFEST_CASE") == "bb04-bess-"+name {
 			observed := bessRefusalLabel(t, err, tc.arg)
-			logBESSComparison(t, name, "refused", "", "chain-a."+tc.point, tc.arg, frames,
+			logBESSComparison(t, t, name, "refused", "", "chain-a."+tc.point, tc.arg, frames,
 				bessComparisonField{"native.refusal", tc.reason, observed},
 				bessComparisonField{"native.readback", nil, nil})
 		}
@@ -222,7 +225,7 @@ func TestSunSpecBESSHandRefusalsSendNoWrite(t *testing.T) {
 		if err == "" || frames != 0 {
 			t.Errorf("%s after changing word %d: error %q frames %d", tc.point, tc.at, err, frames)
 		}
-		logBESSComparison(t, tc.name, "refused", "", "chain-a."+tc.point, tc.arg, frames,
+		logBESSComparison(t, t, tc.name, "refused", "", "chain-a."+tc.point, tc.arg, frames,
 			bessComparisonField{"native.readback", nil, nil})
 	}
 }
@@ -252,7 +255,7 @@ func TestSunSpecBESSHandRetainsZeroCompletionReadback(t *testing.T) {
 			if addr != flip.addr || count != 1 {
 				t.Fatalf("completion-zero selected %d/%d, want %d/1", addr, count, flip.addr)
 			}
-			logBESSComparison(t, bessCaseName(tc.point)+"-completion-zero", "observed", fmt.Sprintf("%04x", words[0]), "chain-a."+tc.point, `{"word":1}`, frames,
+			logBESSComparison(t, t, bessCaseName(tc.point)+"-completion-zero", "observed", fmt.Sprintf("%04x", words[0]), "chain-a."+tc.point, `{"word":1}`, frames,
 				bessComparisonField{"native.command_word", 1, words[0]},
 				bessComparisonField{"native.outcome", "acknowledged", result.WriteStatus},
 				bessComparisonField{"native.readback", "unknown", result.Readback},
@@ -292,7 +295,7 @@ func bessRefusalLabel(t *testing.T, reason, argument string) string {
 	}
 }
 
-func logBESSComparison(t *testing.T, name, state, raw, owner, argument string, count int, fields ...bessComparisonField) {
+func logBESSComparison(t, top *testing.T, name, state, raw, owner, argument string, count int, fields ...bessComparisonField) {
 	t.Helper()
 	caseID := "bb04-bess-" + name
 	if os.Getenv("MANIFEST_CASE") != caseID {
@@ -306,6 +309,7 @@ func logBESSComparison(t *testing.T, name, state, raw, owner, argument string, c
 	if state == "observed" {
 		wantCount = 1
 	}
+	resultFile := manifestresult.New(top, caseID, manifestresult.Specification)
 	t.Logf("MANIFEST_RESULT case=%s row=%s assertion=native", caseID, row)
 	t.Logf("MANIFEST_INPUT raw=%s qualifiers=qualified clock=clock.synthetic state=%s", raw, state)
 	t.Logf("observed method=%s argument=%s", owner, argument)
@@ -315,7 +319,7 @@ func logBESSComparison(t *testing.T, name, state, raw, owner, argument string, c
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("MANIFEST_FIELD %s", payload)
+		resultFile.Logf(t, "MANIFEST_FIELD %s", payload)
 	}
 }
 

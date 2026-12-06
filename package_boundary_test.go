@@ -35,6 +35,7 @@ var packageImportRules = map[string][]string{
 	"fronius":                        {".", "sunspec"},
 	"growatt":                        {"."},
 	"huawei":                         {".", "profiles"},
+	"internal/manifestresult":        {},
 	"internal/qualifiedfunctiontest": {},
 	"internal/sunspecfixture":        {".", "sunspec"},
 	"ledger":                         {"."},
