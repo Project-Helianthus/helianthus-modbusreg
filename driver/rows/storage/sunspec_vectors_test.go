@@ -2,9 +2,11 @@ package storage
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
@@ -356,7 +358,7 @@ func TestSunSpecPortsRetainEachNativeMeasurement(t *testing.T) {
 	block[4] = 2
 	for i, base := range []int{30, 55} {
 		n := uint16(i + 1)
-		copy(block[base:base+15], []uint16{10 + n, 20 + n, 30 + n, 0, 0, 0, 40 + n, 0, 0, 0, 50 + n, 60 + n, n, 0, 1 << n})
+		copy(block[base:base+15], []uint16{10 + n, 20 + n, 30 + n, 0, 0, 0, 40 + n, 0, 0, 0, 50 + n, 60 + n, n, 0, n})
 	}
 	model := storageModels(t, block)[0]
 	for i, base := range []uint16{30, 55} {
@@ -373,7 +375,7 @@ func TestSunSpecPortsRetainEachNativeMeasurement(t *testing.T) {
 			{7, 4, "DCWhAbs", "Wh", 50 + n},
 			{11, 1, "Tmp", "C", 60 + n},
 			{12, 1, "DCSta", "", n},
-			{13, 2, "DCAlrm", "", 1 << n},
+			{13, 2, "DCAlrm", "", n},
 		} {
 			at := SunSpecSelector{wire.FunctionReadHoldingRegisters, 714, model.Ordinal(), base + tc.offset, tc.count}
 			p, got, err := EvaluateSunSpec(model, storageInput(at, "pack", "resource:synthetic-pack"))
@@ -382,10 +384,16 @@ func TestSunSpecPortsRetainEachNativeMeasurement(t *testing.T) {
 				t.Fatalf("port %d %s: %+v %+v %v", n, tc.name, p, got, err)
 			}
 			if tc.name == "DCSta" || tc.name == "DCAlrm" {
-				_, resolved, err := EvaluateSunSpec(model, storageInput(at, "storage-port", "resource:synthetic-port"))
+				a := storageInput(at, "storage-port", fmt.Sprintf("resource:synthetic-port-%d", n))
+				point, resolved, err := EvaluateSunSpec(model, a)
 				if err != nil || resolved.Candidate != nil || resolved.Native == nil ||
 					resolved.Native.Raw != uint64(tc.raw) || resolved.Native.Unit != tc.unit {
 					t.Fatalf("port %d %s native fallback: %+v %v", n, tc.name, resolved, err)
+				}
+				caseID := fmt.Sprintf("bb04-sunspec-714-port-%d-dcalrm", n)
+				if tc.name == "DCAlrm" && os.Getenv("MANIFEST_CASE") == caseID {
+					logSunSpecPortAbsence(t, caseID, "sunspec-714-port-alarm", a, point, resolved,
+						[]string{"0000", fmt.Sprintf("%04x", n)}, fmt.Sprint(n), "none", "native-only")
 				}
 			}
 		}
@@ -484,4 +492,54 @@ func TestSunSpecUnavailableStoragePortCounterRetainsExactWords(t *testing.T) {
 		!reflect.DeepEqual(got.Native.Evidence, a.Template.Evidence) {
 		t.Fatalf("unavailable port counter: point=%+v evaluation=%+v error=%v", point, got, err)
 	}
+	const caseID = "bb04-sunspec-714-port-counter-unavailable"
+	if os.Getenv("MANIFEST_CASE") == caseID {
+		logSunSpecPortAbsence(t, caseID, "sunspec-714-port-counter", a, point, got,
+			[]string{"ffff", "ffff", "ffff", "ffff"}, nil, "Wh", "not-implemented")
+	}
+}
+
+func logSunSpecPortAbsence(t *testing.T, caseID, row string, a roweval.Acquired[SunSpecSelector], point SunSpecPoint, result roweval.Evaluation, wantWords []string, wantValue any, wantUnit, wantAbsence string) {
+	t.Helper()
+	if os.Getenv("MANIFEST_ROW") != row || os.Getenv("MANIFEST_ASSERTION") != "native" {
+		t.Fatalf("unexpected Model 714 comparison identity for %s", caseID)
+	}
+	var words []string
+	for _, word := range point.Point.Value.RawWords() {
+		words = append(words, fmt.Sprintf("%04x", word))
+	}
+	var value any
+	if result.Native.Value != nil && result.Native.Value.Quantity != nil {
+		value = result.Native.Value.Quantity.Number.Coefficient
+	}
+	unit := result.Native.Unit
+	if unit == "" {
+		unit = "none"
+	}
+	absence := strings.ReplaceAll(string(result.Reason), "_", "-")
+	if result.Reason == roweval.ReasonNoBinding {
+		absence = "native-only"
+	}
+	if result.Candidate != nil || absence != wantAbsence || value != wantValue || unit != wantUnit || !reflect.DeepEqual(words, wantWords) {
+		t.Fatalf("port evidence words=%v value=%v unit=%s absence=%s, result=%+v", words, value, unit, absence, result)
+	}
+	t.Logf("MANIFEST_RESULT case=%s row=%s assertion=native", caseID, row)
+	t.Logf("MANIFEST_INPUT raw=%s qualifiers=%s clock=%s state=%s", strings.Join(words, ""), a.Template.Quality.Qualification, a.Template.Times.ReceivedAt.ClockID, a.Template.Quality.Assertion)
+	for _, field := range []struct {
+		name           string
+		want, observed any
+	}{
+		{"native.raw_words", wantWords, words},
+		{"native.value", wantValue, value},
+		{"native.unit", wantUnit, unit},
+		{"semantic.absence", wantAbsence, absence},
+	} {
+		payload, err := json.Marshal(map[string]any{"field": field.name, "expected": field.want, "observed": field.observed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("MANIFEST_FIELD %s", payload)
+	}
+	t.Logf("observed selector=%+v point=%s index=%d role=%s subject=%s source=%s provenance=%s",
+		point.Selector, point.Point.PointName, point.Index, point.Role, a.Coordinates["storage-port-resource"], *a.Template.Origin.SourceID, result.Native.Evidence[0].Kind)
 }

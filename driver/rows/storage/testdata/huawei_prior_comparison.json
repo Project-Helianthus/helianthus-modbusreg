@@ -1,0 +1,104 @@
+{
+  "groups": [
+    {"pdu_offset": 37000, "quantity": 5, "words": [2, 65535, 64036, 5120, 507]},
+    {"pdu_offset": 37006, "quantity": 5, "words": [0, 0, 5000, 0, 4000]},
+    {"pdu_offset": 37014, "quantity": 5, "words": [0, 0, 0, 0, 0]},
+    {"pdu_offset": 37021, "quantity": 2, "words": [65501, 245]},
+    {"pdu_offset": 37025, "quantity": 1, "words": [0]},
+    {"pdu_offset": 37046, "quantity": 4, "words": [0, 3000, 0, 5000]},
+    {"pdu_offset": 37066, "quantity": 4, "words": [0, 12345, 0, 6789]},
+    {"pdu_offset": 37741, "quantity": 1, "words": [2]},
+    {"pdu_offset": 37743, "quantity": 2, "words": [0, 1500]},
+    {"pdu_offset": 37746, "quantity": 11, "words": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+    {"pdu_offset": 37758, "quantity": 3, "words": [0, 0, 0]},
+    {"pdu_offset": 37762, "quantity": 5, "words": [0, 0, 0, 0, 0]},
+    {"pdu_offset": 37780, "quantity": 8, "words": [0, 0, 0, 0, 0, 0, 0, 0]},
+    {"pdu_offset": 37920, "quantity": 6, "words": [0, 0, 0, 0, 0, 0]},
+    {"pdu_offset": 38228, "quantity": 2, "words": [0, 606]},
+    {"pdu_offset": 38233, "quantity": 4, "words": [0, 0, 3125, 20]},
+    {"pdu_offset": 38238, "quantity": 4, "words": [0, 100, 0, 50]},
+    {"pdu_offset": 38270, "quantity": 2, "words": [0, 707]},
+    {"pdu_offset": 38275, "quantity": 4, "words": [0, 0, 3100, 30]},
+    {"pdu_offset": 38280, "quantity": 4, "words": [0, 200, 0, 80]},
+    {"pdu_offset": 38312, "quantity": 2, "words": [0, 0]},
+    {"pdu_offset": 38317, "quantity": 4, "words": [0, 0, 0, 0]},
+    {"pdu_offset": 38322, "quantity": 4, "words": [0, 0, 0, 0]},
+    {"pdu_offset": 38354, "quantity": 2, "words": [0, 0]},
+    {"pdu_offset": 38359, "quantity": 4, "words": [0, 0, 0, 0]},
+    {"pdu_offset": 38364, "quantity": 4, "words": [0, 0, 0, 0]},
+    {"pdu_offset": 38396, "quantity": 2, "words": [0, 0]},
+    {"pdu_offset": 38401, "quantity": 4, "words": [0, 0, 0, 0]},
+    {"pdu_offset": 38406, "quantity": 4, "words": [0, 0, 0, 0]},
+    {"pdu_offset": 38438, "quantity": 2, "words": [0, 0]},
+    {"pdu_offset": 38443, "quantity": 4, "words": [0, 0, 0, 0]},
+    {"pdu_offset": 38448, "quantity": 4, "words": [0, 0, 0, 0]},
+    {"pdu_offset": 38452, "quantity": 2, "words": [0, 0]},
+    {"pdu_offset": 38454, "quantity": 2, "words": [0, 0]},
+    {"pdu_offset": 38456, "quantity": 2, "words": [0, 0]},
+    {"pdu_offset": 38458, "quantity": 2, "words": [0, 0]},
+    {"pdu_offset": 38460, "quantity": 2, "words": [0, 0]},
+    {"pdu_offset": 38462, "quantity": 2, "words": [0, 0]}
+  ],
+  "cases": {
+    "bb04-huawei-prior-lb-c00-fresh": {
+      "card": "LB-C00",
+      "receipt": {
+        "ObservationID": "observation-1",
+        "Wall": "2027-01-15T10:00:00.000000001+02:00",
+        "Mono": 1000000,
+        "ClockEpoch": "system-monotonic-v1",
+        "Evidence": [
+          "observation-1"
+        ]
+      },
+      "retained": false,
+      "routed_unit": 1,
+      "word_default": 0
+    },
+    "bb04-huawei-prior-lb-c00-retained": {
+      "card": "LB-C00",
+      "receipt": {
+        "ObservationID": "observation-9",
+        "Wall": "2027-01-15T10:00:00.000000009+02:00",
+        "Mono": 9000000,
+        "ClockEpoch": "system-monotonic-v1",
+        "Evidence": [
+          "observation-9"
+        ]
+      },
+      "retained": true,
+      "routed_unit": 1,
+      "word_default": 0
+    },
+    "bb04-huawei-prior-ma-v200-fresh": {
+      "card": "MA-V200",
+      "receipt": {
+        "ObservationID": "observation-1",
+        "Wall": "2027-01-15T10:00:00.000000001+02:00",
+        "Mono": 1000000,
+        "ClockEpoch": "system-monotonic-v1",
+        "Evidence": [
+          "observation-1"
+        ]
+      },
+      "retained": false,
+      "routed_unit": 1,
+      "word_default": 0
+    },
+    "bb04-huawei-prior-ma-v200-retained": {
+      "card": "MA-V200",
+      "receipt": {
+        "ObservationID": "observation-9",
+        "Wall": "2027-01-15T10:00:00.000000009+02:00",
+        "Mono": 9000000,
+        "ClockEpoch": "system-monotonic-v1",
+        "Evidence": [
+          "observation-9"
+        ]
+      },
+      "retained": true,
+      "routed_unit": 1,
+      "word_default": 0
+    }
+  }
+}

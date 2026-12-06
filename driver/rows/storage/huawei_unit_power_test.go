@@ -1,8 +1,11 @@
 package storage
 
 import (
+	"fmt"
+	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,6 +72,23 @@ func TestHuaweiBatteryPowerUsesTheExactRegisterSign(t *testing.T) {
 					continue
 				}
 				assertStorageQuantity(t, result.Candidate, "storage.pack.power", "storage.dimension.pack", semreg.DefinitionID(subject), "unit.watt", strconv.Itoa(int(tc.watts/100)), 2)
+				name := fmt.Sprintf("%s-unit-%d-power", strings.ToLower(tc.card), unit)
+				caseID := "bb04-huawei-" + name
+				if os.Getenv("MANIFEST_CASE") == caseID {
+					direction := string(point.Fact.PowerSign)
+					if direction == "" {
+						direction = "unknown"
+					}
+					fields := []storageComparisonField{
+						{"native.value", strconv.FormatInt(int64(tc.watts), 10), comparisonDecimal(t, result.Native.Value.Quantity.Number)},
+						{"native.unit", "W", result.Native.Unit},
+						{"native.contract_direction", "positive:charging,negative:discharging", direction},
+					}
+					t.Logf("observed card=%s selector=%+v subject=%s binding=%s value=%s source=%s provenance=%s",
+						tc.card, at, subject, result.Candidate.Key.FactID, comparisonDecimal(t, result.Candidate.Value.Quantity.Number),
+						*result.Candidate.Origin.SourceID, result.Candidate.Evidence[0].Kind)
+					logStorageComparison(t, caseID, "huawei-"+name, "native", fmt.Sprintf("%08x", result.Native.Raw), a.Template, nil, fields)
+				}
 			}
 		})
 	}

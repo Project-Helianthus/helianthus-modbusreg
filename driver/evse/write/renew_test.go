@@ -1,6 +1,9 @@
 package write
 
 import (
+	"encoding/json"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,6 +43,92 @@ func TestALimitInForceIsSentAgainEveryThreeHundredSeconds(t *testing.T) {
 	r.clk.advance(300 * time.Second)
 	r.wantRequests(7)
 	r.wantLog("t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27")
+	logRenewalPrior(t, r, "established", 16, true, []string{"t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27"}, true, 16)
+}
+
+func TestManagedEVSERenewalComparison(t *testing.T) {
+	requested := os.Getenv("MANIFEST_CASE")
+	matched := false
+	for _, tc := range []struct {
+		name              string
+		setpoint          string
+		initial, returned scalars
+		current           uint32
+		sends             int
+		armed             bool
+	}{
+		{"established", "16", device(16, 900, false), device(16, 900, false), 16, 1, true},
+		{"pause", "0", device(6, 900, true), device(6, 900, true), 6, 1, true},
+		{"mismatch", "16", device(16, 900, false), device(12, 900, false), 12, 1, false},
+		{"initial-not-established", "16", device(12, 900, false), device(12, 900, false), 12, 0, false},
+	} {
+		caseID := "bb04-managed-evse-renewal-" + tc.name
+		if requested != "" && requested != caseID {
+			continue
+		}
+		matched = true
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			r.setFor(32, tc.initial)
+			initial := r.apply(amperes(tc.setpoint, 0))
+			if initial.Matches != (tc.sends != 0) {
+				t.Fatalf("initial result %+v", initial)
+			}
+			before := len(r.log())
+			if initial.Matches {
+				waitFor(t, "the first renewal", func() bool { return r.clk.waiting() == 1 })
+				r.exchange(tc.returned, 1300, 1302)
+			}
+			r.clk.advance(RenewPeriod)
+			if tc.sends != 0 {
+				r.wantRequests(before + 2)
+			}
+			waitFor(t, "renewal result", func() bool {
+				readback, ok := r.reader.Feed().LastProvisional()
+				return ok && readback.Readback.LimitCurrentMaxAmps == tc.current && r.armed() == tc.armed &&
+					(r.clk.waiting() == 1) == tc.armed
+			})
+			after := r.log()
+			writeCount := func(requests []string) int {
+				count := 0
+				for _, request := range requests {
+					if strings.HasPrefix(request, "t25(") {
+						count++
+					}
+				}
+				return count
+			}
+			sends := writeCount(after[before:])
+			readback, _ := r.reader.Feed().LastProvisional()
+			current := readback.Readback.LimitCurrentMaxAmps
+			armed := r.armed()
+			retry := false
+			if !armed {
+				r.clk.advance(RenewPeriod)
+				retry = writeCount(r.log()) > writeCount(after)
+			}
+			if sends != tc.sends || retry || current != tc.current || armed != tc.armed {
+				t.Fatalf("renewal returned=%+v requests=%v armed=%t retry=%t", readback, r.log(), armed, retry)
+			}
+			if requested == "" {
+				return
+			}
+			row := "managed-evse-renewal-" + tc.name
+			if os.Getenv("MANIFEST_ROW") != row || os.Getenv("MANIFEST_ASSERTION") != "native" {
+				t.Fatalf("unexpected renewal comparison identity for %s", requested)
+			}
+			t.Logf("MANIFEST_RESULT case=%s row=%s assertion=native", caseID, row)
+			t.Log("MANIFEST_INPUT raw= qualifiers=qualified clock=clock.synthetic state=observed")
+			t.Logf("MANIFEST_FIELD field=native.renewal_send_count expected=%d observed=%d", tc.sends, sends)
+			t.Logf("MANIFEST_FIELD field=native.returned_current_A expected=%d observed=%d", tc.current, current)
+			t.Logf("MANIFEST_FIELD {\"field\":\"native.renewal_armed_after_tick\",\"expected\":%t,\"observed\":%t}", tc.armed, armed)
+			t.Logf("MANIFEST_FIELD {\"field\":\"native.retry_after_mismatch\",\"expected\":false,\"observed\":%t}", retry)
+			t.Logf("observed source=%s connector=%s renewal requests=%v readback=%+v", r.pub.Source, r.pub.Connector, after[before:], readback)
+		})
+	}
+	if !matched {
+		t.Fatalf("unknown renewal comparison case %q", requested)
+	}
 }
 
 // The renewal follows the native comparison of the returned t28, not the label
@@ -96,6 +185,7 @@ func TestAPauseIsRenewedWithItsOwnTriple(t *testing.T) {
 	r.clk.advance(RenewPeriod)
 	r.wantRequests(5)
 	r.wantLog("t27", "t25(6,900,true)", "t27", "t25(6,900,true)", "t27")
+	logRenewalPrior(t, r, "pause", 6, true, []string{"t27", "t25(6,900,true)", "t27", "t25(6,900,true)", "t27"}, true, 0)
 }
 
 // A renewal that is not read back as requested ends the renewal and keeps its
@@ -118,6 +208,55 @@ func TestARenewalThatIsNotConfirmedEndsTheRenewalWithoutRetry(t *testing.T) {
 	r.clk.advance(time.Hour)
 	time.Sleep(20 * time.Millisecond)
 	r.wantLog("t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27")
+	logRenewalPrior(t, r, "mismatch", 12, false, []string{"t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27"}, false, 0)
+}
+
+func logRenewalPrior(t *testing.T, r *rig, name string, rawCurrent uint32, wantArmed bool, wantLog []string, retained bool, wantCurrent uint32) {
+	t.Helper()
+	row := "managed-evse-prior-" + name
+	caseID := "bb04-" + row
+	if os.Getenv("MANIFEST_CASE") != caseID {
+		return
+	}
+	if os.Getenv("MANIFEST_ROW") != row || os.Getenv("MANIFEST_ASSERTION") != "native" {
+		t.Fatalf("unexpected renewal prior comparison identity for %s", caseID)
+	}
+	waitFor(t, "renewal state", func() bool {
+		return r.armed() == wantArmed && (r.clk.waiting() == 1) == wantArmed
+	})
+	readback, ok := r.reader.Feed().LastProvisional()
+	if !ok || !readback.Readback.HasLimitCurrent || readback.Readback.LimitCurrentMaxAmps != rawCurrent {
+		t.Fatalf("renewal returned %+v, want %d A", readback, rawCurrent)
+	}
+	key, err := json.Marshal(map[string]any{
+		"first_tick_seconds": int(RenewPeriod / time.Second), "synthetic_readback_A": readback.Readback.LimitCurrentMaxAmps, "test": t.Name(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("MANIFEST_RESULT case=%s row=%s assertion=native", caseID, row)
+	t.Logf("MANIFEST_INPUT raw=%s", key)
+	fields := []struct {
+		name           string
+		want, observed any
+	}{{"owner.renewal_armed", wantArmed, r.armed()}, {"owner.request_log", wantLog, r.log()}}
+	if retained {
+		fact, ok := r.reader.View().Fact(reader.ElementAllocatedCurrent)
+		if !ok {
+			t.Fatal("no retained current")
+		}
+		fields = append(fields, struct {
+			name           string
+			want, observed any
+		}{"owner.retained_current_A", wantCurrent, fact.Amps})
+	}
+	for _, field := range fields {
+		payload, err := json.Marshal(map[string]any{"field": field.name, "expected": field.want, "observed": field.observed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("MANIFEST_FIELD %s", payload)
+	}
 }
 
 // A tick that meets a read holding the reservation sends no t25; the limit is
