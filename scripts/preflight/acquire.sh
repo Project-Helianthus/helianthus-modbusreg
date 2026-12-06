@@ -34,7 +34,7 @@ read_spec() {
   tool_fetches="$(mktemp)"
   donor_url=""
   donor_sha=""
-  while IFS= read -r kind a b; do
+  while read -r kind a b; do
     case "$kind" in
       donor-url) donor_url="$a" ;;
       donor-sha) donor_sha="$a" ;;
@@ -52,11 +52,11 @@ read_spec() {
 fetch_each() {
   repo="$1"
   list="$2"
-  while IFS= read -r url rev; do
+  awk '!seen[$0]++' "$list" | while read -r url rev; do
     if [ -n "$url" ]; then
       gitc -C "$repo" fetch --depth 1 "$url" "$rev"
     fi
-  done < "$list"
+  done
 }
 
 stage_rest() {
