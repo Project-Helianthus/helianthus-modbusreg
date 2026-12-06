@@ -1,14 +1,14 @@
 [
-  {"case": "bb04-huawei-pack-power-native", "card": "LB-C00", "raw": "ffff7fff", "subject": "resource:synthetic-unit-one-pack-one", "selector": [38233, 2], "group": [38233, 3], "unit": 1, "pack": 1},
-  {"case": "bb04-huawei-system-charged-total-zero", "card": "LB-C00", "raw": "00000000", "subject": "resource:synthetic-system-pack", "selector": [37780, 2], "group": [37780, 2], "unit": 0, "pack": 0},
-  {"case": "bb04-huawei-system-discharged-total-zero", "card": "LB-C00", "raw": "00000000", "subject": "resource:synthetic-system-pack", "selector": [37782, 2], "group": [37782, 2], "unit": 0, "pack": 0},
-  {"case": "bb04-huawei-system-power-zero", "card": "LB-C00", "raw": "00000000", "subject": "resource:synthetic-system-pack", "selector": [37765, 2], "group": [37765, 2], "unit": 0, "pack": 0},
-  {"case": "bb04-huawei-system-running", "card": "LB-C00", "raw": "0002", "subject": "resource:synthetic-system-pack", "selector": [37762, 1], "group": [37762, 1], "unit": 0, "pack": 0},
-  {"case": "bb04-huawei-system-soc-unimplemented", "card": "LB-C00", "raw": "ffff", "subject": "resource:synthetic-system-pack", "selector": [37760, 1], "group": [37760, 1], "unit": 0, "pack": 0},
-  {"case": "bb04-huawei-system-soc-zero", "card": "LB-C00", "raw": "0000", "subject": "resource:synthetic-system-pack", "selector": [37760, 1], "group": [37760, 1], "unit": 0, "pack": 0},
-  {"case": "bb04-huawei-unit-one-idle", "card": "LB-C00", "raw": "0001", "subject": "resource:synthetic-unit-1", "selector": [37000, 1], "group": [37000, 1], "unit": 1, "pack": 0},
-  {"case": "bb04-huawei-unit-one-standby", "card": "MA-V200", "raw": "0001", "subject": "resource:synthetic-unit-1", "selector": [37000, 1], "group": [37000, 1], "unit": 1, "pack": 0},
+  {"case": "bb04-huawei-pack-power-native", "card": "LB-C00", "raw": "ffff7fff0c350014", "subject": "resource:synthetic-unit-one-pack-one", "selector": [38233, 2], "group": [38233, 4], "unit": 1, "pack": 1},
+  {"case": "bb04-huawei-system-charged-total-zero", "card": "LB-C00", "raw": "00000000000000000000000000000000", "subject": "resource:synthetic-system-pack", "selector": [37780, 2], "group": [37780, 8], "unit": 0, "pack": 0},
+  {"case": "bb04-huawei-system-discharged-total-zero", "card": "LB-C00", "raw": "00000000000000000000000000000000", "subject": "resource:synthetic-system-pack", "selector": [37782, 2], "group": [37780, 8], "unit": 0, "pack": 0},
+  {"case": "bb04-huawei-system-power-zero", "card": "LB-C00", "raw": "00000000000000000000", "subject": "resource:synthetic-system-pack", "selector": [37765, 2], "group": [37762, 5], "unit": 0, "pack": 0},
+  {"case": "bb04-huawei-system-running", "card": "LB-C00", "raw": "00020000000000000000", "subject": "resource:synthetic-system-pack", "selector": [37762, 1], "group": [37762, 5], "unit": 0, "pack": 0},
+  {"case": "bb04-huawei-system-soc-unimplemented", "card": "LB-C00", "raw": "00000000ffff", "subject": "resource:synthetic-system-pack", "selector": [37760, 1], "group": [37758, 3], "unit": 0, "pack": 0},
+  {"case": "bb04-huawei-system-soc-zero", "card": "LB-C00", "raw": "000000000000", "subject": "resource:synthetic-system-pack", "selector": [37760, 1], "group": [37758, 3], "unit": 0, "pack": 0},
+  {"case": "bb04-huawei-unit-one-idle", "card": "LB-C00", "raw": "0001fffffa24140001fb", "subject": "resource:synthetic-unit-1", "selector": [37000, 1], "group": [37000, 5], "unit": 1, "pack": 0},
+  {"case": "bb04-huawei-unit-one-standby", "card": "MA-V200", "raw": "0001fffffa24140001fb", "subject": "resource:synthetic-unit-1", "selector": [37000, 1], "group": [37000, 5], "unit": 1, "pack": 0},
   {"case": "bb04-huawei-unit-two-running", "card": "LB-C00", "raw": "0002", "subject": "resource:synthetic-unit-2", "selector": [37741, 1], "group": [37741, 1], "unit": 2, "pack": 0},
-  {"case": "bb04-huawei-unit-two-state-unavailable", "card": "LB-C00", "raw": "fffe", "subject": "resource:synthetic-unit-2", "selector": [37741, 1], "group": [37740, 3], "unit": 2, "pack": 0},
-  {"case": "bb04-huawei-zero-rated-capacity", "card": "LB-C00", "raw": "00000000", "subject": "resource:synthetic-system-pack", "selector": [37758, 2], "group": [37758, 2], "unit": 0, "pack": 0}
+  {"case": "bb04-huawei-unit-two-state-unavailable", "card": "LB-C00", "raw": "fffe", "subject": "resource:synthetic-unit-2", "selector": [37741, 1], "group": [37741, 1], "unit": 2, "pack": 0},
+  {"case": "bb04-huawei-zero-rated-capacity", "card": "LB-C00", "raw": "000000000000", "subject": "resource:synthetic-system-pack", "selector": [37758, 2], "group": [37758, 3], "unit": 0, "pack": 0}
 ]
