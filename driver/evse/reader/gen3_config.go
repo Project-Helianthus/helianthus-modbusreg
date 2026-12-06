@@ -38,6 +38,7 @@ type ChargerConfig struct {
 	PollInterval                 time.Duration
 	AcquisitionDeadline          time.Duration
 	ActivationTimeout            time.Duration
+	ReadinessProbe               bool `json:",omitempty"`
 	MaxAttempts                  int
 	PersistentIdentityCapacity   int
 	Operations                   []tesla.FC100Operation
@@ -283,7 +284,7 @@ func (c ChargerConfig) acquisitionConfig(deps ChargerDeps) (tesla.Gen3ReadAcquis
 		Endpoint:                   c.Endpoint, LocalPath: c.SerialPath, Timing: timing, ResponseTimeout: c.ResponseTimeout,
 		Profile: hsc, Gen3: gen3, Operations: append([]tesla.FC100Operation(nil), c.Operations...), Windows: windows,
 		MaxAttempts: c.MaxAttempts, AcquisitionDeadline: c.AcquisitionDeadline, ActivationTimeout: c.ActivationTimeout,
-		PollInterval: c.PollInterval, Activation: deps.Activation, Open: deps.Open, Now: deps.Now,
+		PollInterval: c.PollInterval, Activation: deps.Activation, ReadinessProbe: c.ReadinessProbe, Open: deps.Open, Now: deps.Now,
 	}, nil
 }
 

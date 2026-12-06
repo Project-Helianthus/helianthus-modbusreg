@@ -1,5 +1,5 @@
-github.com/Project-Helianthus/helianthus-modbus v0.3.1-0.20261202140705-0e2fb73262c0 h1:KRNRt6SRBis2viG5crqc+qwHGzAr7d5euenrOW9wmrI=
-github.com/Project-Helianthus/helianthus-modbus v0.3.1-0.20261202140705-0e2fb73262c0/go.mod h1:S+G2EijV7WCm9HBYUVhK5T0FsfU6qDFU3EKvrHMr/Ek=
+github.com/Project-Helianthus/helianthus-modbus v0.3.1-0.20261206183628-8911411f0a44 h1:b9N1tKVUrB3/WcI8mKus/fbshqUpT0ZqXgIuckn9rJo=
+github.com/Project-Helianthus/helianthus-modbus v0.3.1-0.20261206183628-8911411f0a44/go.mod h1:S+G2EijV7WCm9HBYUVhK5T0FsfU6qDFU3EKvrHMr/Ek=
 github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261203220654-98e9f53e0b7b h1:mtLEtFtnEf7hNmdcbZDZSulgkBw2EdfIM6TxkAUWf5w=
 github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261203220654-98e9f53e0b7b/go.mod h1:Nk9VAXLA7iJBXbWPRL6s5+DWqc2OJkUzg8zdlDdUdes=
 github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261204222750-92234144c391 h1:+qYuK+ZhEHCSg7h4LqlWOclQpY+OCD+hc4oa4CpKXH8=

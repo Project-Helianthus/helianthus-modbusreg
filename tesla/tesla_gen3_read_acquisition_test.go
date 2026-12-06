@@ -761,6 +761,7 @@ type teslaGen3FakeStep struct {
 	status            byte
 	started           chan struct{}
 	release           chan struct{}
+	receive           func(context.Context) []byte
 }
 
 type teslaGen3FakeEndpoint struct {
@@ -880,6 +881,11 @@ func (endpoint *teslaGen3FakeEndpoint) ExchangePrivateFunction(
 		ReceivedAt: 2 * time.Millisecond, ReceiptWall: time.Unix(1, 0), ClockEpoch: "fake",
 	}
 	endpoint.mu.Unlock()
+	if step.receive != nil {
+		if received := step.receive(ctx); len(received) != 0 {
+			evidence.ResponseADUs = append(evidence.ResponseADUs, received)
+		}
+	}
 
 	var responses []modbus.RTUPrivateFunctionResponseADU
 	appendFrame := func(payload []byte) error {
