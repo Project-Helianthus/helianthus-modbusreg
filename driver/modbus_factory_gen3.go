@@ -34,6 +34,10 @@ type gen3ActivationBounds struct {
 	MaxCapture       int           `json:"max_capture"`
 }
 
+func (o gen3Options) activationDriver(fenced *atomic.Bool) gen3ActivationDriver {
+	return gen3ActivationDriver{endpoint: o.Charger.Endpoint, window: o.Charger.ActivationTimeout, bounds: o.Activation, fenced: fenced}
+}
+
 func planCharger(config semdriver.Config, options *gen3Options) (semdriver.InstancePlan, error) {
 	var transport struct {
 		SerialPath string `json:"serial_path"`
@@ -48,7 +52,8 @@ func planCharger(config semdriver.Config, options *gen3Options) (semdriver.Insta
 		return semdriver.InstancePlan{}, errors.New("Gen3 persistent current requires owner qualification of omitted settings fields")
 	}
 	options.Charger.SerialPath = transport.SerialPath
-	if err := options.Charger.Admit(); err != nil {
+	var fenced atomic.Bool
+	if err := options.Charger.ValidateDeclaration(options.EVSE, options.Connector, options.Graph, options.activationDriver(&fenced)); err != nil {
 		return semdriver.InstancePlan{}, err
 	}
 	if err := options.Freshness.Validate(); err != nil {
@@ -105,12 +110,11 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 			return err
 		}
 	}
-	activation := gen3ActivationDriver{endpoint: options.Charger.Endpoint, window: options.Charger.ActivationTimeout, bounds: options.Activation, fenced: &i.fenced}
 	charger, err := reader.NewChargerReader(options.Charger, reader.ChargerPublication{
 		Asset: stamp.AssetID, Source: stamp.SourceID, Epoch: stamp.SourceEpochID, Generation: generation, SourceStartedAt: stamp.ObservedAt,
 		ClockEpoch: semreg.ClockEpochID(fmt.Sprintf("clock:tesla-gen3:%x", sha256.Sum256([]byte(stamp.SourceEpochID)))),
 		EVSE:       options.EVSE, Connector: options.Connector, Policy: options.Freshness, Graph: options.Graph, FirstIncarnation: generation == 1,
-	}, reader.ChargerDeps{Activation: activation, Open: i.openEndpoint, Identity: identity})
+	}, reader.ChargerDeps{Activation: options.activationDriver(&i.fenced), Open: i.openEndpoint, Identity: identity})
 	if err != nil {
 		return err
 	}

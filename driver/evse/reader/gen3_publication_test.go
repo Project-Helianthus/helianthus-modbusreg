@@ -184,6 +184,10 @@ func TestPersistentEntryFeedsTheReturnedSettingsAndTakesTheLaterReceipt(t *testi
 	cfg := mutationConfig()
 	cfg.Version, cfg.PersistentSettingsQualified = "26.34.0", true
 	reader, session, c, _ := runWith(t, cfg, syntheticPublication(), nil)
+	waitFor(t, "the startup Common System Info reply", func() bool {
+		payload, _ := reader.Payload(SlotCommonSystemInfo)
+		return payload.Present
+	})
 	// An older t28 is retained first: configured 32 A.
 	c.endpoint.push(step{echo: true, terminal: terminal(6, 28, readbackBody(scalars{limit: u(12), timeout: u(600), inhibit: b(false), configured: u(32)}))})
 	waitFor(t, "the polled t28", func() bool {

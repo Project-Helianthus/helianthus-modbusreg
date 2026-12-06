@@ -407,6 +407,15 @@ func NewGen3ReadAcquisition(config Gen3ReadAcquisitionConfig) (*Gen3ReadAcquisit
 	}, nil
 }
 
+// Validate applies the acquisition and production endpoint configuration
+// checks without opening the endpoint.
+func (config Gen3ReadAcquisitionConfig) Validate() error {
+	if _, err := NewGen3ReadAcquisition(config); err != nil {
+		return err
+	}
+	return modbus.ValidateRTUProductionConfig(config.productionConfig(teslaGen3ReadAdmission{}))
+}
+
 func validateTeslaGen3ReadAcquisitionConfig(config Gen3ReadAcquisitionConfig) error {
 	noSend := func(reason string) error {
 		return fmt.Errorf("%w: tesla Gen3 read acquisition %s", modbusreg.ErrQualifiedFunctionNoSend, reason)
@@ -591,14 +600,18 @@ func (acquisition *Gen3ReadAcquisition) productionConfig() modbus.RTUProductionC
 	acquisition.instance++
 	admission := teslaGen3ReadAdmission{acquisition: acquisition, instance: acquisition.instance}
 	acquisition.mu.Unlock()
+	return acquisition.config.productionConfig(admission)
+}
+
+func (config Gen3ReadAcquisitionConfig) productionConfig(admission teslaGen3ReadAdmission) modbus.RTUProductionConfig {
 	return modbus.RTUProductionConfig{
-		Endpoint: acquisition.config.Endpoint,
+		Endpoint: config.Endpoint,
 		Serial: modbus.RTUSerialConfig{
-			Path: acquisition.config.LocalPath, Baud: teslaGen3HSCBaud, DataBits: 8,
+			Path: config.LocalPath, Baud: teslaGen3HSCBaud, DataBits: 8,
 			Parity: modbus.RTUParityNone, StopBits: 1,
 		},
-		Timing:          acquisition.config.Timing,
-		ResponseTimeout: acquisition.config.ResponseTimeout,
+		Timing:          config.Timing,
+		ResponseTimeout: config.ResponseTimeout,
 		Enabled:         true,
 		Admission:       teslaGen3ReadDenyRegisterReads{},
 		PrivateFunction: modbus.RTUPrivateFunctionConfig{Admission: admission, MaxResponses: maxTeslaGen3ReadResponses},

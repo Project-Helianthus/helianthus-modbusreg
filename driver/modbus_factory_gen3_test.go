@@ -3,11 +3,13 @@ package driver
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
@@ -15,7 +17,7 @@ import (
 func gen3FixtureConfig(t *testing.T, activation gen3ActivationBounds) semdriver.Config {
 	t.Helper()
 	options := json.RawMessage(`{"tesla_gen3_hsc":{"evse":"evse-east","connector":"connector-east",
-		"charger":{"Endpoint":"charger-east","Node":1,"Version":"wc3_24_44_3","ResponseTimeout":10000000,
+		"charger":{"Endpoint":"charger-east","Node":1,"Version":"wc3_24_44_3","ResponseTimeout":1000000000,
 			"MaxResponseDelay":10000000,"MaxQuiescence":100000000,"PollInterval":1000000000,
 			"AcquisitionDeadline":1000000000,"ActivationTimeout":200000000,"MaxAttempts":1,
 			"Operations":["` + string(tesla.FC100OperationWCGetVitals) + `"],
@@ -53,6 +55,75 @@ func TestChargerFactoryRequiresExplicitActivationAndPlansWithoutOpening(t *testi
 	charger := instance.(*gen3Instance)
 	if charger.options.Activation != bounds || charger.options.Charger.SerialPath != "/dev/synthetic-serial" || charger.reader.Load() != nil {
 		t.Fatal("the factory changed the configured activation or opened an endpoint")
+	}
+}
+
+func TestChargerPlanRefusesWhatStartRefuses(t *testing.T) {
+	bounds := gen3ActivationBounds{MaxEchoes: 2, MaxCapture: 100, TurnaroundBudget: 30 * time.Millisecond}
+	for _, tc := range []struct {
+		name   string
+		change func(*gen3Options)
+		reason string
+	}{
+		{"serial timing", func(o *gen3Options) { o.Charger.ResponseTimeout = 10 * time.Millisecond }, "rtu_production_config"},
+		{"activation timeout", func(o *gen3Options) { o.Charger.ActivationTimeout = time.Minute + time.Nanosecond }, "time bound is invalid"},
+		{"acquisition deadline", func(o *gen3Options) { o.Charger.AcquisitionDeadline = 5*time.Minute + time.Nanosecond }, "time bound is invalid"},
+		{"deadline shorter than response timeout", func(o *gen3Options) { o.Charger.AcquisitionDeadline-- }, "time bound is invalid"},
+		{"read window", func(o *gen3Options) {
+			window := o.Charger.Windows[tesla.FC100OperationWCGetVitals]
+			window.Retention = 24*time.Hour + time.Nanosecond
+			o.Charger.Windows[tesla.FC100OperationWCGetVitals] = window
+		}, "freshness or retention window is invalid"},
+		{"unidentified version", func(o *gen3Options) { o.Charger.Version = "unidentified" }, "version_unidentified"},
+		{"version below the read floor", func(o *gen3Options) { o.Charger.Version = "wc3_24_44_2" }, "below_floor"},
+		{"empty evse", func(o *gen3Options) { o.EVSE = "" }, "publication.evse"},
+		{"empty connector", func(o *gen3Options) { o.Connector = "" }, "publication.connector"},
+		{"invalid graph", func(o *gen3Options) { o.Graph.Connectors[0].Slot = "invalid" }, "is not a number"},
+		{"graph missing connector", func(o *gen3Options) { o.Graph.Connectors[0].Label = "connector-west" }, "graph has no connector"},
+		{"graph evse mismatch", func(o *gen3Options) { o.Graph.EVSE = "evse-west" }, "differs from the publication evse"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := gen3FixtureConfig(t, bounds)
+			var options factoryOptions
+			if err := json.Unmarshal(config.Options, &options); err != nil {
+				t.Fatal(err)
+			}
+			options.TeslaHSC.Graph = reader.GraphConfig{
+				Station: "station-east", EVSE: "evse-east",
+				Connectors: []reader.GraphConnector{{Label: "connector-east", Slot: "1"}},
+			}
+			tc.change(options.TeslaHSC)
+			var err error
+			config.Options, err = json.Marshal(options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			factory := new(Factory)
+			plans, err := factory.Plan(config)
+			if err == nil {
+				if len(plans) != 1 {
+					t.Fatalf("plan returned %d plans without a refusal", len(plans))
+				}
+				ctx := context.Background()
+				instance, err := factory.Construct(ctx, plans[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				instance.(*gen3Instance).open = func(config modbus.RTUProductionConfig) (tesla.Gen3ReadEndpoint, error) {
+					if err := modbus.ValidateRTUProductionConfig(config); err != nil {
+						return nil, err
+					}
+					t.Fatal("start reached the endpoint with a valid transport configuration")
+					return nil, nil
+				}
+				t.Cleanup(func() { instance.Stop(ctx) })
+				session := &growattTestSession{instance: "evse-east"}
+				t.Fatalf("plan accepted the declaration; start returned %v", instance.Start(ctx, session))
+			}
+			if len(plans) != 0 || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("plan returned %d plans, error %v; want refusal containing %q", len(plans), err, tc.reason)
+			}
+		})
 	}
 }
 
