@@ -8,6 +8,19 @@ import (
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 )
 
+func (record Gen3ReadRecord) containsStartUpProbe() bool {
+	for _, transmission := range record.responseADUs {
+		// Adjacent start-up tokens can share one receive burst.
+		for bytes.HasPrefix(transmission, hscActivationRefusalToken) {
+			transmission = transmission[len(hscActivationRefusalToken):]
+		}
+		if bytes.HasPrefix(transmission, hscActivationGreetingToken) {
+			return true
+		}
+	}
+	return false
+}
+
 // This file holds the per-exchange half of the Gen3 read acquisition
 // lifecycle: the single-attempt exchange and its classification, recovery,
 // publication and retention of records, and the private-function admission
@@ -168,10 +181,9 @@ func classifyTeslaCurrentLimitTerminal(record Gen3ReadRecord) (Gen3ReadRecord, t
 	return record, teslaGen3ReadFollowUpNone
 }
 
-// recover runs the transport's bounded recovery. Success returns to ready in
-// the same epoch and clears the pinned generation so the next admitted
-// exchange pins the successor generation of this endpoint instance. The
-// activation driver is not called. Failure leaves the lifecycle unavailable.
+// recover advances the transport generation. The next admitted exchange pins
+// the successor. Current readiness returns the lifecycle to ready in the same
+// epoch. A station probe requires activation on that successor.
 func (acquisition *Gen3ReadAcquisition) recover(ctx context.Context, endpoint Gen3ReadEndpoint) bool {
 	acquisition.mu.Lock()
 	if acquisition.closed || acquisition.endpoint != endpoint {
@@ -200,7 +212,10 @@ func (acquisition *Gen3ReadAcquisition) recover(ctx context.Context, endpoint Ge
 		acquisition.lastGeneration = acquisition.epochGeneration
 		acquisition.epochGeneration = 0
 		acquisition.readbackSeen = 0
-		acquisition.state = Gen3ReadLifecycleReady
+		acquisition.state = Gen3ReadLifecycleActivating
+		if acquisition.activationObserved {
+			acquisition.state = Gen3ReadLifecycleReady
+		}
 		acquisition.mu.Unlock()
 		return true
 	}

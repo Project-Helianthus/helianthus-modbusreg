@@ -224,7 +224,11 @@ func (r *ChargerReader) start(ctx context.Context, session driver.Session, setti
 	if err := r.acq.Start(ctx); err != nil {
 		_ = r.acq.Close()
 		r.fenced.Store(true)
-		return fmt.Errorf("charger lifecycle: %w", redactSerial(err))
+		cause := fmt.Errorf("charger lifecycle: %w", redactSerial(err))
+		if errors.Is(err, tesla.ErrTeslaGen3ReadAcquisitionUnavailable) || errors.Is(err, tesla.ErrTeslaGen3HSCActivationFailed) {
+			return chargerStartError{cause}
+		}
+		return cause
 	}
 	if err := r.Register(session.Native()); err != nil {
 		_ = r.acq.Close()
@@ -246,6 +250,12 @@ func (r *ChargerReader) start(ctx context.Context, session driver.Session, setti
 	go r.poll(run, r.done)
 	return nil
 }
+
+type chargerStartError struct{ error }
+
+func (e chargerStartError) Unwrap() error { return e.error }
+
+func (chargerStartError) Retryable() bool { return true }
 
 func redactSerial(err error) error {
 	var pathErr *fs.PathError

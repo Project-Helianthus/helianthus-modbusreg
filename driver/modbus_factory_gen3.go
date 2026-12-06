@@ -58,9 +58,21 @@ func planCharger(config semdriver.Config, options *gen3Options) (semdriver.Insta
 	if bounds.MaxEchoes < 1 || bounds.MaxEchoes > 16 || bounds.TurnaroundBudget <= 0 || bounds.MaxCapture < 1 || bounds.MaxCapture > 4096 {
 		return semdriver.InstancePlan{}, errors.New("the configured Gen3 activation echo bounds must satisfy the transport contract")
 	}
-	plan := semdriver.InstancePlan{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Transports: []semdriver.TransportClaim{{
-		Provider: "helianthus-modbus", ConfigKey: transport.SerialPath, AccessDomain: "serial", Share: semdriver.ShareExclusive,
-	}}}
+	plan := semdriver.InstancePlan{
+		Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance),
+		Transports: []semdriver.TransportClaim{{
+			Provider: "helianthus-modbus", ConfigKey: transport.SerialPath, AccessDomain: "serial", Share: semdriver.ShareExclusive,
+		}},
+		RetryPolicy: semdriver.RetryPolicy{
+			Budget:       1,
+			InitialDelay: time.Second,
+			MaxDelay:     5 * time.Second,
+			JitterRatio:  -1, // The host treats a negative ratio as zero jitter.
+			Persistent: semdriver.PersistentRetry{
+				Enabled: true, InitialDelay: time.Second, MaxDelay: 5 * time.Second,
+			},
+		},
+	}
 	return plan, plan.Validate()
 }
 
@@ -258,6 +270,10 @@ func (a gen3ActivationDriver) DriveTeslaHSCActivation(ctx context.Context, reque
 		}),
 		MaxEchoes: a.bounds.MaxEchoes, TurnaroundBudget: a.bounds.TurnaroundBudget, MaxCapture: a.bounds.MaxCapture, Window: a.window,
 	})
+	if evidence.TerminalOutcome == "window_ended" && errors.Is(err, context.DeadlineExceeded) &&
+		len(evidence.Capture) == 0 && !evidence.CaptureTruncated && len(evidence.Events) == 0 && evidence.LoopedBackBytes == 0 {
+		return tesla.HSCActivationReport{}, nil
+	}
 	return gen3ActivationReport(evidence), err
 }
 

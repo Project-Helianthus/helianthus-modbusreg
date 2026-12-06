@@ -342,8 +342,8 @@ type Gen3ReadAcquisition struct {
 	// instance identifies the owned endpoint; admission callbacks bound to a
 	// retired instance deny every candidate.
 	instance uint64
-	// epoch is opened by the observed activation. Recovery and a later
-	// Restart keep it. Zero before the first successful activation.
+	// epoch is opened by activation. Recovery and Restart keep it while
+	// readiness is current. Zero before the first successful activation.
 	epoch uint64
 	// epochGeneration pins the transport generation admitted for the current
 	// endpoint instance; zero until the next admission. lastGeneration is the
@@ -353,7 +353,8 @@ type Gen3ReadAcquisition struct {
 	readbackSeen    uint64
 	plan            *teslaGen3ReadPlan
 	retained        map[FC100Operation]*teslaGen3ReadRetention
-	// activationObserved is set by the driver or the readiness probe.
+	// activationObserved is set by the driver or the readiness probe and
+	// cleared on station reset or loss of routed mode.
 	// activationReport and activationBasis describe that opening.
 	activationObserved bool
 	activationReport   HSCActivationReport
@@ -529,10 +530,9 @@ func (acquisition *Gen3ReadAcquisition) Start(ctx context.Context) error {
 	return acquisition.startLocked(ctx)
 }
 
-// Restart closes the owned endpoint and opens a successor. When an activation
-// has already been observed, the successor enters ready in the same epoch and
-// the driver is not called. Otherwise Restart enters activating and calls the
-// driver. Retained records stay historical.
+// Restart closes the owned endpoint and opens a successor. Current station
+// readiness lets the successor enter ready in the same epoch. Otherwise
+// Restart enters activating. Retained records stay historical.
 func (acquisition *Gen3ReadAcquisition) Restart(ctx context.Context) error {
 	if ctx == nil {
 		return modbusreg.ErrQualifiedFunctionNoSend
@@ -571,6 +571,10 @@ func (acquisition *Gen3ReadAcquisition) startLocked(ctx context.Context) error {
 		return nil
 	}
 	acquisition.mu.Unlock()
+	return acquisition.activateOwned(ctx)
+}
+
+func (acquisition *Gen3ReadAcquisition) activateOwned(ctx context.Context) error {
 	if err := acquisition.activate(ctx); err != nil {
 		acquisition.retireEndpoint()
 		acquisition.setState(Gen3ReadLifecycleUnavailable)
@@ -687,20 +691,44 @@ func (acquisition *Gen3ReadAcquisition) PollOnce(ctx context.Context) ([]Gen3Rea
 	}
 	defer acquisition.release()
 	var records []Gen3ReadRecord
+	var err error
+	allTimedOut := true
 	for _, operation := range acquisition.operations {
 		if retained, ok := acquisition.Retained(operation); ok && retained.Fresh && retained.Current {
 			continue
 		}
-		record, err := acquisition.acquireLocked(ctx, operation)
+		var record Gen3ReadRecord
+		record, err = acquisition.acquireLocked(ctx, operation)
 		if err != nil {
-			return records, err
+			break
 		}
 		records = append(records, record)
+		allTimedOut = allTimedOut && record.State == Gen3ReadEvidenceTimeout
 		if ctx.Err() != nil {
 			return records, ctx.Err()
 		}
 	}
-	return records, nil
+	if allTimedOut && (err == nil || errors.Is(err, ErrTeslaGen3ReadAcquisitionUnavailable)) {
+		acquisition.invalidateAfterTimeoutCycle(records)
+	}
+	return records, err
+}
+
+func (acquisition *Gen3ReadAcquisition) invalidateAfterTimeoutCycle(records []Gen3ReadRecord) {
+	if len(records) == 0 {
+		return
+	}
+	acquisition.mu.Lock()
+	defer acquisition.mu.Unlock()
+	// A probe in the read evidence may already have opened a new epoch.
+	if !acquisition.closed && acquisition.epoch == records[0].LifecycleEpoch {
+		acquisition.invalidateReadinessLocked()
+	}
+}
+
+func (acquisition *Gen3ReadAcquisition) invalidateReadinessLocked() {
+	acquisition.activationObserved = false
+	acquisition.state = Gen3ReadLifecycleUnavailable
 }
 
 // Run polls every PollInterval until ctx ends. An unavailable lifecycle is
@@ -757,6 +785,9 @@ func (acquisition *Gen3ReadAcquisition) acquireLocked(parent context.Context, op
 		}
 		var followUp teslaGen3ReadFollowUp
 		record, followUp = acquisition.exchange(ctx, endpoint, operation, request, policy, attempt)
+		if record.containsStartUpProbe() {
+			return acquisition.activateAfterStartUpProbe(ctx, endpoint, record, followUp), nil
+		}
 		if record.State == Gen3ReadEvidenceAck && (operation == FC100OperationWCGetVitals || operation == FC100OperationWCGetLifetimeStats) {
 			acquisition.mu.Lock()
 			current := acquisition.endpoint == endpoint && acquisition.recordCurrentLocked(record)

@@ -82,7 +82,7 @@ func (report HSCActivationReport) clone() HSCActivationReport {
 }
 
 // HSCActivationRequest is the activation the lifecycle asks a driver to run.
-// Owned is the endpoint the lifecycle just opened. The driver must not retain
+// Owned is the endpoint reserved by the lifecycle. The driver must not retain
 // it after DriveTeslaHSCActivation returns.
 type HSCActivationRequest struct {
 	Endpoint string
@@ -115,7 +115,7 @@ type HSCActivationOpening struct {
 }
 
 // ActivationOpening returns a copy of the activation that opened the current
-// epoch. It is nil before an activation has been observed.
+// epoch. It is nil until current station readiness has been established.
 func (acquisition *Gen3ReadAcquisition) ActivationOpening() *HSCActivationOpening {
 	if acquisition == nil {
 		return nil
@@ -185,6 +185,25 @@ func (acquisition *Gen3ReadAcquisition) commitOpeningLocked(epoch uint64, report
 	acquisition.activationObserved = true
 	acquisition.activationBasis = basis
 	acquisition.activationReport = report.clone()
+}
+
+func (acquisition *Gen3ReadAcquisition) activateAfterStartUpProbe(ctx context.Context, endpoint Gen3ReadEndpoint, record Gen3ReadRecord, followUp teslaGen3ReadFollowUp) Gen3ReadRecord {
+	acquisition.mu.Lock()
+	owned := !acquisition.closed && acquisition.endpoint == endpoint
+	if owned {
+		acquisition.invalidateReadinessLocked()
+	}
+	acquisition.mu.Unlock()
+	record = acquisition.publish(record, endpoint)
+	if !owned || ctx.Err() != nil {
+		return record
+	}
+	if followUp == teslaGen3ReadFollowUpRecover && acquisition.recover(ctx, endpoint) {
+		_ = acquisition.activateOwned(ctx)
+	} else if ctx.Err() == nil {
+		_ = acquisition.startLocked(ctx)
+	}
+	return record
 }
 
 // activate drives activation on the owned endpoint. Success opens the next
