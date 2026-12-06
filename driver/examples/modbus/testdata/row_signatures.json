@@ -1,0 +1,60 @@
+{
+  "rows": {
+    "legacy-read-frame-slice": {
+      "signature": {
+        "direction": "read",
+        "family": "tesla-legacy",
+        "inverse": "none",
+        "selector_fields": ["frame_identifier", "payload_length", "slice_offset", "slice_length"]
+      }
+    },
+    "legacy-read-frame-slice-directed": {
+      "signature": {
+        "direction": "read",
+        "family": "tesla-legacy",
+        "inverse": "none",
+        "selector_fields": ["frame_identifier", "frame_direction", "payload_length", "slice_offset", "slice_length"]
+      }
+    },
+    "modbus-read-model-point": {
+      "signature": {
+        "direction": "read",
+        "family": "modbus",
+        "inverse": "none",
+        "selector_fields": ["function_code", "table", "model_id", "occurrence", "word_offset", "word_count"]
+      }
+    },
+    "modbus-read-register": {
+      "signature": {
+        "direction": "read",
+        "family": "modbus",
+        "inverse": "none",
+        "selector_fields": ["function_code", "table", "pdu_offset", "word_count"]
+      }
+    },
+    "modbus-write-model-point": {
+      "signature": {
+        "direction": "write",
+        "family": "modbus",
+        "inverse": "same-point-readback",
+        "selector_fields": ["function_code", "table", "model_id", "occurrence", "word_offset", "word_count"]
+      }
+    },
+    "modbus-write-model-point-repeated": {
+      "signature": {
+        "direction": "write",
+        "family": "modbus",
+        "inverse": "same-point-readback",
+        "selector_fields": ["function_code", "table", "model_id", "occurrence", "word_offset", "word_count", "repeat_index"]
+      }
+    },
+    "modbus-write-model-setting": {
+      "signature": {
+        "direction": "write",
+        "family": "modbus",
+        "inverse": "same-setting-readback",
+        "selector_fields": ["function_code", "table", "model_id", "occurrence", "rate_word_offset", "mode_word_offset", "duration_word_offset", "word_count"]
+      }
+    }
+  }
+}
