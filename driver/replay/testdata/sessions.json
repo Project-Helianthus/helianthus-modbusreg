@@ -2279,34 +2279,6 @@
     ],
     "open_comparisons": [
       {
-        "field": "/outcomes/0/cycle/Children/0/Evidence",
-        "old": "CURRENT",
-        "new": "STALE",
-        "run": "full",
-        "cause": "The provider marks the child stale because extra monitoring windows outside the recorded device image return Modbus exceptions."
-      },
-      {
-        "field": "/outcomes/0/cycle/Children/0/Reason",
-        "old": "read",
-        "new": "child_exception",
-        "run": "full",
-        "cause": "The provider marks the child stale because extra monitoring windows outside the recorded device image return Modbus exceptions."
-      },
-      {
-        "field": "/outcomes/1/cycle/Children/0/Evidence",
-        "old": "CURRENT",
-        "new": "STALE",
-        "run": "full",
-        "cause": "The provider marks the child stale because extra monitoring windows outside the recorded device image return Modbus exceptions."
-      },
-      {
-        "field": "/outcomes/1/cycle/Children/0/Reason",
-        "old": "read",
-        "new": "child_exception",
-        "run": "full",
-        "cause": "The provider marks the child stale because extra monitoring windows outside the recorded device image return Modbus exceptions."
-      },
-      {
         "field": "/publications/0/facts/1~1pv.status.operating~1resource.inverter:1#1",
         "old": null,
         "new": {

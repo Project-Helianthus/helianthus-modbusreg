@@ -168,7 +168,7 @@ func requireEMMABatteryChild(t *testing.T) {
 	old, _ := child.Reading.Fact(batteryTestKey(37004), 0)
 	sibling, _ := child.Reading.Fact(batteryTestKey(37760), 0)
 	zero, _ := child.Reading.Fact(batteryTestKey(38229), 0)
-	if child.Evidence != ProviderEvidenceStale || !old.Retained || old.Cycle != first.Cycle || old.Value.Coefficient != 713 ||
+	if child.Evidence != ProviderEvidenceCurrent || child.Reason != ProviderReasonRead || !old.Retained || old.Cycle != first.Cycle || old.Value.Coefficient != 713 ||
 		sibling.Retained || sibling.Cycle != second.Cycle || sibling.Value.Coefficient != 811 || zero.Availability != FactUnknown {
 		t.Fatalf("partial cycle: retained %+v, current %+v, zero %+v", old, sibling, zero)
 	}
