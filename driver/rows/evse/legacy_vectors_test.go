@@ -424,6 +424,7 @@ func recordLegacyAllocation(t *testing.T, obs reader.LegacyObservation, input ro
 type heartbeatBus struct {
 	in      []byte
 	out     []byte
+	sends   int
 	drained chan struct{}
 }
 
@@ -437,8 +438,11 @@ func (b *heartbeatBus) ReceiveByte(ctx context.Context) (byte, error) {
 	<-ctx.Done()
 	return 0, ctx.Err()
 }
-func (b *heartbeatBus) Send(p []byte) { b.out = append(b.out, p...) }
-func (*heartbeatBus) Close() error    { return nil }
+func (b *heartbeatBus) Send(p []byte) {
+	b.sends++
+	b.out = append(b.out, p...)
+}
+func (*heartbeatBus) Close() error { return nil }
 
 func TestLegacyHeartbeatPassiveReplayThroughReader(t *testing.T) {
 	for _, length := range []uint16{11, 13} {

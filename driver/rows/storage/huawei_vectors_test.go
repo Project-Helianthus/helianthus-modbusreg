@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"fmt"
+	"os"
 	"reflect"
 	"strconv"
 	"testing"
@@ -83,9 +85,10 @@ func TestHuaweiDirectionalLimitsRetainOriginalGroup(t *testing.T) {
 		offset, watts uint16
 		id            semreg.DefinitionID
 		n             string
+		direction     string
 	}{
-		{37046, 3000, "storage.limit.charge_power", "3"},
-		{37048, 5000, "storage.limit.discharge_power", "5"},
+		{37046, 3000, "storage.limit.charge_power", "3", "charge"},
+		{37048, 5000, "storage.limit.discharge_power", "5", "discharge"},
 	} {
 		sel := RegisterSelector{wire.HoldingRegisters, tc.offset, 2}
 		a := storageInput(sel, "interface", "resource:synthetic-interface")
@@ -108,14 +111,18 @@ func TestHuaweiDirectionalLimitsRetainOriginalGroup(t *testing.T) {
 			}
 			return p, result
 		}
-		_, got := evaluate()
+		p, got := evaluate()
 		assertStorageQuantity(t, got.Candidate, tc.id, "storage.dimension.interface", "resource:synthetic-interface", "unit.watt", tc.n, 3)
+		name := "interface-" + tc.direction
+		native := strconv.Itoa(int(tc.watts))
+		logHuaweiQuantity(t, name, native, "W", "", string(tc.id), "resource:synthetic-interface", native, a, p, got)
 		fact.Retained, g.Retained, e.Retained = true, true, true
 		e.Outcome, e.ExceptionCode = huawei.SUN2000GroupException, 2
-		p, got := evaluate()
+		p, got = evaluate()
 		if got.Candidate != nil || got.Native == nil || p.Group.ReadAt != readAt || p.ChildUnit != 3 || p.IdentifiedGeneration != 7 || p.Group.ExceptionCode != 2 {
 			t.Fatalf("retained point: %+v %+v", p, got)
 		}
+		logHuaweiQuantity(t, name+"-retained", native, "W", "preserve-original-candidate-age", "", "", "", a, p, got)
 		fact.Availability = huawei.FactUnknown
 		_, got = evaluate()
 		if got.Candidate != nil || got.Reason != roweval.ReasonSentinel {
@@ -266,8 +273,9 @@ func TestHuaweiPackVoltageRetainsOriginalReceiptOnException(t *testing.T) {
 		}
 		return point, result
 	}
-	_, before := evaluate([]huawei.ProviderGroupEvidence{original})
+	fresh, before := evaluate([]huawei.ProviderGroupEvidence{original})
 	assertStorageQuantity(t, before.Candidate, "storage.pack.voltage", "storage.dimension.pack", "resource:synthetic-unit-one-pack-one", "unit.volt", "3125", -1)
+	logHuaweiQuantity(t, "pack-voltage", "312.5", "V", "", "storage.pack.voltage", "resource:synthetic-unit-one-pack-one", "312.5", a, fresh, before)
 
 	// The producer's exception receipt carries the cycle and age of the retained words.
 	fact.Retained, reading.Retained = true, true
@@ -278,8 +286,44 @@ func TestHuaweiPackVoltageRetainsOriginalReceiptOnException(t *testing.T) {
 		p.Fact != fact || retained.Candidate != nil || !reflect.DeepEqual(retained.Native, before.Native) {
 		t.Fatalf("retained pack evidence: %+v %+v", p, retained)
 	}
+	logHuaweiQuantity(t, "pack-voltage-retained", "312.5", "V", "preserve-original-candidate-age", "", "", "", a, p, retained)
 	p, absent := evaluate(nil)
 	if (p != HuaweiBatteryPoint{}) || absent.Reason != roweval.ReasonNoMatch || absent.Candidate != nil || absent.Native != nil {
 		t.Fatalf("absent pack evidence: %+v %+v", p, absent)
 	}
+	logHuaweiQuantity(t, "pack-voltage-no-reading", nil, "V", "unavailable", "", "", "", a, p, absent)
+}
+
+func logHuaweiQuantity(t *testing.T, name string, wantValue any, wantUnit, absence, key, subject, si string, input roweval.Acquired[RegisterSelector], point HuaweiBatteryPoint, got roweval.Evaluation) {
+	t.Helper()
+	caseID := "bb04-huawei-" + name
+	if os.Getenv("MANIFEST_CASE") != caseID {
+		return
+	}
+	var value any
+	raw, unit := "", ""
+	if got.Native != nil {
+		raw = fmt.Sprintf("%0*x", int(input.Selector.Count)*4, got.Native.Raw)
+		unit = got.Native.Unit
+		if got.Native.Value != nil && got.Native.Value.Quantity != nil {
+			value = comparisonDecimal(t, got.Native.Value.Quantity.Number)
+		}
+	} else if row, _, _, ok := huaweiBatteryRow(input.Selector); ok {
+		unit = row.unit
+	}
+	fields := []storageComparisonField{{"native.value", wantValue, value}, {"native.unit", wantUnit, unit}}
+	assertion := "native"
+	switch {
+	case got.Candidate != nil:
+		assertion = "binding"
+		fields = append(fields, comparisonBindingFields(t, got.Candidate, key, subject, si)...)
+	case point.Group.Retained:
+		input.Template.Quality.Assertion = semreg.AssertionKind("retained")
+		fields = append(fields, storageComparisonField{"semantic.absence", absence, "preserve-original-candidate-age"})
+	case got.Reason == roweval.ReasonNoMatch:
+		fields = append(fields, storageComparisonField{"semantic.absence", absence, "unavailable"})
+	}
+	t.Logf("observed selector=%+v child-unit=%d identified-generation=%d unit=%d pack=%d group=%+v",
+		input.Selector, point.ChildUnit, point.IdentifiedGeneration, point.StorageUnit, point.Pack, point.Group)
+	logStorageComparison(t, caseID, "huawei-"+name, assertion, raw, input.Template, got.Candidate, fields)
 }

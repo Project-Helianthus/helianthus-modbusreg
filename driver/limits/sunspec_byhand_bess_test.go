@@ -3,7 +3,9 @@ package limits
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
+	"os"
 	"strings"
 	"testing"
 
@@ -91,8 +93,14 @@ func TestSunSpecBESSHandWritesExactFrames(t *testing.T) {
 		"chain-a.m803.o7.string3.StrSetCon", "chain-a.m803.o8.string2.StrSetCon",
 		"chain-a.m802.o6.ReqInvState", "chain-a.m803.o7.module1.StrSetCon",
 	} {
-		if _, err := rt.Prepare(context.Background(), cut.ID(), handOutsideRef(t, root, local), tree.Input{Encoded: []byte(`{"word":1}`)}); err == nil {
+		_, err := rt.Prepare(context.Background(), cut.ID(), handOutsideRef(t, root, local), tree.Input{Encoded: []byte(`{"word":1}`)})
+		if err == nil {
 			t.Errorf("unsupported method %s was callable", local)
+		}
+		if local == "chain-a.m804.o9.SetEna" && err != nil {
+			logBESSComparison(t, "804-setena-read-only", "refused", "", local, "1", bessFrameCount(link)-before,
+				bessComparisonField{"native.outcome", "read-only", "read-only"},
+				bessComparisonField{"native.command_value", nil, nil})
 		}
 	}
 	if bessFrameCount(link) != before {
@@ -113,7 +121,50 @@ func TestSunSpecBESSHandWritesExactFrames(t *testing.T) {
 			if result.WriteStatus != "acknowledged" || result.Readback != "match" || len(result.Reread) != 1 || result.Reread[0] != item.word {
 				t.Fatalf("unexpected result %+v", result)
 			}
+			if strings.HasPrefix(item.local, "chain-a.") {
+				logBESSComparison(t, bessCaseName(strings.TrimPrefix(item.local, "chain-a.")), "observed",
+					fmt.Sprintf("%04x", words[0]), item.local, item.arg, frames,
+					bessComparisonField{"native.command_word", item.word, words[0]},
+					bessComparisonField{"native.outcome", "acknowledged", result.WriteStatus},
+					bessComparisonField{"native.readback", "match", result.Readback},
+					bessComparisonField{"native.readback_word", item.word, result.Reread[0]})
+			}
+			logBESSPriorComparison(t, item, result, frames, frame[6], frame[7], addr, qty, words)
 		})
+	}
+}
+
+func logBESSPriorComparison(t *testing.T, item handCase, result handResult, frames int, unit, function byte, address, count uint16, words []uint16) {
+	t.Helper()
+	name := "bess-prior-" + bessCaseName(item.local)
+	caseID := "bb04-" + name
+	if os.Getenv("MANIFEST_CASE") != caseID {
+		return
+	}
+	if os.Getenv("MANIFEST_ROW") != name || os.Getenv("MANIFEST_ASSERTION") != "native" {
+		t.Fatalf("unexpected BESS prior comparison identity for %s", caseID)
+	}
+	key, err := json.Marshal(map[string]any{"argument": json.RawMessage(item.arg), "method": item.local, "unit": unit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("MANIFEST_RESULT case=%s row=%s assertion=native", caseID, name)
+	t.Logf("MANIFEST_INPUT raw=%s", key)
+	for _, field := range []bessComparisonField{
+		{"native.acknowledgement", "acknowledged", result.WriteStatus},
+		{"native.function_code", 16, function},
+		{"native.readback", "match", result.Readback},
+		{"native.readback_words", []uint16{item.word}, result.Reread},
+		{"native.send_count", 1, frames},
+		{"native.word_address", item.addr, address},
+		{"native.word_count", 1, count},
+		{"native.written_words", []uint16{item.word}, words},
+	} {
+		payload, err := json.Marshal(map[string]any{"field": field.name, "expected": field.want, "observed": field.observed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("MANIFEST_FIELD %s", payload)
 	}
 }
 
@@ -122,35 +173,42 @@ func TestSunSpecBESSHandRefusalsSendNoWrite(t *testing.T) {
 	rt, family := openHand(t, link)
 	cut, found := handList(t, rt, family.session.Native().Root())
 	for _, tc := range []struct {
-		point, arg string
+		point, arg, reason string
 	}{
-		{"m802.o6.SocRsvMax", `{"word":200}`},
-		{"m802.o6.SoCRsvMin", `{"coefficient":-1,"exponent":0}`},
-		{"m802.o6.CtrlHb", `{"word":65535}`},
-		{"m802.o6.AlmRst", `{"word":0}`},
-		{"m802.o6.SetOp", `{"word":3}`},
-		{"m802.o6.SetInvState", `{"word":4}`},
-		{"m803.o7.string1.StrSetEna", `{"word":0}`},
-		{"m803.o7.string2.StrSetCon", `{"word":3}`},
-		{"m804.o9.SetCon", `{"word":0}`},
+		{"m802.o6.SocRsvMax", `{"word":200}`, "raw-word-wrong-argument-kind"},
+		{"m802.o6.SoCRsvMin", `{"coefficient":-1,"exponent":0}`, "negative-reserve"},
+		{"m802.o6.CtrlHb", `{"word":65535}`, "unavailable-word"},
+		{"m802.o6.AlmRst", `{"word":0}`, "completion-value-not-command"},
+		{"m802.o6.SetOp", `{"word":3}`, "undeclared-value"},
+		{"m802.o6.SetInvState", `{"word":4}`, "undeclared-value"},
+		{"m803.o7.string1.StrSetEna", `{"word":0}`, "completion-value-not-command"},
+		{"m803.o7.string2.StrSetCon", `{"word":3}`, "undeclared-value"},
+		{"m804.o9.SetCon", `{"word":0}`, "completion-value-not-command"},
 	} {
 		before := bessFrameCount(link)
 		_, err, frames := handInvoke(t, rt, cut, link, found["chain-a."+tc.point], tc.arg)
 		if err == "" || frames != 0 || bessFrameCount(link) != before {
 			t.Errorf("%s refused argument %s: error %q write frames %d total frames %d", tc.point, tc.arg, err, frames, bessFrameCount(link)-before)
 		}
+		name := bessCaseName(tc.point) + "-refused"
+		if os.Getenv("MANIFEST_CASE") == "bb04-bess-"+name {
+			observed := bessRefusalLabel(t, err, tc.arg)
+			logBESSComparison(t, name, "refused", "", "chain-a."+tc.point, tc.arg, frames,
+				bessComparisonField{"native.refusal", tc.reason, observed},
+				bessComparisonField{"native.readback", nil, nil})
+		}
 	}
 	for _, tc := range []struct {
-		point string
-		at    uint16
-		value uint16
-		arg   string
+		point, name string
+		at          uint16
+		value       uint16
+		arg         string
 	}{
-		{"m802.o6.SoCRsvMin", bessBaseHeader + 56, 0x8000, `{"coefficient":1,"exponent":0}`},
-		{"m803.o7.string2.StrSetEna", bessBankHeader + 88, 0xffff, `{"word":1}`},
-		{"m803.o8.string1.StrSetCon", bessNextBank + 2, 0, `{"word":1}`},
-		{"m804.o9.SetCon", bessString + 3, 0xffff, `{"word":1}`},
-		{"m802.o6.CtrlHb", bessBaseHeader, 805, `{"word":2}`},
+		{"m802.o6.SoCRsvMin", "reserve-scale-unavailable", bessBaseHeader + 56, 0x8000, `{"coefficient":1,"exponent":0}`},
+		{"m803.o7.string2.StrSetEna", "bank-point-unimplemented", bessBankHeader + 88, 0xffff, `{"word":1}`},
+		{"m803.o8.string1.StrSetCon", "bank-repeat-unavailable", bessNextBank + 2, 0, `{"word":1}`},
+		{"m804.o9.SetCon", "string-count-unavailable", bessString + 3, 0xffff, `{"word":1}`},
+		{"m802.o6.CtrlHb", "base-header-mismatch", bessBaseHeader, 805, `{"word":2}`},
 	} {
 		link.peer.mu.Lock()
 		cells := link.peer.units[1]
@@ -164,6 +222,8 @@ func TestSunSpecBESSHandRefusalsSendNoWrite(t *testing.T) {
 		if err == "" || frames != 0 {
 			t.Errorf("%s after changing word %d: error %q frames %d", tc.point, tc.at, err, frames)
 		}
+		logBESSComparison(t, tc.name, "refused", "", "chain-a."+tc.point, tc.arg, frames,
+			bessComparisonField{"native.readback", nil, nil})
 	}
 }
 
@@ -185,7 +245,77 @@ func TestSunSpecBESSHandRetainsZeroCompletionReadback(t *testing.T) {
 		result, err, frames := handInvoke(t, rt, cut, link, found["chain-a."+tc.point], `{"word":1}`)
 		if err != "" || frames != 1 || result.WriteStatus != "acknowledged" || result.Readback != "unknown" || len(result.Reread) != 1 || result.Reread[0] != 0 {
 			t.Errorf("%s result %+v error %q frames %d", tc.point, result, err, frames)
+			continue
 		}
+		if writes := link.peer.writtenFrames(); len(writes) != 0 {
+			addr, count, words := wordsOf(t, writes[len(writes)-1])
+			if addr != flip.addr || count != 1 {
+				t.Fatalf("completion-zero selected %d/%d, want %d/1", addr, count, flip.addr)
+			}
+			logBESSComparison(t, bessCaseName(tc.point)+"-completion-zero", "observed", fmt.Sprintf("%04x", words[0]), "chain-a."+tc.point, `{"word":1}`, frames,
+				bessComparisonField{"native.command_word", 1, words[0]},
+				bessComparisonField{"native.outcome", "acknowledged", result.WriteStatus},
+				bessComparisonField{"native.readback", "unknown", result.Readback},
+				bessComparisonField{"native.readback_word", 0, result.Reread[0]})
+		}
+	}
+}
+
+type bessComparisonField struct {
+	name           string
+	want, observed any
+}
+
+func bessCaseName(method string) string {
+	return strings.ReplaceAll(strings.ToLower(method), ".", "-")
+}
+
+func bessRefusalLabel(t *testing.T, reason, argument string) string {
+	t.Helper()
+	switch {
+	case strings.Contains(reason, "wants a coefficient and an exponent"):
+		return "raw-word-wrong-argument-kind"
+	case strings.Contains(reason, "reserve value is unsigned"):
+		return "negative-reserve"
+	case strings.Contains(reason, "value cannot be encoded for SunSpec point"):
+		switch argument {
+		case `{"word":65535}`:
+			return "unavailable-word"
+		case `{"word":0}`:
+			return "completion-value-not-command"
+		default:
+			return "undeclared-value"
+		}
+	default:
+		t.Fatalf("unexpected native refusal: %q", reason)
+		return ""
+	}
+}
+
+func logBESSComparison(t *testing.T, name, state, raw, owner, argument string, count int, fields ...bessComparisonField) {
+	t.Helper()
+	caseID := "bb04-bess-" + name
+	if os.Getenv("MANIFEST_CASE") != caseID {
+		return
+	}
+	row := "bess-" + name
+	if os.Getenv("MANIFEST_ROW") != row || os.Getenv("MANIFEST_ASSERTION") != "native" {
+		t.Fatalf("unexpected BESS comparison identity for %s", caseID)
+	}
+	wantCount := 0
+	if state == "observed" {
+		wantCount = 1
+	}
+	t.Logf("MANIFEST_RESULT case=%s row=%s assertion=native", caseID, row)
+	t.Logf("MANIFEST_INPUT raw=%s qualifiers=qualified clock=clock.synthetic state=%s", raw, state)
+	t.Logf("observed method=%s argument=%s", owner, argument)
+	fields = append(fields, bessComparisonField{"native.send_count", wantCount, count})
+	for _, field := range fields {
+		payload, err := json.Marshal(map[string]any{"field": field.name, "expected": field.want, "observed": field.observed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("MANIFEST_FIELD %s", payload)
 	}
 }
 

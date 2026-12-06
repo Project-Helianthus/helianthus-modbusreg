@@ -11,21 +11,24 @@ import (
 func TestTheExecutorExistsWhileTheWriterRunsAndIsGoneAfterStop(t *testing.T) {
 	r := newRig(t)
 	live := r.session.live()
-	if len(live) != 1 || len(r.session.routes) != 1 || len(r.session.sources) != 1 {
-		t.Fatalf("executors %d routes %d sources %d", len(live), len(r.session.routes), len(r.session.sources))
+	routes := r.session.recordedRoutes()
+	sources := r.session.recordedSources()
+	if len(live) != 1 || len(routes) != 1 || len(sources) != 1 {
+		t.Fatalf("executors %d routes %d sources %d", len(live), len(routes), len(sources))
 	}
-	route := r.session.routes[0]
+	route := routes[0]
+	source := sources[0]
 	want := r.dispatch().Route
 	if route.Route != want || route.Operation != definition(OperationID) || live[0].route.Route != want {
 		t.Fatalf("route %+v", route)
 	}
-	if route.Owner.PathKey != PathKey || r.session.sources[0].PathKey != PathKey || route.For.Key.FactID != ArgumentID {
-		t.Fatalf("owner %+v source %+v", route.Owner, r.session.sources[0])
+	if route.Owner.PathKey != PathKey || source.PathKey != PathKey || route.For.Key.FactID != ArgumentID {
+		t.Fatalf("owner %+v source %+v", route.Owner, source)
 	}
 	if text := route.For.Key.Dimensions[0]; text.ID != DimensionID || *text.Value.Text != r.pub.Connector {
 		t.Fatalf("the route is not on the connector: %+v", text)
 	}
-	if route.Limits != nil || r.session.sources[0].Limits != nil || r.session.sources[0].Priority != 0 {
+	if route.Limits != nil || source.Limits != nil || source.Priority != 0 {
 		t.Fatal("the route declares a limit or a priority of its own")
 	}
 	if report := r.writer.Stop(context.Background()); !report.Confirmed {
@@ -46,14 +49,15 @@ func TestTheExecutorExistsWhileTheWriterRunsAndIsGoneAfterStop(t *testing.T) {
 // host does.
 func TestTheStartTransactionStagesTheBatchTheSessionRequires(t *testing.T) {
 	r := newRig(t)
-	if len(r.session.routeBatches) != 1 || r.session.routeBatches[0] != 1 {
-		t.Fatalf("batches staged with the route: %v", r.session.routeBatches)
+	routeBatches := r.session.recordedRouteBatches()
+	if len(routeBatches) != 1 || routeBatches[0] != 1 {
+		t.Fatalf("batches staged with the route: %v", routeBatches)
 	}
 	tx, err := r.session.Publisher().Begin(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tx.DeclareSource(r.session.sources[0]); err != nil {
+	if err := tx.DeclareSource(r.session.recordedSources()[0]); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(context.Background()); err == nil {
@@ -68,10 +72,13 @@ func TestABuildWithoutAQualifiedSetterRegistersNoExecutor(t *testing.T) {
 	if r.reader.CurrentLimitWritable() {
 		t.Fatal("the build is writable")
 	}
-	if len(r.session.live()) != 0 || len(r.session.routes) != 0 || len(r.session.sources) != 0 {
-		t.Fatalf("executors %d routes %d sources %d", len(r.session.live()), len(r.session.routes), len(r.session.sources))
+	live := r.session.live()
+	routes := r.session.recordedRoutes()
+	sources := r.session.recordedSources()
+	if len(live) != 0 || len(routes) != 0 || len(sources) != 0 {
+		t.Fatalf("executors %d routes %d sources %d", len(live), len(routes), len(sources))
 	}
-	waitFor(t, "the reads to be published", func() bool { r.session.mu.Lock(); defer r.session.mu.Unlock(); return len(r.session.batches) > 0 })
+	waitFor(t, "the reads to be published", func() bool { return len(r.session.publishedBatches()) > 0 })
 	result := r.apply(amperes("16", 0))
 	if result.Level != LevelFailedNoContact || result.Reason != ReasonNotWritable {
 		t.Fatalf("%s %q", result.Level, result.Reason)
@@ -86,9 +93,7 @@ func TestTheReaderStillPublishesNoSetterCapability(t *testing.T) {
 	r := newRig(t)
 	r.seed(idle(32), 990)
 	r.apply(amperes("16", 0))
-	r.session.mu.Lock()
-	defer r.session.mu.Unlock()
-	for _, batch := range r.session.batches {
+	for _, batch := range r.session.publishedBatches() {
 		for _, c := range batch.CapabilityUpserts {
 			if c.Definition.ID == CapabilityID {
 				t.Fatal("the setter capability is published")

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -341,6 +342,30 @@ func (s *fakeSession) live() []*registered {
 		}
 	}
 	return out
+}
+
+func (s *fakeSession) recordedRoutes() []driver.SettingRoute {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.routes)
+}
+
+func (s *fakeSession) recordedSources() []driver.Source {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.sources)
+}
+
+func (s *fakeSession) recordedRouteBatches() []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.routeBatches)
+}
+
+func (s *fakeSession) publishedBatches() []semreg.PublicationBatch {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.batches)
 }
 
 type captureInput struct {

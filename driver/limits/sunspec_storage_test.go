@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"os"
 	"sync"
 	"testing"
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -72,8 +75,15 @@ func (b *storageBank) WriteMultiple(_ context.Context, unit uint8, address uint1
 	mode := b.mode
 	cells := b.units[unit]
 	b.frames = append(b.frames, storageFrame{unit: unit, addr: address, words: append([]uint16(nil), registers...)})
-	fault, apply := storageFault(mode, n)
-	if mode == "conflict" && n == 1 && cells != nil && int(address) < len(cells) {
+	var fault error
+	apply := true
+	switch {
+	case mode == "drop-second" && n == 2:
+		fault = errors.New("synthetic response dropped")
+	case mode == "reject-second" && n == 2:
+		fault = &modbus.ProtocolError{Kind: modbus.ErrorExceptionResponse, RequestedFunction: modbus.FunctionWriteMultipleRegisters, ReceivedFunction: 0x90, ExceptionCode: 0x02}
+		apply = false
+	case mode == "conflict" && n == 1 && cells != nil && int(address) < len(cells):
 		cells[address] = 0
 		apply = false
 	}
@@ -92,17 +102,6 @@ func (b *storageBank) WriteMultiple(_ context.Context, unit uint8, address uint1
 		return modbus.WriteMultipleRegistersAcknowledgement{}, fault
 	}
 	return modbus.WriteMultipleRegistersAcknowledgement{Address: address, Quantity: qty}, nil
-}
-
-func storageFault(mode string, n int) (error, bool) {
-	switch {
-	case mode == "drop-second" && n == 2:
-		return errors.New("synthetic response dropped"), true
-	case mode == "reject-second" && n == 2:
-		return &modbus.ProtocolError{Kind: modbus.ErrorExceptionResponse, RequestedFunction: modbus.FunctionWriteMultipleRegisters, ReceivedFunction: 0x90, ExceptionCode: 0x02}, false
-	default:
-		return nil, true
-	}
 }
 
 func (b *storageBank) written() []storageFrame {
@@ -355,6 +354,111 @@ func TestSunSpecStorageChargeAndDischargeWriteRateThenMode(t *testing.T) {
 	}
 }
 
+func TestSunSpecStorageQualifiedLimitComparison(t *testing.T) {
+	const row = "sunspec-124-storage-limit"
+	requested := os.Getenv("MANIFEST_CASE")
+	matched := false
+	for _, tc := range []struct {
+		direction string
+		operation semreg.DefinitionID
+		offset    uint16
+		bit       uint16
+	}{
+		{"charge", opChargeLimit, 13, storageChargeBit},
+		{"discharge", opDischargeLimit, 12, storageDisBit},
+	} {
+		caseID := "bb04-sunspec-124-" + tc.direction + "-qualified"
+		if requested != "" && requested != caseID {
+			continue
+		}
+		matched = true
+		t.Run(tc.direction, func(t *testing.T) {
+			cells := make([]uint16, 42000)
+			cells[storageSunS], cells[storageSunS+1] = 0x5375, 0x6e53
+			cells[storageModel], cells[storageModel+1] = 1, 66
+			const header = storageModel + 68
+			putStorageControls(cells, header, 8000, (storageUnrelated|storageChargeBit|storageDisBit)&^tc.bit, 111, 222)
+			cells[header+26], cells[header+27] = 0xffff, 0
+			bank := &storageBank{units: map[uint8][]uint16{1: cells}}
+			family := openStorage(t, bank, []Battery{storageBattery()})
+			owner := ownerForOperation(t, family, tc.operation)
+			ctx := context.Background()
+			chain, err := family.readChain(ctx, owner.battery)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bounds, ok := family.bounds(chain, owner.battery)
+			if !ok || bounds.ordinal != 2 {
+				t.Fatalf("Model 124 bounds: %+v", bounds)
+			}
+			plan, err := family.encode(chain, bounds, owner, semreg.Decimal{Coefficient: "3333"})
+			if err != nil || len(plan.Steps) != 1 {
+				t.Fatalf("Model 124 plan=%+v err=%v", plan, err)
+			}
+			rate := plan.Steps[0]
+			if ack := family.classify(ctx, owner, rate); ack != "accepted" {
+				t.Fatalf("rate write acknowledgement=%s", ack)
+			}
+			mode, reason := family.modeStep(ctx, owner, plan)
+			if reason != "" {
+				t.Fatalf("mode step: %s", reason)
+			}
+			if ack := family.classify(ctx, owner, mode); ack != "accepted" {
+				t.Fatalf("mode write acknowledgement=%s", ack)
+			}
+			frames := bank.written()
+			const rateWord = 416
+			requireRateThenMode(t, frames, header+tc.offset, header+5, rateWord)
+			replay, err := family.readChain(ctx, owner.battery)
+			if err != nil {
+				t.Fatal(err)
+			}
+			occ, ok := occurrence(replay, 124, bounds.ordinal)
+			if !ok {
+				t.Fatal("readback did not contain the selected Model 124 occurrence")
+			}
+			rateWords, rateOK := spanWords(occ, rate.Request.Address, rate.Request.WordCount)
+			modeWords, modeOK := spanWords(occ, mode.Request.Address, mode.Request.WordCount)
+			readback := plan.CompareReadback(mode, rateWords, modeWords)
+			if !rateOK || !modeOK || readback != sunspec.ReadbackMatch ||
+				frames[1].words[0] != storageUnrelated|storageChargeBit|storageDisBit ||
+				bank.word(1, header+15) != 6 {
+				t.Fatalf("qualified limit readback=%s frames=%+v", readback, frames)
+			}
+			if requested == "" {
+				return
+			}
+			if os.Getenv("MANIFEST_ROW") != row || os.Getenv("MANIFEST_ASSERTION") != "native" {
+				t.Fatalf("unexpected Model 124 comparison identity for %s", requested)
+			}
+			var order []string
+			for _, frame := range frames {
+				switch frame.addr {
+				case header + tc.offset:
+					order = append(order, "rate")
+				case header + 5:
+					order = append(order, "mode")
+				}
+			}
+			payload, err := json.Marshal(map[string]any{"field": "native.write_order", "expected": []string{"rate", "mode"}, "observed": order})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("MANIFEST_RESULT case=%s row=%s assertion=native", caseID, row)
+			t.Logf("MANIFEST_INPUT raw=%04x qualifiers=qualified clock=clock.synthetic state=observed", frames[0].words[0])
+			t.Logf("MANIFEST_FIELD %s", payload)
+			t.Logf("MANIFEST_FIELD field=native.rate_word expected=%d observed=%d", rateWord, frames[0].words[0])
+			t.Logf("MANIFEST_FIELD field=native.write_count expected=2 observed=%d", len(frames))
+			t.Logf("MANIFEST_FIELD field=native.readback expected=match observed=%s", readback)
+			t.Logf("observed owner=%s source=%s operation=%s occurrence=%d rate=%+v mode=%+v writes=%s",
+				owner.iface, owner.route.Route.SourceID, owner.route.Operation.ID, occ.Ordinal, rate.Request, mode.Request, bank.writeHex())
+		})
+	}
+	if !matched {
+		t.Fatalf("unknown Model 124 comparison case %q", requested)
+	}
+}
+
 func TestSunSpecStorageFirstEchoIsNotConfirmed(t *testing.T) {
 	bank := &storageBank{units: map[uint8][]uint16{1: storageCells("controls")}, mode: "drop-second"}
 	family := openStorage(t, bank, []Battery{storageBattery()})
@@ -456,18 +560,14 @@ func TestSunSpecStorageConcurrentDirectionsKeepBothBits(t *testing.T) {
 	discharge := storageDirect(ownerForOperation(t, family, opDischargeLimit), semreg.Decimal{Coefficient: "8", Exponent10: 3})
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		if _, err := family.Execute(context.Background(), charge); err != nil {
-			t.Error(err)
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		if _, err := family.Execute(context.Background(), discharge); err != nil {
-			t.Error(err)
-		}
-	}()
+	for _, dispatch := range []driver.Dispatch{charge, discharge} {
+		go func() {
+			defer wg.Done()
+			if _, err := family.Execute(context.Background(), dispatch); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
 	wg.Wait()
 	frames := bank.written()
 	if len(frames) != 4 || frames[1].addr != storageModeReg || frames[3].addr != storageModeReg {
@@ -706,6 +806,113 @@ func TestSunSpecStorageRefusalsSendNothing(t *testing.T) {
 	invoked := invokeStorage(t, family, opChargeLimit, &negativeArg)
 	if invoked.Reason != "semantic.operation.reason.admission:bounds_exceeded" || invoked.Delivery != operation.DeliveryNotSent || len(bank.written()) != 0 {
 		t.Fatalf("invoke %+v writes %d", invoked, len(bank.written()))
+	}
+}
+
+func TestSunSpecStorageRefusedLimitComparison(t *testing.T) {
+	requested := os.Getenv("MANIFEST_CASE")
+	matched := false
+	for _, direction := range []struct {
+		name string
+		id   semreg.DefinitionID
+	}{{"charge", opChargeLimit}, {"discharge", opDischargeLimit}} {
+		for _, tc := range []struct {
+			name, watts, reason string
+		}{
+			{"negative", "-1", "negative_set"},
+			{"bounds-exceeded", "8001", "out_of_bound"},
+			{"guard-mismatch", "3333", "guard_mismatch"},
+			{"missing-rating", "3333", "bound_absent"},
+			{"model-absent", "3333", "model_absent"},
+			{"unencodable-duration", "3333", "unencodable"},
+		} {
+			caseID := "bb04-sunspec-124-" + direction.name + "-" + tc.name
+			if requested != "" && requested != caseID {
+				continue
+			}
+			matched = true
+			t.Run(direction.name+"/"+tc.name, func(t *testing.T) {
+				bank := &storageBank{units: map[uint8][]uint16{1: storageCells("controls")}}
+				family := openStorage(t, bank, []Battery{storageBattery()})
+				owner := ownerForOperation(t, family, direction.id)
+				ctx := context.Background()
+				watts := semreg.Decimal{Coefficient: tc.watts}
+				dispatch := storageDirect(owner, watts)
+				var reason string
+				var readback *operation.Readback
+				switch tc.name {
+				case "unencodable-duration", "missing-rating":
+					if tc.name == "missing-rating" {
+						bank.mu.Lock()
+						bank.units[1][storageModel+2] = 0xffff
+						bank.mu.Unlock()
+					}
+					chain, err := family.readChain(ctx, owner.battery)
+					if err != nil {
+						t.Fatal(err)
+					}
+					models := chain.ByModelID(124)
+					if len(models) != 1 {
+						t.Fatalf("Model 124 occurrences: %v", models)
+					}
+					registry, err := family.registry()
+					if err != nil {
+						t.Fatal(err)
+					}
+					request := sunspec.StorageLimitRequest{Ordinal: models[0].Ordinal, Direction: owner.direction, Watts: sunspec.Decimal{Coefficient: 3333}}
+					if tc.name == "unencodable-duration" {
+						duration := uint16(0xffff)
+						request.Duration = &duration
+					}
+					_, err = sunspec.EncodeStorageLimit(registry, chain, request)
+					var refusal *sunspec.ControlWriteError
+					if !errors.As(err, &refusal) {
+						t.Fatalf("request not refused by encoder: %v", err)
+					}
+					reason = string(refusal.Reason)
+				default:
+					switch tc.name {
+					case "guard-mismatch":
+						dispatch.Guard.SourceID = "source:other"
+					case "model-absent":
+						bank.mu.Lock()
+						bank.units[1][storageModel], bank.units[1][storageModel+1] = 0xffff, 0
+						bank.mu.Unlock()
+					}
+					result, err := family.Execute(ctx, dispatch)
+					if err != nil || result.Dispatch == nil || result.Dispatch.Delivery != operation.DeliveryNotSent ||
+						result.CompoundExecution == nil || len(result.CompoundExecution.Steps) != 2 ||
+						result.CompoundExecution.Steps[0].Attempted || result.CompoundExecution.Steps[1].Attempted {
+						t.Fatalf("refused dispatch: %+v %v", result, err)
+					}
+					reason, readback = result.CompoundExecution.Steps[0].Reason, result.Readback
+				}
+				frames := bank.written()
+				if len(frames) != 0 || bank.writeHex() != "" || readback != nil || reason != tc.reason {
+					t.Fatalf("refusal=%s writes=%+v readback=%+v, want %s and no write", reason, frames, readback, tc.reason)
+				}
+				if requested == "" {
+					return
+				}
+				const row = "sunspec-124-storage-limit"
+				if os.Getenv("MANIFEST_ROW") != row || os.Getenv("MANIFEST_ASSERTION") != "native" {
+					t.Fatalf("unexpected Model 124 comparison identity for %s", requested)
+				}
+				labels := map[string]string{
+					"negative_set": "negative", "out_of_bound": "bounds-exceeded", "guard_mismatch": "guard-mismatch",
+					"bound_absent": "missing-rating", "model_absent": "model-absent", "unencodable": "unencodable-duration",
+				}
+				t.Logf("MANIFEST_RESULT case=%s row=%s assertion=native", caseID, row)
+				t.Log("MANIFEST_INPUT raw= qualifiers=qualified clock=clock.synthetic state=refused")
+				t.Logf("MANIFEST_FIELD field=native.send_count expected=0 observed=%d", len(frames))
+				t.Log("MANIFEST_FIELD {\"field\":\"native.readback\",\"expected\":null,\"observed\":null}")
+				t.Logf("MANIFEST_FIELD field=native.refusal expected=%s observed=%s", tc.name, labels[reason])
+				t.Logf("observed owner=%s source=%s operation=%s requested-W=%s reason=%s", owner.iface, owner.route.Route.SourceID, direction.id, tc.watts, reason)
+			})
+		}
+	}
+	if !matched {
+		t.Fatalf("unknown Model 124 refusal comparison case %q", requested)
 	}
 }
 
