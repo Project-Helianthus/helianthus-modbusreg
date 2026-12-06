@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 )
@@ -51,6 +52,7 @@ func TestLegacyHeartbeatPriorComparison(t *testing.T) {
 		names = []string{requested}
 	}
 	for _, name := range names {
+		resultFile := manifestresult.New(t, name, manifestresult.Retained)
 		t.Run(name, func(t *testing.T) {
 			tc := cases[name]
 			fields := map[string]any{}
@@ -58,7 +60,7 @@ func TestLegacyHeartbeatPriorComparison(t *testing.T) {
 				recordLegacyPriorFrame(t, tc, frame, strings.HasSuffix(name, "-truncated") || strings.HasSuffix(name, "-bad-checksum"), fields)
 			}
 			if requested != "" {
-				logLegacyPrior(t, name, tc, fields)
+				logLegacyPrior(t, name, tc, fields, resultFile)
 			}
 		})
 	}
@@ -142,7 +144,7 @@ func recordLegacyPriorFrame(t *testing.T, tc legacyPriorInput, frame priorFrame,
 	}
 }
 
-func logLegacyPrior(t *testing.T, caseID string, input legacyPriorInput, fields map[string]any) {
+func logLegacyPrior(t *testing.T, caseID string, input legacyPriorInput, fields map[string]any, resultFile *manifestresult.Result) {
 	t.Helper()
 	row := strings.TrimPrefix(caseID, "bb04-")
 	if os.Getenv("MANIFEST_ROW") != row || os.Getenv("MANIFEST_ASSERTION") != "native" {
@@ -168,6 +170,6 @@ func logLegacyPrior(t *testing.T, caseID string, input legacyPriorInput, fields 
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("MANIFEST_FIELD %s", payload)
+		resultFile.Logf(t, "MANIFEST_FIELD %s", payload)
 	}
 }

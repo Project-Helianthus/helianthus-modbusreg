@@ -14,6 +14,7 @@ import (
 
 	"github.com/Project-Helianthus/helianthus-modbus/session"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
@@ -43,14 +44,15 @@ func TestLegacyHeartbeatPassiveComparison(t *testing.T) {
 			continue
 		}
 		matched = true
-		t.Run(tc.Name, func(t *testing.T) { compareLegacyHeartbeat(t, tc, caseID, requested != "") })
+		resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
+		t.Run(tc.Name, func(t *testing.T) { compareLegacyHeartbeat(t, tc, caseID, requested != "", resultFile) })
 	}
 	if !matched {
 		t.Fatalf("unknown legacy comparison case %q", requested)
 	}
 }
 
-func compareLegacyHeartbeat(t *testing.T, tc legacyComparison, caseID string, emit bool) {
+func compareLegacyHeartbeat(t *testing.T, tc legacyComparison, caseID string, emit bool, resultFile *manifestresult.Result) {
 	t.Helper()
 	wireBytes, err := hex.DecodeString(tc.Wire)
 	if err != nil {
@@ -192,7 +194,7 @@ func compareLegacyHeartbeat(t *testing.T, tc legacyComparison, caseID string, em
 		t.Logf("MANIFEST_RESULT case=%s row=legacy-%s assertion=%s", caseID, tc.Name, assertion)
 		t.Logf("MANIFEST_INPUT raw=%x qualifiers=%s clock=%s state=%s", got.Raw, tc.Qualifier, input.Template.Times.ReceivedAt.ClockID, input.Template.Quality.Assertion)
 		if fact := got.Candidate; fact != nil {
-			t.Logf("MANIFEST_META origin=%s quality=%s source=%s timing=%s:%s provenance=%s", fact.Origin.OriginID, fact.Quality.Validity, *fact.Origin.SourceID, fact.Times.EvaluateMonotonic.ClockEpochID, fact.Times.EvaluateMonotonic.Nanoseconds, fact.Evidence[0].Kind)
+			resultFile.Logf(t, "MANIFEST_META origin=%s quality=%s source=%s timing=%s:%s provenance=%s", fact.Origin.OriginID, fact.Quality.Validity, *fact.Origin.SourceID, fact.Times.EvaluateMonotonic.ClockEpochID, fact.Times.EvaluateMonotonic.Nanoseconds, fact.Evidence[0].Kind)
 		}
 		t.Logf("observed selector=%+v source=%s connector=%s disposition=%s withdrawal=%+v", at, obs.Source, obs.Connector, obs.Disposition, got.WithdrawCharging)
 	}
@@ -208,7 +210,7 @@ func compareLegacyHeartbeat(t *testing.T, tc legacyComparison, caseID string, em
 			t.Errorf("%s observed=%s, want %s (present=%t, err=%v)", name, encoded, tc.Fields[name], ok, err)
 		}
 		if emit {
-			t.Logf("MANIFEST_FIELD {\"field\":%q,\"expected\":%s,\"observed\":%s}", name, tc.Fields[name], encoded)
+			resultFile.Logf(t, "MANIFEST_FIELD {\"field\":%q,\"expected\":%s,\"observed\":%s}", name, tc.Fields[name], encoded)
 		}
 	}
 }
