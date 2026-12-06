@@ -1022,55 +1022,106 @@
         "field": "/publications/0/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/unit",
         "old": "unit.kilowatt_hour",
         "new": "unit.joule",
-        "run": "full"
+        "run": "full",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/0/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/coefficient",
         "old": "15",
         "new": "54",
-        "run": "full"
+        "run": "full",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/0/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/exponent10",
         "old": 3,
         "new": 9,
-        "run": "full"
+        "run": "full",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/1/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/unit",
         "old": "unit.kilowatt_hour",
         "new": "unit.joule",
-        "run": "full"
+        "run": "full",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/1/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/coefficient",
         "old": "15",
         "new": "54",
-        "run": "full"
+        "run": "full",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/1/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/exponent10",
         "old": 3,
         "new": 9,
-        "run": "full"
+        "run": "full",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/2/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/unit",
         "old": "unit.kilowatt_hour",
         "new": "unit.joule",
-        "run": "full"
+        "run": "full",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/2/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/coefficient",
         "old": "15",
         "new": "54",
-        "run": "full"
+        "run": "full",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/2/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/exponent10",
         "old": 3,
         "new": 9,
-        "run": "full"
+        "run": "full",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
+      },
+      {
+        "field": "/publications/0/facts/1~1pv.status.operating~1resource.inverter:1#1",
+        "old": null,
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.operating",
+            "token": "generating"
+          }
+        },
+        "run": "full",
+        "rule": "Huawei SUN2000 PV mapping rule 7 publishes the observed grid-connected state as generating"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.status.operating~1resource.inverter:1#1",
+        "old": null,
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.operating",
+            "token": "generating"
+          }
+        },
+        "run": "full",
+        "rule": "Huawei SUN2000 PV mapping rule 7 publishes the observed grid-connected state as generating"
+      },
+      {
+        "field": "/publications/2/facts/1~1pv.status.operating~1resource.inverter:1#1",
+        "old": null,
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "pv.status.operating",
+            "token": "generating"
+          }
+        },
+        "run": "full",
+        "rule": "Huawei SUN2000 PV mapping rule 7 publishes the observed grid-connected state as generating"
       }
     ],
     "additions_regression_pins": [
@@ -2279,48 +2330,6 @@
     ],
     "open_comparisons": [
       {
-        "field": "/publications/0/facts/1~1pv.status.operating~1resource.inverter:1#1",
-        "old": null,
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "known": true,
-            "namespace": "pv.status.operating",
-            "token": "generating"
-          }
-        },
-        "run": "full",
-        "cause": "The publisher maps the retained native operating status to the generating symbol while the recording has an untyped null."
-      },
-      {
-        "field": "/publications/1/facts/1~1pv.status.operating~1resource.inverter:1#1",
-        "old": null,
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "known": true,
-            "namespace": "pv.status.operating",
-            "token": "generating"
-          }
-        },
-        "run": "full",
-        "cause": "The publisher maps the retained native operating status to the generating symbol while the recording has an untyped null."
-      },
-      {
-        "field": "/publications/2/facts/1~1pv.status.operating~1resource.inverter:1#1",
-        "old": null,
-        "new": {
-          "kind": "symbol",
-          "symbol": {
-            "known": true,
-            "namespace": "pv.status.operating",
-            "token": "generating"
-          }
-        },
-        "run": "full",
-        "cause": "The publisher maps the retained native operating status to the generating symbol while the recording has an untyped null."
-      },
-      {
         "field": "/acquisitions/18",
         "old": {
           "step": "refresh-guard-held",
@@ -2329,7 +2338,7 @@
           "answered": true
         },
         "run": "default",
-        "cause": "The refresh-guard-held cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/acquisitions/19",
@@ -2340,7 +2349,7 @@
           "answered": true
         },
         "run": "default",
-        "cause": "The refresh-guard-held cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/acquisitions/20",
@@ -2351,7 +2360,7 @@
           "answered": true
         },
         "run": "default",
-        "cause": "The refresh-guard-held cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/acquisitions/21",
@@ -2362,7 +2371,7 @@
           "answered": true
         },
         "run": "default",
-        "cause": "The refresh-guard-held cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/acquisitions/22",
@@ -2373,7 +2382,7 @@
           "answered": true
         },
         "run": "default",
-        "cause": "The refresh-guard-held cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/acquisitions/23",
@@ -2384,7 +2393,7 @@
           "answered": true
         },
         "run": "default",
-        "cause": "The refresh-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/acquisitions/24",
@@ -2395,7 +2404,7 @@
           "answered": true
         },
         "run": "default",
-        "cause": "The refresh-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/acquisitions/25",
@@ -2406,7 +2415,7 @@
           "answered": false
         },
         "run": "default",
-        "cause": "The refresh-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/acquisitions/26",
@@ -2417,7 +2426,7 @@
           "answered": false
         },
         "run": "default",
-        "cause": "The refresh-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/acquisitions/27",
@@ -2428,7 +2437,7 @@
           "answered": false
         },
         "run": "default",
-        "cause": "The refresh-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/acquisitions/28",
@@ -2439,7 +2448,7 @@
           "answered": false
         },
         "run": "default",
-        "cause": "The refresh-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/sends/18",
@@ -2449,7 +2458,7 @@
           "pdu_hex": "0392220003"
         },
         "run": "default",
-        "cause": "The refresh-guard-held cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/sends/19",
@@ -2459,7 +2468,7 @@
           "pdu_hex": "037d000010"
         },
         "run": "default",
-        "cause": "The refresh-guard-held cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/sends/20",
@@ -2469,7 +2478,7 @@
           "pdu_hex": "037d100018"
         },
         "run": "default",
-        "cause": "The refresh-guard-held cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/sends/21",
@@ -2479,7 +2488,7 @@
           "pdu_hex": "037d400020"
         },
         "run": "default",
-        "cause": "The refresh-guard-held cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/sends/22",
@@ -2489,7 +2498,7 @@
           "pdu_hex": "037d6a000e"
         },
         "run": "default",
-        "cause": "The refresh-guard-held cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/sends/23",
@@ -2499,7 +2508,7 @@
           "pdu_hex": "0392220003"
         },
         "run": "default",
-        "cause": "The refresh-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/sends/24",
@@ -2509,7 +2518,7 @@
           "pdu_hex": "037d000010"
         },
         "run": "default",
-        "cause": "The refresh-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/sends/25",
@@ -2519,7 +2528,7 @@
           "pdu_hex": "037d100018"
         },
         "run": "default",
-        "cause": "The refresh-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/sends/26",
@@ -2529,7 +2538,7 @@
           "pdu_hex": "037d100018"
         },
         "run": "default",
-        "cause": "The refresh-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/sends/27",
@@ -2539,7 +2548,7 @@
           "pdu_hex": "037d100018"
         },
         "run": "default",
-        "cause": "The refresh-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/sends/28",
@@ -2549,7 +2558,7 @@
           "pdu_hex": "037d100018"
         },
         "run": "default",
-        "cause": "The refresh-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/publications/0",
@@ -2610,7 +2619,7 @@
           }
         },
         "run": "default",
-        "cause": "The publish-identification cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/publications/1",
@@ -2671,7 +2680,7 @@
           }
         },
         "run": "default",
-        "cause": "The publish-guard-held cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/publications/2",
@@ -2732,7 +2741,7 @@
           }
         },
         "run": "default",
-        "cause": "The publish-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/outcomes/0",
@@ -2752,7 +2761,7 @@
           }
         },
         "run": "default",
-        "cause": "The refresh-identification cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/outcomes/1",
@@ -2772,7 +2781,7 @@
           }
         },
         "run": "default",
-        "cause": "The refresh-guard-held cut was not reached in the default run."
+        "cause": "real-time pacing"
       },
       {
         "field": "/outcomes/2",
@@ -2792,7 +2801,7 @@
           }
         },
         "run": "default",
-        "cause": "The refresh-child-timeout cut was not reached in the default run."
+        "cause": "real-time pacing"
       }
     ]
   },
@@ -4480,62 +4489,119 @@
       {
         "field": "/publications/0/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/0/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/coefficient",
         "old": "42",
-        "new": "1512"
+        "new": "1512",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/0/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/exponent10",
         "old": 3,
-        "new": 8
+        "new": 8,
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/0/facts/2~1pv.energy.generated~1resource.pv_system:2/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/0/facts/2~1pv.energy.generated~1resource.pv_system:2/quantity/number/coefficient",
         "old": "435",
-        "new": "1566"
+        "new": "1566",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/0/facts/2~1pv.energy.generated~1resource.pv_system:2/quantity/number/exponent10",
         "old": 2,
-        "new": 8
+        "new": 8,
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/1/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/1/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/coefficient",
         "old": "42",
-        "new": "1512"
+        "new": "1512",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/1/facts/1~1pv.energy.generated~1resource.pv_system:1/quantity/number/exponent10",
         "old": 3,
-        "new": 8
+        "new": 8,
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/1/facts/2~1pv.energy.generated~1resource.pv_system:2/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/1/facts/2~1pv.energy.generated~1resource.pv_system:2/quantity/number/coefficient",
         "old": "435",
-        "new": "1566"
+        "new": "1566",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/1/facts/2~1pv.energy.generated~1resource.pv_system:2/quantity/number/exponent10",
         "old": 2,
-        "new": 8
+        "new": 8,
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
+      },
+      {
+        "field": "/outcomes/0/cycle/Children/9/Evidence",
+        "old": "WITHHELD",
+        "new": "CURRENT",
+        "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
+      },
+      {
+        "field": "/outcomes/0/cycle/Children/9/Reason",
+        "old": "no_class_contract",
+        "new": "read",
+        "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
+      },
+      {
+        "field": "/outcomes/1/cycle/Children/9/Evidence",
+        "old": "WITHHELD",
+        "new": "CURRENT",
+        "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
+      },
+      {
+        "field": "/outcomes/1/cycle/Children/9/Reason",
+        "old": "no_class_contract",
+        "new": "read",
+        "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
+      },
+      {
+        "field": "/outcomes/0/children",
+        "old": 0,
+        "new": 12,
+        "run": "driven",
+        "rule": "SmartLogger pacing item 4 suppresses routed reads on a changed listing counter and re-enumerates in the next cycle"
+      },
+      {
+        "field": "/outcomes/0/step",
+        "old": "incomplete-listing",
+        "new": "guard-changed",
+        "run": "driven",
+        "rule": "SmartLogger pacing item 4 suppresses routed reads on a changed listing counter and re-enumerates in the next cycle"
+      },
+      {
+        "field": "/publications/0/step",
+        "old": "publish-incomplete",
+        "new": "publish-guard-changed",
+        "run": "driven",
+        "rule": "SmartLogger pacing item 4 suppresses routed reads on a changed listing counter and re-enumerates in the next cycle"
       }
     ],
     "additions_regression_pins": [
@@ -4567,7 +4633,8 @@
           "response_pdu_hex": "034280000065000059d9000059da000b000c000d000e000f0010ffffff850000007c0000007dfffffb2e0011001200130014ff0600000000000000000000000000000000",
           "step": "",
           "unit": 11
-        }
+        },
+        "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
         "field": "/acquisitions/41",
@@ -4577,7 +4644,8 @@
           "response_pdu_hex": "033c000003f3fffff80a00000bd900010002000300040015001600170018fffe123456789abc0019001a001b001c000000000009001d0000000000000000",
           "step": "",
           "unit": 11
-        }
+        },
+        "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
         "field": "/acquisitions/42",
@@ -4647,7 +4715,8 @@
           "response_pdu_hex": "034280000065000059d9000059da000b000c000d000e000f0010ffffff850000007c0000007dfffffb2e0011001200130014ff0600000000000000000000000000000000",
           "step": "",
           "unit": 11
-        }
+        },
+        "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
         "field": "/acquisitions/49",
@@ -4657,7 +4726,8 @@
           "response_pdu_hex": "033c000003f3fffff80a00000bd900010002000300040015001600170018fffe123456789abc0019001a001b001c000000000009001d0000000000000000",
           "step": "",
           "unit": 11
-        }
+        },
+        "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
         "field": "/publications/0/facts/1~1pv.energy.yield_day~1resource.pv_system:1",
@@ -4840,7 +4910,8 @@
           "pdu_hex": "037e040021",
           "step": "",
           "unit": 11
-        }
+        },
+        "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
         "field": "/sends/41",
@@ -4849,7 +4920,8 @@
           "pdu_hex": "037e4f001e",
           "step": "",
           "unit": 11
-        }
+        },
+        "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
         "field": "/sends/42",
@@ -4912,7 +4984,8 @@
           "pdu_hex": "037e040021",
           "step": "",
           "unit": 11
-        }
+        },
+        "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
         "field": "/sends/49",
@@ -4921,164 +4994,50 @@
           "pdu_hex": "037e4f001e",
           "step": "",
           "unit": 11
-        }
+        },
+        "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
         "field": "/publications/0/published_units/1",
         "new": 2,
-        "run": "driven"
+        "run": "driven",
+        "rule": "SmartLogger pacing item 4 suppresses routed reads on a changed listing counter and re-enumerates in the next cycle"
       }
     ],
     "open_comparisons": [
       {
-        "field": "/outcomes/0/cycle/Children/9/Evidence",
-        "old": "WITHHELD",
-        "new": "CURRENT",
-        "cause": "The provider admits and reads the listed meter at unit 11 while the recording excludes it from monitoring."
-      },
-      {
-        "field": "/outcomes/0/cycle/Children/9/Reason",
-        "old": "no_class_contract",
-        "new": "read",
-        "cause": "The provider admits and reads the listed meter at unit 11 while the recording excludes it from monitoring."
-      },
-      {
-        "field": "/outcomes/1/cycle/Children/9/Evidence",
-        "old": "WITHHELD",
-        "new": "CURRENT",
-        "cause": "The provider admits and reads the listed meter at unit 11 while the recording excludes it from monitoring."
-      },
-      {
-        "field": "/outcomes/1/cycle/Children/9/Reason",
-        "old": "no_class_contract",
-        "new": "read",
-        "cause": "The provider admits and reads the listed meter at unit 11 while the recording excludes it from monitoring."
-      },
-      {
-        "field": "/outcomes/0/children",
-        "old": 0,
-        "new": 12,
-        "run": "driven",
-        "cause": "The driven guard change retains both children with unconfirmed listings while the recording reports an incomplete listing for one published unit."
-      },
-      {
-        "field": "/outcomes/0/step",
-        "old": "incomplete-listing",
-        "new": "guard-changed",
-        "run": "driven",
-        "cause": "The driven guard change retains both children with unconfirmed listings while the recording reports an incomplete listing for one published unit."
-      },
-      {
-        "field": "/outcomes/1",
+        "field": "/publications/2",
         "old": {
-          "children": [
-            {
-              "Evidence": "CURRENT",
-              "Reason": "read",
-              "UnitID": 1
-            },
-            {
-              "Evidence": "WITHHELD",
-              "Reason": "identity_mismatch",
-              "UnitID": 2
-            },
-            {
-              "Evidence": "WITHHELD",
-              "Reason": "not_allowlisted",
-              "UnitID": 3
-            },
-            {
-              "Evidence": "WITHHELD",
-              "Reason": "not_allowlisted",
-              "UnitID": 4
-            },
-            {
-              "Evidence": "WITHHELD",
-              "Reason": "not_allowlisted",
-              "UnitID": 5
-            },
-            {
-              "Evidence": "WITHHELD",
-              "Reason": "not_allowlisted",
-              "UnitID": 6
-            },
-            {
-              "Evidence": "WITHHELD",
-              "Reason": "not_allowlisted",
-              "UnitID": 7
-            },
-            {
-              "Evidence": "WITHHELD",
-              "Reason": "not_allowlisted",
-              "UnitID": 8
-            },
-            {
-              "Evidence": "WITHHELD",
-              "Reason": "no_class_contract",
-              "UnitID": 9
-            },
-            {
-              "Evidence": "WITHHELD",
-              "Reason": "no_class_contract",
-              "UnitID": 11
-            },
-            {
-              "Evidence": "WITHHELD",
-              "Reason": "not_allowlisted",
-              "UnitID": 19
-            },
-            {
-              "Evidence": "WITHHELD",
-              "Reason": "not_listed",
-              "UnitID": 20
-            }
-          ],
-          "step": "lose-child-identity",
-          "victim_unit": 2
-        },
-        "run": "driven",
-        "cause": "The driven guard change retains both children and ends before the recording loses a child identity."
-      },
-      {
-        "field": "/outcomes/2",
-        "old": {
-          "cycle": 5,
-          "step": "restore-child"
-        },
-        "run": "driven",
-        "cause": "The driven guard-change case ends before the recording restores a child."
-      },
-      {
-        "field": "/publications/0/step",
-        "old": "publish-incomplete",
-        "new": "publish-guard-changed",
-        "run": "driven",
-        "cause": "The driven guard change retains both children with unconfirmed listings while the recording reports an incomplete listing for one published unit."
-      },
-      {
-        "field": "/publications/1",
-        "old": {
+          "step": "publish-lost-child",
           "cycle_outcome": "COMPLETE",
           "published_units": [
             1
-          ],
-          "step": "publish-lost-child"
+          ]
         },
-        "run": "driven",
-        "cause": "The driven guard change retains both children and ends before the recording loses a child identity."
+        "cause": "no recorded frames"
       },
       {
-        "field": "/publications/2",
+        "field": "/publications/3",
         "old": {
+          "step": "publish-incomplete",
+          "cycle_outcome": "INCOMPLETE",
+          "published_units": [
+            1
+          ]
+        },
+        "cause": "no recorded frames"
+      },
+      {
+        "field": "/publications/4",
+        "old": {
+          "step": "publish-restored",
           "cycle_outcome": "COMPLETE",
           "published_units": [
             1,
             2
-          ],
-          "step": "publish-restored"
+          ]
         },
-        "run": "driven",
-        "cause": "The driven guard-change case ends before the recording restores a child."
+        "cause": "no recorded frames"
       },
       {
         "field": "/withdrawals/0",
@@ -5088,8 +5047,94 @@
             2
           ]
         },
-        "run": "driven",
-        "cause": "The driven guard change retains both children and ends before the recording loses a child identity."
+        "cause": "no recorded frames"
+      },
+      {
+        "field": "/outcomes/2",
+        "old": {
+          "children": [
+            {
+              "UnitID": 1,
+              "Evidence": "CURRENT",
+              "Reason": "read"
+            },
+            {
+              "UnitID": 2,
+              "Evidence": "WITHHELD",
+              "Reason": "identity_mismatch"
+            },
+            {
+              "UnitID": 3,
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted"
+            },
+            {
+              "UnitID": 4,
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted"
+            },
+            {
+              "UnitID": 5,
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted"
+            },
+            {
+              "UnitID": 6,
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted"
+            },
+            {
+              "UnitID": 7,
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted"
+            },
+            {
+              "UnitID": 8,
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted"
+            },
+            {
+              "UnitID": 9,
+              "Evidence": "WITHHELD",
+              "Reason": "no_class_contract"
+            },
+            {
+              "UnitID": 11,
+              "Evidence": "WITHHELD",
+              "Reason": "no_class_contract"
+            },
+            {
+              "UnitID": 19,
+              "Evidence": "WITHHELD",
+              "Reason": "not_allowlisted"
+            },
+            {
+              "UnitID": 20,
+              "Evidence": "WITHHELD",
+              "Reason": "not_listed"
+            }
+          ],
+          "step": "lose-child-identity",
+          "victim_unit": 2
+        },
+        "cause": "no recorded frames"
+      },
+      {
+        "field": "/outcomes/3",
+        "old": {
+          "children": 0,
+          "cycle_outcome": "INCOMPLETE",
+          "step": "incomplete-listing"
+        },
+        "cause": "no recorded frames"
+      },
+      {
+        "field": "/outcomes/4",
+        "old": {
+          "cycle": 5,
+          "step": "restore-child"
+        },
+        "cause": "no recorded frames"
       }
     ]
   },
@@ -5608,77 +5653,98 @@
       {
         "field": "/publications/0/facts/storage.state.soc/quantity/unit",
         "old": "unit.percent",
-        "new": "unit.ratio"
+        "new": "unit.ratio",
+        "rule": "MM02 converts state of charge from percent to ratio"
       },
       {
         "field": "/publications/0/facts/storage.state.soc/quantity/number/exponent10",
         "old": 0,
-        "new": -2
+        "new": -2,
+        "rule": "MM02 converts state of charge from percent to ratio"
       },
       {
         "field": "/publications/0/facts/storage.temperature.pack/quantity/unit",
         "old": "unit.celsius",
-        "new": "unit.kelvin"
+        "new": "unit.kelvin",
+        "rule": "MM02 converts pack temperatures to kelvin"
       },
       {
         "field": "/publications/0/facts/storage.temperature.pack/quantity/number/coefficient",
         "old": "25",
-        "new": "29815"
+        "new": "29815",
+        "rule": "MM02 converts pack temperatures to kelvin"
       },
       {
         "field": "/publications/0/facts/storage.temperature.pack/quantity/number/exponent10",
         "old": 0,
-        "new": -2
+        "new": -2,
+        "rule": "MM02 converts pack temperatures to kelvin"
       },
       {
         "field": "/publications/1/facts/storage.state.soc/quantity/unit",
         "old": "unit.percent",
-        "new": "unit.ratio"
+        "new": "unit.ratio",
+        "rule": "MM02 converts state of charge from percent to ratio"
       },
       {
         "field": "/publications/1/facts/storage.state.soc/quantity/number/exponent10",
         "old": 0,
-        "new": -2
+        "new": -2,
+        "rule": "MM02 converts state of charge from percent to ratio"
       },
       {
         "field": "/publications/1/facts/storage.temperature.pack/quantity/unit",
         "old": "unit.celsius",
-        "new": "unit.kelvin"
+        "new": "unit.kelvin",
+        "rule": "MM02 converts pack temperatures to kelvin"
       },
       {
         "field": "/publications/1/facts/storage.temperature.pack/quantity/number/coefficient",
         "old": "25",
-        "new": "29815"
+        "new": "29815",
+        "rule": "MM02 converts pack temperatures to kelvin"
       },
       {
         "field": "/publications/1/facts/storage.temperature.pack/quantity/number/exponent10",
         "old": 0,
-        "new": -2
+        "new": -2,
+        "rule": "MM02 converts pack temperatures to kelvin"
       },
       {
         "field": "/publications/2/facts/storage.state.soc/quantity/unit",
         "old": "unit.percent",
-        "new": "unit.ratio"
+        "new": "unit.ratio",
+        "rule": "MM02 converts state of charge from percent to ratio"
       },
       {
         "field": "/publications/2/facts/storage.state.soc/quantity/number/exponent10",
         "old": 0,
-        "new": -2
+        "new": -2,
+        "rule": "MM02 converts state of charge from percent to ratio"
       },
       {
         "field": "/publications/2/facts/storage.temperature.pack/quantity/unit",
         "old": "unit.celsius",
-        "new": "unit.kelvin"
+        "new": "unit.kelvin",
+        "rule": "MM02 converts pack temperatures to kelvin"
       },
       {
         "field": "/publications/2/facts/storage.temperature.pack/quantity/number/coefficient",
         "old": "25",
-        "new": "29815"
+        "new": "29815",
+        "rule": "MM02 converts pack temperatures to kelvin"
       },
       {
         "field": "/publications/2/facts/storage.temperature.pack/quantity/number/exponent10",
         "old": 0,
-        "new": -2
+        "new": -2,
+        "rule": "MM02 converts pack temperatures to kelvin"
+      },
+      {
+        "field": "/outcomes/4/request_frames_written",
+        "old": 16,
+        "new": 28,
+        "rule": "Growatt RS-485 opt-in fixed multi-group diagnostic adds three windows after a qualified base observation"
       }
     ],
     "additions_regression_pins": [
@@ -6238,10 +6304,33 @@
     ],
     "open_comparisons": [
       {
-        "field": "/outcomes/4/request_frames_written",
-        "old": 16,
-        "new": 28,
-        "cause": "The provider reads three diagnostic windows after each of the four recorded observations."
+        "field": "/outcomes",
+        "old": [
+          {
+            "step": "runtime-start",
+            "unit": 7,
+            "configured_driver_generation": 1
+          },
+          {
+            "step": "publish1",
+            "published": true
+          },
+          {
+            "step": "publish2",
+            "published": true
+          },
+          {
+            "step": "publish3_soft_starting",
+            "published": true
+          },
+          {
+            "step": "end",
+            "request_frames_written": 16,
+            "unconsumed_scripted_exchanges": 0
+          }
+        ],
+        "run": "non-linux",
+        "cause": "Linux only"
       }
     ]
   },
@@ -7080,42 +7169,50 @@
       {
         "field": "/publications/0/facts/pv.temperature.inverter/quantity/unit",
         "old": "unit.celsius",
-        "new": "unit.kelvin"
+        "new": "unit.kelvin",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/0/facts/pv.temperature.inverter/quantity/number/coefficient",
         "old": "0",
-        "new": "27315"
+        "new": "27315",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/0/facts/pv.temperature.inverter/quantity/number/exponent10",
         "old": 0,
-        "new": -2
+        "new": -2,
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/0/facts/pv.energy.generated/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/1/facts/pv.temperature.inverter/quantity/unit",
         "old": "unit.celsius",
-        "new": "unit.kelvin"
+        "new": "unit.kelvin",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/1/facts/pv.temperature.inverter/quantity/number/coefficient",
         "old": "0",
-        "new": "27315"
+        "new": "27315",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/1/facts/pv.temperature.inverter/quantity/number/exponent10",
         "old": 0,
-        "new": -2
+        "new": -2,
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/1/facts/pv.energy.generated/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       }
     ],
     "additions_regression_pins": [
@@ -9895,102 +9992,122 @@
       {
         "field": "/publications/0/facts/pv.temperature.inverter/quantity/unit",
         "old": "unit.celsius",
-        "new": "unit.kelvin"
+        "new": "unit.kelvin",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/0/facts/pv.temperature.inverter/quantity/number/coefficient",
         "old": "0",
-        "new": "27315"
+        "new": "27315",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/0/facts/pv.temperature.inverter/quantity/number/exponent10",
         "old": 0,
-        "new": -2
+        "new": -2,
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/0/facts/pv.energy.generated/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/1/facts/pv.temperature.inverter/quantity/unit",
         "old": "unit.celsius",
-        "new": "unit.kelvin"
+        "new": "unit.kelvin",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/1/facts/pv.temperature.inverter/quantity/number/coefficient",
         "old": "0",
-        "new": "27315"
+        "new": "27315",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/1/facts/pv.temperature.inverter/quantity/number/exponent10",
         "old": 0,
-        "new": -2
+        "new": -2,
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/1/facts/pv.energy.generated/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/2/facts/pv.temperature.inverter/quantity/unit",
         "old": "unit.celsius",
-        "new": "unit.kelvin"
+        "new": "unit.kelvin",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/2/facts/pv.temperature.inverter/quantity/number/coefficient",
         "old": "0",
-        "new": "27315"
+        "new": "27315",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/2/facts/pv.temperature.inverter/quantity/number/exponent10",
         "old": 0,
-        "new": -2
+        "new": -2,
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/2/facts/pv.energy.generated/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/3/facts/pv.temperature.inverter/quantity/unit",
         "old": "unit.celsius",
-        "new": "unit.kelvin"
+        "new": "unit.kelvin",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/3/facts/pv.temperature.inverter/quantity/number/coefficient",
         "old": "0",
-        "new": "27315"
+        "new": "27315",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/3/facts/pv.temperature.inverter/quantity/number/exponent10",
         "old": 0,
-        "new": -2
+        "new": -2,
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/3/facts/pv.energy.generated/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       },
       {
         "field": "/publications/4/facts/pv.temperature.inverter/quantity/unit",
         "old": "unit.celsius",
-        "new": "unit.kelvin"
+        "new": "unit.kelvin",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/4/facts/pv.temperature.inverter/quantity/number/coefficient",
         "old": "0",
-        "new": "27315"
+        "new": "27315",
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/4/facts/pv.temperature.inverter/quantity/number/exponent10",
         "old": 0,
-        "new": -2
+        "new": -2,
+        "rule": "MM01 item 10 converts inverter temperatures to kelvin"
       },
       {
         "field": "/publications/4/facts/pv.energy.generated/quantity/unit",
         "old": "unit.kilowatt_hour",
-        "new": "unit.joule"
+        "new": "unit.joule",
+        "rule": "MM01 item 10 converts kilowatt-hours to joules"
       }
     ],
     "additions_regression_pins": [

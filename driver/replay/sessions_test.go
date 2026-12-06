@@ -24,6 +24,7 @@ type fixtureDifference struct {
 	Field    string
 	Old, New json.RawMessage
 	Run      string
+	Rule     string
 	Cause    string
 }
 
@@ -92,8 +93,8 @@ func (f sessionFixture) validateDifferences() error {
 		return fmt.Errorf("%s must declare all three comparison lists", f.Name)
 	}
 	for _, entry := range f.ApprovedChanges {
-		if entry.Old == nil || entry.New == nil {
-			return fmt.Errorf("%s approved change %s needs both operands", f.Name, entry.Field)
+		if entry.Old == nil || entry.New == nil || strings.TrimSpace(entry.Rule) == "" {
+			return fmt.Errorf("%s approved change %s needs both operands and a rule", f.Name, entry.Field)
 		}
 	}
 	for _, entry := range f.AdditionsRegressionPins {
@@ -102,8 +103,13 @@ func (f sessionFixture) validateDifferences() error {
 		}
 	}
 	for _, entry := range f.OpenComparisons {
-		if entry.Old == nil || strings.TrimSpace(entry.Cause) == "" {
-			return fmt.Errorf("%s open comparison %s needs a recorded operand and a cause", f.Name, entry.Field)
+		if entry.Old == nil {
+			return fmt.Errorf("%s open comparison %s needs a recorded operand", f.Name, entry.Field)
+		}
+		switch entry.Cause {
+		case "no recorded frames", "real-time pacing", "Linux only":
+		default:
+			return fmt.Errorf("%s open comparison %s has unknown cause %q", f.Name, entry.Field, entry.Cause)
 		}
 	}
 	for _, entries := range [][]fixtureDifference{f.ApprovedChanges, f.AdditionsRegressionPins, f.OpenComparisons} {
@@ -117,6 +123,10 @@ func (f sessionFixture) validateDifferences() error {
 				}
 			case "driven":
 				if f.Name == "logger-tcp" {
+					continue
+				}
+			case "non-linux":
+				if f.Name == "rs485-storage-first-incarnation" && entry.Cause == "Linux only" {
 					continue
 				}
 			}
@@ -171,11 +181,12 @@ func TestRecordedSessions(t *testing.T) {
 		t.Run(fixture.Name, func(t *testing.T) {
 			t.Parallel()
 			var observed replayOutput
-			expected := fixture.Expected
 			run := "recorded"
 			switch fixture.Name {
 			case "dongle-tcp":
 				input := recordedHuaweiInput(t, fixture)
+				// Run the full paced replay on its own:
+				// MODBUSREG_REPLAY_FULL=1 GOWORK=off go test -race -count=1 -timeout=30m -run '^TestRecordedSessions$/^dongle-tcp$' ./driver/replay/
 				if os.Getenv("MODBUSREG_REPLAY_FULL") == "1" {
 					run = "full"
 					observed = runHuaweiReplay(t, fixture.Name, input, huaweiRecorded)
@@ -185,14 +196,16 @@ func TestRecordedSessions(t *testing.T) {
 				}
 			case "logger-tcp":
 				observed = runHuaweiReplay(t, fixture.Name, recordedHuaweiInput(t, fixture), huaweiRecorded)
-				checkLoggerRecordedCuts(t, fixture, observed)
-				expected = loggerExpectedCuts(t, fixture)
+				t.Logf("cuts without recorded frames: %v", checkLoggerRecordedCuts(t, fixture, observed))
 			case "rs485-storage-first-incarnation":
+				// The non-linux ledger entry records the PTY helper's platform skip.
+				// The checks job in .github/workflows/ci.yml runs the Linux PTY case
+				// through ./scripts/ci_local.sh.
 				observed = replayRS485(t, fixture)
 			default:
 				observed = replaySunSpec(t, fixture)
 			}
-			compareFixture(t, fixture, run, expected, observed)
+			compareFixture(t, fixture, run, fixture.Expected, observed)
 		})
 	}
 }

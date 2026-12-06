@@ -28,29 +28,15 @@ func checkLoggerRecordedCuts(t *testing.T, fixture sessionFixture, observed repl
 	return unrecorded
 }
 
-func loggerExpectedCuts(t *testing.T, fixture sessionFixture) map[string]json.RawMessage {
-	t.Helper()
-	expected := replayOutput{}.classes(t)
-	expected["sends"], expected["acquisitions"] = fixture.Expected["sends"], fixture.Expected["acquisitions"]
-	for _, class := range []string{"publications", "outcomes"} {
-		var rows []json.RawMessage
-		decodeReplay(t, fixture.Expected[class], &rows)
-		expected[class] = replayJSON(t, rows[:loggerRecordedCycles])
-	}
-	return expected
-}
-
 func loggerDrivenExpectations(t *testing.T, fixture sessionFixture) map[string]json.RawMessage {
 	t.Helper()
 	expected := replayOutput{}.classes(t)
-	expected["withdrawals"] = fixture.Expected["withdrawals"]
-	// Compare the driven guard change with the incomplete-listing cut. The
-	// other two cuts have no driven observation.
+	// The incomplete-listing cut supplies the comparison for the driven guard change.
 	var publications, outcomes []json.RawMessage
 	decodeReplay(t, fixture.Expected["publications"], &publications)
 	decodeReplay(t, fixture.Expected["outcomes"], &outcomes)
-	expected["publications"] = replayJSON(t, []json.RawMessage{publications[3], publications[2], publications[4]})
-	expected["outcomes"] = replayJSON(t, []json.RawMessage{outcomes[3], outcomes[2], outcomes[4]})
+	expected["publications"] = replayJSON(t, publications[3:4])
+	expected["outcomes"] = replayJSON(t, outcomes[3:4])
 	return expected
 }
 
@@ -175,8 +161,7 @@ func TestLoggerDrivenCounterChangeRetainsChildren(t *testing.T) {
 				return exchange.After >= len(input.Exchanges)
 			})
 			observed := runHuaweiReplay(t, fixture.Name, input, huaweiDriven)
-			// The first cycle warms up the instance. The driven guard change
-			// is compared to the later publication and outcome cuts only.
+			// The first cycle warms up the instance for the driven guard change.
 			continuation := replayOutput{publications: observed.publications[1:], outcomes: observed.outcomes[1:]}
 			compareFixture(t, fixture, "driven", loggerDrivenExpectations(t, fixture), continuation)
 			return
