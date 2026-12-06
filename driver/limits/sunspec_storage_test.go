@@ -75,8 +75,15 @@ func (b *storageBank) WriteMultiple(_ context.Context, unit uint8, address uint1
 	mode := b.mode
 	cells := b.units[unit]
 	b.frames = append(b.frames, storageFrame{unit: unit, addr: address, words: append([]uint16(nil), registers...)})
-	fault, apply := storageFault(mode, n)
-	if mode == "conflict" && n == 1 && cells != nil && int(address) < len(cells) {
+	var fault error
+	apply := true
+	switch {
+	case mode == "drop-second" && n == 2:
+		fault = errors.New("synthetic response dropped")
+	case mode == "reject-second" && n == 2:
+		fault = &modbus.ProtocolError{Kind: modbus.ErrorExceptionResponse, RequestedFunction: modbus.FunctionWriteMultipleRegisters, ReceivedFunction: 0x90, ExceptionCode: 0x02}
+		apply = false
+	case mode == "conflict" && n == 1 && cells != nil && int(address) < len(cells):
 		cells[address] = 0
 		apply = false
 	}
@@ -95,17 +102,6 @@ func (b *storageBank) WriteMultiple(_ context.Context, unit uint8, address uint1
 		return modbus.WriteMultipleRegistersAcknowledgement{}, fault
 	}
 	return modbus.WriteMultipleRegistersAcknowledgement{Address: address, Quantity: qty}, nil
-}
-
-func storageFault(mode string, n int) (error, bool) {
-	switch {
-	case mode == "drop-second" && n == 2:
-		return errors.New("synthetic response dropped"), true
-	case mode == "reject-second" && n == 2:
-		return &modbus.ProtocolError{Kind: modbus.ErrorExceptionResponse, RequestedFunction: modbus.FunctionWriteMultipleRegisters, ReceivedFunction: 0x90, ExceptionCode: 0x02}, false
-	default:
-		return nil, true
-	}
 }
 
 func (b *storageBank) written() []storageFrame {
@@ -564,18 +560,14 @@ func TestSunSpecStorageConcurrentDirectionsKeepBothBits(t *testing.T) {
 	discharge := storageDirect(ownerForOperation(t, family, opDischargeLimit), semreg.Decimal{Coefficient: "8", Exponent10: 3})
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		if _, err := family.Execute(context.Background(), charge); err != nil {
-			t.Error(err)
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		if _, err := family.Execute(context.Background(), discharge); err != nil {
-			t.Error(err)
-		}
-	}()
+	for _, dispatch := range []driver.Dispatch{charge, discharge} {
+		go func() {
+			defer wg.Done()
+			if _, err := family.Execute(context.Background(), dispatch); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
 	wg.Wait()
 	frames := bank.written()
 	if len(frames) != 4 || frames[1].addr != storageModeReg || frames[3].addr != storageModeReg {
