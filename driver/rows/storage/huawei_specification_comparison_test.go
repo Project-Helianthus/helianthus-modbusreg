@@ -49,21 +49,18 @@ func TestHuaweiStorageSpecificationComparison(t *testing.T) {
 				t.Fatalf("selector %+v: unit=%d pack=%d matched=%t", at, unit, pack, ok)
 			}
 			data, err := hex.DecodeString(sample.Raw)
-			if err != nil || len(data) != 2*int(at.Count) || !covers(sample.Group[0], sample.Group[1], at) {
-				t.Fatalf("invalid selected words or group: %+v", sample)
+			if err != nil || len(data) != 2*int(sample.Group[1]) || !covers(sample.Group[0], sample.Group[1], at) {
+				t.Fatalf("invalid group words or selector: %+v", sample)
 			}
 			i := slices.IndexFunc(profiles, func(p huawei.CatalogMonitoringProfile) bool { return p.Card() == sample.Card })
 			if i < 0 {
 				t.Fatalf("card %s is unavailable", sample.Card)
 			}
 			profile := profiles[i]
-			step, groupMatches := huaweiSpecificationRead(t, profile, child, at, sample.Group)
-			// A covering read is a separate synthetic observation when the released
-			// group differs. Its unset words are only fixture data.
+			step := huaweiSpecificationRead(t, profile, child, sample.Group)
 			words := make([]uint16, step.Quantity)
-			start := int(at.Offset - step.Offset)
-			for j := 0; j < int(at.Count); j++ {
-				words[start+j] = binary.BigEndian.Uint16(data[2*j:])
+			for j := range words {
+				words[j] = binary.BigEndian.Uint16(data[2*j:])
 			}
 			reading := huawei.SUN2000GroupReading{Offset: step.Offset, Quantity: step.Quantity,
 				Outcome: huawei.SUN2000GroupAnswered, Cycle: cycle, Words: words}
@@ -89,10 +86,9 @@ func TestHuaweiStorageSpecificationComparison(t *testing.T) {
 				point.StorageUnit != unit || point.Pack != pack {
 				t.Fatalf("evaluation lost the observation identity: point=%+v result=%+v err=%v", point, evaluated, err)
 			}
-			var raw strings.Builder
+			start := int(at.Offset - replay.Offset)
 			var rawNumber uint64
 			for _, word := range replay.Words[start : start+int(at.Count)] {
-				fmt.Fprintf(&raw, "%04x", word)
 				rawNumber = rawNumber<<16 | uint64(word)
 			}
 			if evaluated.Native != nil && (evaluated.Native.Raw != rawNumber || point.Group != receipt) {
@@ -101,13 +97,14 @@ func TestHuaweiStorageSpecificationComparison(t *testing.T) {
 			if requested == "" {
 				return
 			}
-			t.Logf("card=%s function=%d selector=%+v child=%d parent=%s unit=%d pack=%d expected-group=%v answered-group=%d/%d matched=%t writes=0",
-				profile.Card(), step.Function, at, step.UnitID, parent, point.StorageUnit, point.Pack, sample.Group, receipt.Offset, receipt.Quantity, groupMatches)
+			t.Logf("card=%s function=%d selector=%+v child=%d parent=%s unit=%d pack=%d group=%d/%d writes=0",
+				profile.Card(), step.Function, at, step.UnitID, parent, point.StorageUnit, point.Pack, receipt.Offset, receipt.Quantity)
 			t.Logf("answered-receipt=%+v evaluated-receipt=%+v fact=%+v native=%+v reason=%s detail=%q",
 				receipt, point.Group, point.Fact, evaluated.Native, evaluated.Reason, evaluated.Detail)
 			assertion, fields := huaweiSpecificationFields(t, at, point, evaluated)
-			if !groupMatches {
-				fields = append(fields, storageComparisonField{"observation.group", sample.Group, [2]uint16{receipt.Offset, receipt.Quantity}})
+			var raw strings.Builder
+			for _, word := range replay.Words {
+				fmt.Fprintf(&raw, "%04x", word)
 			}
 			logStorageComparison(t, sample.Case, strings.TrimPrefix(sample.Case, "bb04-"),
 				assertion, raw.String(), input.Template, evaluated.Candidate, fields)
@@ -118,25 +115,15 @@ func TestHuaweiStorageSpecificationComparison(t *testing.T) {
 	}
 }
 
-func huaweiSpecificationRead(t *testing.T, profile huawei.CatalogMonitoringProfile, child uint8, at RegisterSelector, expected [2]uint16) (huawei.SUN2000ReadStep, bool) {
+func huaweiSpecificationRead(t *testing.T, profile huawei.CatalogMonitoringProfile, child uint8, group [2]uint16) huawei.SUN2000ReadStep {
 	t.Helper()
-	var covering huawei.SUN2000ReadStep
 	for _, step := range profile.Plan(child) {
-		if step.UnitID != child || step.Function != uint8(wire.FunctionReadHoldingRegisters) || !covers(step.Offset, step.Quantity, at) {
-			continue
-		}
-		if [2]uint16{step.Offset, step.Quantity} == expected {
-			return step, true
-		}
-		if covering.Quantity == 0 {
-			covering = step
+		if step.UnitID == child && step.Function == uint8(wire.FunctionReadHoldingRegisters) && [2]uint16{step.Offset, step.Quantity} == group {
+			return step
 		}
 	}
-	if covering.Quantity != 0 {
-		return covering, false
-	}
-	t.Fatalf("no FC03 read on card %s covers selector %+v", profile.Card(), at)
-	return huawei.SUN2000ReadStep{}, false
+	t.Fatalf("no FC03 read on card %s matches group %v", profile.Card(), group)
+	return huawei.SUN2000ReadStep{}
 }
 
 func huaweiSpecificationFields(t *testing.T, at RegisterSelector, point HuaweiBatteryPoint, evaluated roweval.Evaluation) (string, []storageComparisonField) {
@@ -178,7 +165,12 @@ func huaweiSpecificationFields(t *testing.T, at RegisterSelector, point HuaweiBa
 	fields := make([]storageComparisonField, 0, len(pins))
 	for _, name := range []string{"native.value", "native.unit", "native.contract_direction", "semantic.absence", "binding.key", "binding.subject", "binding.value"} {
 		if want, ok := pins[name]; ok {
-			fields = append(fields, storageComparisonField{name, want, observed[name]})
+			var expected any = want
+			if name == "native.value" && want == "None" {
+				// The manifest runner supplies a null pin as the string "None".
+				expected = nil
+			}
+			fields = append(fields, storageComparisonField{name, expected, observed[name]})
 		}
 	}
 	assertion := "native"
