@@ -11823,13 +11823,6 @@
         "new": true
       }
     ],
-    "open_comparisons": [
-      {
-        "field": "/outcomes/3/reused",
-        "old": false,
-        "new": true,
-        "cause": "The binding identity survives a generation replacement in the same source epoch."
-      }
-    ]
+    "open_comparisons": []
   }
 ]

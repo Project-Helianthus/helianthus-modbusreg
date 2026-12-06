@@ -72,7 +72,7 @@ func publishSunSpecPV(ctx context.Context, session *endpointPublicationSession, 
 	if len(snapshot.ByModelID(1)) == 1 {
 		for _, node := range publication.Nodes {
 			if node.Key.Kind == "resource.inverter" {
-				inverter = limits.Inverter{Unit: unit, Base: sunSpecBase, Resource: node.Ref.ID, Binding: tcpBinding("sunspec-pv", stamp.SourceEpochID, node.Ref.ID)}
+				inverter = limits.Inverter{Unit: unit, Base: sunSpecBase, Resource: node.Ref.ID, Binding: tcpBinding("sunspec-pv", stamp.SourceEpochID, stamp.DriverGeneration, node.Ref.ID)}
 				break
 			}
 		}
@@ -136,11 +136,11 @@ func (g tcpPublicationGraph) fillBatch(batch *semreg.PublicationBatch, stamp sem
 	batch.SourceUpserts = append(batch.SourceUpserts, source)
 	for _, node := range g.nodes {
 		resource := node.Ref.ID
-		bound := g.binding(stamp.SourceEpochID, resource)
+		bound := g.binding(stamp.SourceEpochID, stamp.DriverGeneration, resource)
 		native := sunSpecEvidence("evidence.modbus.native_binding", string(resource))
 		native.Contract = source.RegistryEvidence.Contract
 		if !existing[resource] {
-			batch.ResourceUpserts = append(batch.ResourceUpserts, tcpResource(g.namespace(), node, origin))
+			batch.ResourceUpserts = append(batch.ResourceUpserts, tcpResource(g.namespace(), node, origin, stamp.DriverGeneration))
 		}
 		batch.BindingUpserts = append(batch.BindingUpserts, semreg.NativeBinding{
 			BindingID: bound, AssetID: stamp.AssetID, SourceID: stamp.SourceID, SourceEpochID: stamp.SourceEpochID,
@@ -166,7 +166,7 @@ func (g tcpPublicationGraph) fillFacts(batch *semreg.PublicationBatch, stamp sem
 	ids := make(map[semreg.CandidateID]semreg.CandidateID, len(g.facts))
 	for _, fact := range g.facts {
 		id := fact.candidate.CandidateID
-		binding := g.binding(stamp.SourceEpochID, fact.resource)
+		binding := g.binding(stamp.SourceEpochID, stamp.DriverGeneration, fact.resource)
 		paths[id] = semreg.SourcePathRef{BindingID: binding, SourceID: stamp.SourceID, SourceEpochID: stamp.SourceEpochID, DriverGeneration: stamp.DriverGeneration}
 		key := string(stamp.SourceEpochID) + "\x00" + string(id)
 		if incarnation := g.bindingIncarnations[fact.resource]; incarnation != 0 {
@@ -199,7 +199,7 @@ func (g tcpPublicationGraph) fillFacts(batch *semreg.PublicationBatch, stamp sem
 	}
 }
 
-func tcpResource(namespace string, node tcpPublicationNode, origin semreg.OriginRef) semreg.Resource {
+func tcpResource(namespace string, node tcpPublicationNode, origin semreg.OriginRef, generation semreg.Uint64) semreg.Resource {
 	anchor := semreg.ResourceAnchor{Class: semreg.AnchorEquipment, Basis: semreg.AnchorNativeSlot, Slot: &node.Key.Anchor.Slot, Evidence: origin.Evidence}
 	switch node.Key.Kind {
 	case "resource.pv_system", "resource.site", "resource.grid_connection", "resource.load":
@@ -207,7 +207,7 @@ func tcpResource(namespace string, node tcpPublicationNode, origin semreg.Origin
 	case "resource.phase", "resource.line_pair", "resource.dc_input":
 		anchor.Class, anchor.Parent = semreg.AnchorComponent, &node.Key.Anchor.Parent
 	}
-	bound := tcpBinding(namespace, *origin.SourceEpochID, node.Ref.ID)
+	bound := tcpBinding(namespace, *origin.SourceEpochID, generation, node.Ref.ID)
 	origin.BindingID = &bound
 	origin.OriginID = semreg.OriginID(fmt.Sprintf("origin:%s:%x", namespace, sha256.Sum256([]byte(node.Ref.ID))))
 	if node.Key.Kind == "resource.site" || node.Key.Kind == "resource.grid_connection" {
@@ -218,15 +218,16 @@ func tcpResource(namespace string, node tcpPublicationNode, origin semreg.Origin
 	return semreg.Resource{ResourceID: node.Ref.ID, Kind: node.Key.Kind, Anchor: anchor, State: semreg.ResourceCurrent, Origin: origin, Revision: "1"}
 }
 
-func (g tcpPublicationGraph) binding(epoch semreg.SourceEpochID, resource semreg.ResourceID) semreg.NativeBindingID {
+func (g tcpPublicationGraph) binding(epoch semreg.SourceEpochID, generation semreg.Uint64, resource semreg.ResourceID) semreg.NativeBindingID {
 	if incarnation := g.bindingIncarnations[resource]; incarnation != 0 {
 		resource = semreg.ResourceID(string(resource) + "#" + strconv.FormatUint(incarnation, 10))
 	}
-	return tcpBinding(g.namespace(), epoch, resource)
+	return tcpBinding(g.namespace(), epoch, generation, resource)
 }
 
-func tcpBinding(namespace string, epoch semreg.SourceEpochID, resource semreg.ResourceID) semreg.NativeBindingID {
-	return semreg.NativeBindingID(fmt.Sprintf("binding:%s:%x", namespace, sha256.Sum256([]byte(string(epoch)+"\x00"+string(resource)))))
+func tcpBinding(namespace string, epoch semreg.SourceEpochID, generation semreg.Uint64, resource semreg.ResourceID) semreg.NativeBindingID {
+	key := string(epoch) + "\x00" + string(generation) + "\x00" + string(resource)
+	return semreg.NativeBindingID(fmt.Sprintf("binding:%s:%x", namespace, sha256.Sum256([]byte(key))))
 }
 
 func sunSpecEvidence(kind semreg.DefinitionID, value string) semreg.EvidenceRef {

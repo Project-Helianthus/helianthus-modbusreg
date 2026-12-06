@@ -202,7 +202,7 @@ func (p *legacyPublisher) publish(ctx context.Context, obs reader.LegacyObservat
 	template := tcpFactTemplate(stamp, evidence, storage.Receipt{Wall: now, Mono: now.Sub(p.started), ClockEpoch: p.clock})
 	template.FreshnessPolicy = p.freshness
 	template.Quality.Reasons = []semreg.DefinitionID{}
-	binding := tcpBinding("tesla-legacy", stamp.SourceEpochID, obs.Connector)
+	binding := tcpBinding("tesla-legacy", stamp.SourceEpochID, stamp.DriverGeneration, obs.Connector)
 	template.BindingID, template.Origin.BindingID = &binding, &binding
 	source := sunSpecSource(stamp, sunspec.ModelsRevisionV1)
 	source.ProtocolID, source.ProfileID = "modbus.tesla", "tesla.legacy.fbe0_fde0"
