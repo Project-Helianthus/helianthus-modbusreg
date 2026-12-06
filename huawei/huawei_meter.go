@@ -266,7 +266,11 @@ func (r *huaweiCycleRun) observeLoggerMeter(child *huaweiChildState, state Provi
 }
 
 func (r *huaweiCycleRun) readSDongleMeter(child *huaweiChildState, read bool) ProviderReason {
-	return r.readMeterGroups(child.unit, huaweiSDongleMeter[:], child.meter[:], MeterPolarityExportPositive, read)
+	reason := r.readMeterGroups(child.unit, huaweiSDongleMeter[:], child.meter[:], MeterPolarityExportPositive, read)
+	if reason == ProviderReasonChildException {
+		return ProviderReasonRead
+	}
+	return reason
 }
 
 func huaweiMeterRefusalKey(index int) string {

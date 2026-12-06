@@ -409,7 +409,7 @@ func (r *huaweiCycleRun) monitorEMMAChild(child *huaweiChildState, staleReason P
 			child.skipUntil = huaweiChildSkipUntil(r.cycle, child.failures)
 			read = false
 		case evidence.Refused || outcome == SUN2000GroupException:
-			if out.Evidence == ProviderEvidenceCurrent {
+			if out.Evidence == ProviderEvidenceCurrent && !huaweiBatteryOffset(int(step.Offset)) {
 				out.Evidence, out.Reason = ProviderEvidenceStale, ProviderReasonChildException
 			}
 		}

@@ -793,7 +793,9 @@ func (r *huaweiCycleRun) monitorChild(child *huaweiChildState) (ProviderEvidence
 			if result.exceptionCode == huaweiSUN2000RefusalCode {
 				child.refused[huaweiRefusalKey(profile.ID(), step.Offset, step.Quantity)] = true
 			}
-			state, reason = ProviderEvidenceStale, ProviderReasonChildException
+			if !huaweiBatteryOffset(int(step.Offset)) {
+				state, reason = ProviderEvidenceStale, ProviderReasonChildException
+			}
 		case huaweiReadFailed:
 			reading.Outcome = SUN2000GroupFailed
 			state, reason = ProviderEvidenceStale, ProviderReasonChildReadFailed
