@@ -144,19 +144,31 @@ func TestSessionFixtureRequiresOpenComparisonCause(t *testing.T) {
 	}
 }
 
+func TestSessionFixtureRejectsUnknownOpenComparisonCause(t *testing.T) {
+	const fixture = `[{"name":"dongle-tcp","input":{},"expected":{},"approved_changes":[],"additions_regression_pins":[],"open_comparisons":[{"field":"/outcomes/0","old":false,"run":"default","cause":"real-time pacing"}]}]`
+	if _, err := decodeSessionFixtures([]byte(fixture)); err != nil {
+		t.Fatal(err)
+	}
+	mutated := strings.Replace(fixture, "real-time pacing", "real-time pacing or another reason", 1)
+	if _, err := decodeSessionFixtures([]byte(mutated)); err == nil ||
+		!strings.Contains(err.Error(), `unknown cause "real-time pacing or another reason"`) {
+		t.Fatalf("fixture accepted an unknown open comparison cause: %v", err)
+	}
+}
+
 func TestSessionFixtureRequiresEveryListedDifference(t *testing.T) {
 	const data = `[{"name":"dongle-tcp","input":{},"expected":{},
-		"approved_changes":[{"field":"/publications/0/temperature","old":0,"new":273.15,"run":"full"}],
-		"additions_regression_pins":[{"field":"/publications/0/energy","new":42,"run":"full"}],
-		"open_comparisons":[{"field":"/publications/0/reused","old":false,"new":true,"run":"full","cause":"The binding is reused."}]}]`
+		"approved_changes":[{"field":"/publications/0/temperature","old":0,"new":273.15,"run":"default","rule":"Convert Celsius to kelvin"}],
+		"additions_regression_pins":[{"field":"/publications/0/energy","new":42,"run":"default"}],
+		"open_comparisons":[{"field":"/publications/1","old":{"reused":false},"run":"default","cause":"real-time pacing"}]}]`
 	fixtures, err := decodeSessionFixtures([]byte(data))
 	if err != nil {
 		t.Fatal(err)
 	}
 	fixture := fixtures[0]
-	frozen := comparisonOutput(`[{"temperature":0,"reused":false}]`)
-	observed := comparisonOutput(`[{"temperature":273.15,"energy":42,"reused":true}]`)
-	listed, counts := fixture.differences("full")
+	frozen := comparisonOutput(`[{"temperature":0},{"reused":false}]`)
+	observed := comparisonOutput(`[{"temperature":273.15,"energy":42}]`)
+	listed, counts := fixture.differences("default")
 	if counts != [3]int{1, 1, 1} {
 		t.Fatalf("got list counts %v", counts)
 	}
@@ -164,17 +176,17 @@ func TestSessionFixtureRequiresEveryListedDifference(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, changed := range []string{
-		`[{"temperature":273.15,"reused":true}]`,
-		`[{"temperature":273.15,"energy":43,"reused":true}]`,
-		`[{"temperature":273.15,"energy":42,"reused":false}]`,
-		`[{"temperature":273.15,"energy":42,"reused":true,"unexpected":0}]`,
+		`[{"temperature":273.15}]`,
+		`[{"temperature":273.15,"energy":43}]`,
+		`[{"temperature":273.15,"energy":42},{"reused":false}]`,
+		`[{"temperature":273.15,"energy":42,"unexpected":0}]`,
 	} {
 		if err := compareSession(fixture.Name, frozen, comparisonOutput(changed), listed); err == nil {
 			t.Errorf("accepted changed observation %s", changed)
 		}
 	}
-	if listed, _ := fixture.differences("default"); len(listed) != 0 {
-		t.Fatalf("full-run differences applied to the default run: %v", listed)
+	if listed, _ := fixture.differences("full"); len(listed) != 0 {
+		t.Fatalf("default-run differences applied to the full run: %v", listed)
 	}
 }
 
