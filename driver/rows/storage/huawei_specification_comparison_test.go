@@ -160,9 +160,6 @@ func huaweiSpecificationFields(t *testing.T, at RegisterSelector, point HuaweiBa
 	var absence any
 	if evaluated.Candidate == nil {
 		absence = huaweiProfileAbsence(at, point, evaluated)
-		if evaluated.Reason == roweval.ReasonSentinel && evaluated.Detail == "zero rated capacity placeholder" {
-			absence = "zero-capacity-placeholder"
-		}
 	}
 	observed := map[string]any{
 		"native.value": value, "native.unit": unit, "native.contract_direction": direction, "semantic.absence": absence,

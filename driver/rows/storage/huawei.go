@@ -141,8 +141,12 @@ func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huaw
 			}
 			start := int(row.offset - g.Offset)
 			words := g.Words[start : start+int(row.count)]
+			nativeUnit := fact.Unit
+			if nativeUnit == "" {
+				nativeUnit = row.unit
+			}
 			if fact.Availability != huawei.FactValue {
-				native := huaweiRawWords(fact.Key, fact.Unit, words, a.Template.Evidence)
+				native := huaweiRawWords(fact.Key, nativeUnit, words, a.Template.Evidence)
 				native.Reason = roweval.ReasonSentinel
 				return p, roweval.Evaluation{Native: native, Reason: roweval.ReasonSentinel}, nil
 			}
@@ -151,7 +155,7 @@ func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huaw
 				const detail = "zero rated capacity placeholder"
 				return p, roweval.Evaluation{
 					Reason: roweval.ReasonSentinel, Detail: detail,
-					Native: &roweval.Native{RowID: fact.Key, Unit: fact.Unit, Raw: 0, Disposition: detail,
+					Native: &roweval.Native{RowID: fact.Key, Unit: nativeUnit, Raw: 0, Disposition: detail,
 						Reason: roweval.ReasonSentinel, Detail: detail, Evidence: slices.Clone(a.Template.Evidence)},
 				}, nil
 			}
@@ -170,10 +174,10 @@ func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huaw
 			n := normalizedDecimal(strconv.FormatInt(fact.Value.Coefficient, 10), int32(fact.Value.Exponent))
 			if binding.element == huaweiSOC.element {
 				binding.convert.Hook = "derived"
-				result, err := evaluateWords(a, fact.Key, fact.Unit, words, n, binding, validateHuaweiSOCRatio)
+				result, err := evaluateWords(a, fact.Key, nativeUnit, words, n, binding, validateHuaweiSOCRatio)
 				return p, result, err
 			}
-			result, err := evaluateWords(a, fact.Key, fact.Unit, words, n, binding)
+			result, err := evaluateWords(a, fact.Key, nativeUnit, words, n, binding)
 			return p, result, err
 		}
 		if fact.Availability != huawei.FactValue {

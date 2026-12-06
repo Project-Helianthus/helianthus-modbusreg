@@ -27,6 +27,7 @@ func TestHuaweiOperatingStatePublishesAddressedPack(t *testing.T) {
 		retained                           bool
 		wantReason                         roweval.Reason
 	}{
+		{"system-running", "LB-C00", "resource:synthetic-system-pack", "running", element + ".active", 37762, 5, 0x0002, 0, false, ""},
 		{"unit-two-running", "LB-C00", "resource:synthetic-unit-2", "running", element + ".active", 37741, 1, 0x0002, 2, false, ""},
 		{"unit-one-idle", "LB-C00", "resource:synthetic-unit-1", "idle", element + ".idle", 37000, 5, 0x0001, 1, false, ""},
 		{"unit-one-standby", "MA-V200", "resource:synthetic-unit-1", "standby", element + ".standby", 37000, 5, 0x0001, 1, false, ""},
@@ -72,6 +73,9 @@ func TestHuaweiOperatingStatePublishesAddressedPack(t *testing.T) {
 				point.StorageUnit != tc.unit || point.Pack != 0 || point.Fact.State != tc.state ||
 				result.Reason != tc.wantReason {
 				t.Fatalf("point=%+v evaluation=%+v error=%v", point, result, err)
+			}
+			if result.Native == nil || result.Native.Unit != "none" {
+				t.Fatalf("native state unit must be none: %+v", result.Native)
 			}
 			if tc.wantReason == roweval.ReasonSentinel {
 				if point.Fact.Availability != huawei.FactUnknown || result.Candidate != nil {
