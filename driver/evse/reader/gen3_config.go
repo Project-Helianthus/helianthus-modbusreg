@@ -137,6 +137,36 @@ func (c ChargerConfig) Admit() error {
 	return nil
 }
 
+// ValidateDeclaration checks the charger and publication configuration without
+// opening the endpoint or allocating session resource identities.
+func (c ChargerConfig) ValidateDeclaration(evse, connector string, graph GraphConfig, activation tesla.HSCActivationDriver) error {
+	if err := c.Admit(); err != nil {
+		return err
+	}
+	if evse == "" {
+		return &ConfigError{"publication.evse", "missing or invalid"}
+	}
+	if connector == "" {
+		return &ConfigError{"publication.connector", "missing or invalid"}
+	}
+	if !graph.IsZero() {
+		if err := graph.Validate(); err != nil {
+			return &ConfigError{"publication.graph", err.Error()}
+		}
+		if err := graph.contains(evse, connector); err != nil {
+			return &ConfigError{"publication.graph", err.Error()}
+		}
+	}
+	config, err := c.acquisitionConfig(ChargerDeps{Activation: activation})
+	if err != nil {
+		return err
+	}
+	if err := config.Validate(); err != nil {
+		return &ConfigError{"lifecycle", err.Error()}
+	}
+	return nil
+}
+
 // SetterAvailability says whether the bound connector setter can run, and when
 // it cannot, which value is the reason.
 type SetterAvailability struct {
