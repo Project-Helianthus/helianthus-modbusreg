@@ -119,10 +119,6 @@ type outcome struct {
 // transaction, so neither the batch's relations nor the claims are kept, and
 // the producer's memory is not advanced.
 func (p *Publisher) publish(ctx context.Context, build func(stamp) (plan, error)) error {
-	return p.publishWithSunSpecModes(ctx, build, nil)
-}
-
-func (p *Publisher) publishWithSunSpecModes(ctx context.Context, build func(stamp) (plan, error), modes sunSpecLimitModes) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	probe, err := p.session.Prepare(nil)
@@ -148,7 +144,7 @@ func (p *Publisher) publishWithSunSpecModes(ctx context.Context, build func(stam
 	var out outcome
 	var fillErr error
 	batch, err := p.session.Prepare(func(b *semreg.PublicationBatch) {
-		nodes, claims, out, fillErr = p.fill(b, tx, pl, modes)
+		nodes, claims, out, fillErr = p.fill(b, tx, pl)
 	})
 	if err == nil {
 		err = fillErr
@@ -419,7 +415,7 @@ func ownerOf(all []allocated, i, primary int) int {
 	return primary
 }
 
-func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransaction, pl plan, modes sunSpecLimitModes) ([]allocated, []driver.LinkClaim, outcome, error) {
+func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransaction, pl plan) ([]allocated, []driver.LinkClaim, outcome, error) {
 	st := stampOf(*b)
 	out := outcome{epoch: string(st.source) + "\x00" + string(st.epoch), resources: map[semreg.ResourceID]string{}, resRev: map[semreg.ResourceID]uint64{}, relations: map[string]relState{}, upserted: map[semreg.CandidateID]semreg.FactCandidate{}}
 	all, err := p.allocate(st, pl)
@@ -537,7 +533,6 @@ func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransa
 	upserted := map[semreg.CandidateID]bool{}
 	for _, f := range pl.facts {
 		c := p.candidate(st, pl, bindingOf(f.node), all[f.node], f)
-		modes.addEvidence(f.node, &c)
 		c = p.reviseFact(c, pl.profile == sunspecProfile)
 		b.FactUpserts = append(b.FactUpserts, c)
 		out.upserted[c.CandidateID] = c

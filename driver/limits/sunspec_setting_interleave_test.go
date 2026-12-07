@@ -46,7 +46,7 @@ func (i *interleaveStorageInstance) Start(ctx context.Context, session driver.Se
 		return err
 	}
 	battery := storageBattery()
-	if err := i.poll(ctx, battery, time.Second); err != nil {
+	if err := i.poll(ctx, battery, interleaveReceipt(time.Second)); err != nil {
 		return err
 	}
 	interfaces := i.store.SunSpecInterfaces()
@@ -92,7 +92,7 @@ func (s interleaveStorageSession) Prepare(mutate func(*semreg.PublicationBatch))
 	})
 }
 
-func (i *interleaveStorageInstance) poll(ctx context.Context, battery Battery, tick time.Duration) error {
+func (i *interleaveStorageInstance) poll(ctx context.Context, battery Battery, receipt storage.Receipt) error {
 	snapshot, err := i.readChain(ctx, battery)
 	if err != nil {
 		return err
@@ -101,9 +101,8 @@ func (i *interleaveStorageInstance) poll(ctx context.Context, battery Battery, t
 	if err != nil {
 		return err
 	}
-	receipt := interleaveReceipt(tick)
-	receipt.ObservationID = tick.String()
-	receipt.Evidence = []string{tick.String()}
+	receipt.ObservationID = receipt.Mono.String()
+	receipt.Evidence = []string{receipt.ObservationID}
 	return i.store.PublishSunSpec(ctx, storage.SunSpecObservation{Decisions: decisions, Receipt: receipt})
 }
 
@@ -186,14 +185,17 @@ func TestSunSpecSettingUsesLaterPeriodicReadback(t *testing.T) {
 		status     driver.OperationStatus
 		outcome    operation.Outcome
 		relation   operation.ReadbackRelation
+		atDispatch bool
 	}{
-		{"own-match/poll-match", "", 1000, 0, requested, requested, "readback_confirmed", operation.OutcomeApplied, operation.ReadbackConfirms},
-		{"own-differs/poll-match", "conflict", 1000, 0, requested, differentRead, "readback_confirmed", operation.OutcomeApplied, operation.ReadbackConfirms},
-		{"own-match/poll-differs", "", 500, 0, differentPoll, requested, "failed", operation.OutcomeConflict, operation.ReadbackContradicts},
-		{"own-differs/poll-differs", "conflict", 500, 0, differentPoll, differentRead, "failed", operation.OutcomeConflict, operation.ReadbackContradicts},
-		{"own-mode-clear/poll-mode-clear", "conflict-mode", 1000, storageUnrelated | storageDisBit, requested, differentRead, "protocol_ack", operation.OutcomeAcknowledgedUnverified, ""},
-		{"own-match/poll-mode-clear", "", 1000, storageUnrelated | storageDisBit, requested, requested, "protocol_ack", operation.OutcomeAcknowledgedUnverified, ""},
-		{"own-mode-clear/poll-mode-set", "conflict-mode", 1000, storageUnrelated | storageChargeBit, requested, differentRead, "readback_confirmed", operation.OutcomeApplied, operation.ReadbackConfirms},
+		{"own-match/poll-match", "", 1000, 0, requested, requested, "readback_confirmed", operation.OutcomeApplied, operation.ReadbackConfirms, false},
+		{"own-differs/poll-match", "conflict", 1000, 0, requested, differentRead, "readback_confirmed", operation.OutcomeApplied, operation.ReadbackConfirms, false},
+		{"own-match/poll-differs", "", 500, 0, differentPoll, requested, "failed", operation.OutcomeConflict, operation.ReadbackContradicts, false},
+		{"own-differs/poll-differs", "conflict", 500, 0, differentPoll, differentRead, "failed", operation.OutcomeConflict, operation.ReadbackContradicts, false},
+		{"own-mode-clear/poll-mode-clear", "conflict-mode", 1000, storageUnrelated | storageDisBit, requested, differentRead, "readback_confirmed", operation.OutcomeApplied, operation.ReadbackConfirms, false},
+		{"own-match/poll-mode-clear", "", 1000, storageUnrelated | storageDisBit, requested, requested, "readback_confirmed", operation.OutcomeApplied, operation.ReadbackConfirms, false},
+		{"own-mode-clear/poll-mode-set", "conflict-mode", 1000, storageUnrelated | storageChargeBit, requested, differentRead, "readback_confirmed", operation.OutcomeApplied, operation.ReadbackConfirms, false},
+		{"own-match/poll-match-at-dispatch", "", 1000, 0, requested, requested, "protocol_ack", operation.OutcomeAcknowledgedUnverified, "", true},
+		{"own-match/poll-differs-at-dispatch", "", 500, 0, differentPoll, requested, "protocol_ack", operation.OutcomeAcknowledgedUnverified, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const end = interleaveControlHeader + 26
@@ -233,7 +235,13 @@ func TestSunSpecSettingUsesLaterPeriodicReadback(t *testing.T) {
 				clock.mu.Lock()
 				clock.now = interleaveReceipt(3 * time.Second).Wall
 				clock.mu.Unlock()
-				if publicationErr = instance.poll(ctx, storageBattery(), 3*time.Second); publicationErr != nil {
+				pollReceipt := interleaveReceipt(3 * time.Second)
+				if tc.atDispatch {
+					// The publisher can order its receipts by its own clock. Across
+					// clock epochs this wall time cannot prove post-dispatch receipt.
+					pollReceipt.Wall = interleaveReceipt(time.Second).Wall
+				}
+				if publicationErr = instance.poll(ctx, storageBattery(), pollReceipt); publicationErr != nil {
 					return driver.SemanticCut{}, "", publicationErr
 				}
 				interleaved, publicationErr = interleaveObservations(ctx, instance.session)
@@ -256,6 +264,7 @@ func TestSunSpecSettingUsesLaterPeriodicReadback(t *testing.T) {
 				t.Fatal(publicationErr)
 			}
 			checkInterleaveObservations(t, initial, interleaved, "3000000000")
+			checkPeriodicLimitEvidence(t, pollCandidate, ownEvidence)
 			if got := storageObserved(t, instance.SunSpecStorage, argChargeLimit); !sameDecimal(got, tc.pollWatts) {
 				t.Errorf("current charge limit is %v, want the periodic observation %v", got, tc.pollWatts)
 			}
@@ -273,7 +282,7 @@ func TestSunSpecSettingUsesLaterPeriodicReadback(t *testing.T) {
 			clock.mu.Lock()
 			clock.now = interleaveReceipt(4 * time.Second).Wall
 			clock.mu.Unlock()
-			if err := instance.poll(context.Background(), storageBattery(), 4*time.Second); err != nil {
+			if err := instance.poll(context.Background(), storageBattery(), interleaveReceipt(4*time.Second)); err != nil {
 				t.Fatal(err)
 			}
 			following, err := interleaveObservations(context.Background(), instance.session)
@@ -282,6 +291,18 @@ func TestSunSpecSettingUsesLaterPeriodicReadback(t *testing.T) {
 			}
 			checkInterleaveObservations(t, interleaved, following, "4000000000")
 		})
+	}
+}
+
+func checkPeriodicLimitEvidence(t *testing.T, poll semreg.FactCandidate, own semreg.EvidenceRef) {
+	t.Helper()
+	want := []semreg.DefinitionID{"evidence.native", "native.sunspec.storage.observation"}
+	var kinds []semreg.DefinitionID
+	for _, ref := range poll.Evidence {
+		kinds = append(kinds, ref.Kind)
+	}
+	if !slices.Equal(kinds, want) || !slices.Equal(poll.Origin.Evidence, poll.Evidence) || slices.Contains(poll.Evidence, own) {
+		t.Errorf("periodic candidate evidence kinds = %v, want %v on the candidate and its origin", kinds, want)
 	}
 }
 

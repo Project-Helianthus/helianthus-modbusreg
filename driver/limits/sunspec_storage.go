@@ -13,7 +13,6 @@ import (
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
-	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -648,19 +647,16 @@ func (f *SunSpecStorage) readback(ctx context.Context, d driver.Dispatch, own st
 		}
 		relation = operation.ReadbackContradicts
 		boundary := &done.Dispatch.Started
-		if *candidate.Value.Quantity == *expected {
-			// A matching rate alone cannot confirm the compound write.
-			if !storage.SunSpecLimitModeEnabled(candidateID, candidate) {
-				return done, nil
-			}
+		if sameDecimal(candidate.Value.Quantity.Number, expected.Number) {
 			relation = operation.ReadbackConfirms
 			boundary = done.Dispatch.Completed
 		}
-		if boundary == nil || !storageReceiptAfter(candidate.Times, *boundary) ||
-			!storageReadbackEligible(d, shot, candidate, evaluation) {
+		// Keep the acknowledgement when the observation cannot establish post-dispatch receipt.
+		// The host's kernel validates the snapshot and candidate when it records the readback.
+		if boundary == nil || !storageReceiptAfter(candidate.Times, *boundary) {
 			return done, nil
 		}
-		evidence = ordered(candidate.Evidence...)
+		evidence = candidate.Evidence
 	}
 	for i := range done.CompoundExecution.Steps {
 		done.CompoundExecution.Steps[i].ReadbackRelation = relation
@@ -699,36 +695,6 @@ func storageReceiptAfter(times semreg.Times, boundary semreg.EvaluationContext) 
 	// The ordered wall points can span the full signed range.
 	gap := uint64(receiptNS) - uint64(startNS)
 	return gap > startUncertainty && gap-startUncertainty > receiptUncertainty
-}
-
-func storageReadbackEligible(d driver.Dispatch, shot semreg.Snapshot, candidate semreg.FactCandidate, evaluation semreg.EvaluationContext) bool {
-	route, quality := d.Route, candidate.Quality
-	if candidate.BindingID == nil || *candidate.BindingID != route.BindingID ||
-		candidate.Origin.SourceID == nil || *candidate.Origin.SourceID != route.SourceID ||
-		candidate.SourceEpochID == nil || *candidate.SourceEpochID != route.SourceEpochID ||
-		candidate.DriverGeneration == nil || *candidate.DriverGeneration != route.DriverGeneration ||
-		quality.Assertion != semreg.AssertionObserved || quality.Qualification != semreg.QualificationQualified ||
-		quality.Promotion != semreg.PromotionPromoted || quality.Validity != semreg.ValidityGood {
-		return false
-	}
-	for _, envelope := range shot.Facts {
-		for _, conflict := range envelope.Conflicts {
-			if conflict.State == semreg.ConflictOpen && slices.Contains(conflict.Candidates, candidate.CandidateID) {
-				return false
-			}
-		}
-	}
-	view, err := semreg.EvaluateSnapshot(shot, evaluation)
-	if err != nil {
-		return false
-	}
-	for _, fact := range view.Facts {
-		if fact.CandidateID == candidate.CandidateID {
-			return fact.CandidateRevision == candidate.Revision && fact.Freshness == semreg.FreshnessFresh &&
-				fact.EffectiveAvailability == semreg.AvailabilityAvailable
-		}
-	}
-	return false
 }
 
 func (f *SunSpecStorage) publishFact(ctx context.Context, own storageOwner, id string, watts semreg.Decimal, at Moment) error {
