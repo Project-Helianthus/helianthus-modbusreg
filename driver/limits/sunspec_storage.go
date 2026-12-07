@@ -13,6 +13,7 @@ import (
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -648,6 +649,10 @@ func (f *SunSpecStorage) readback(ctx context.Context, d driver.Dispatch, own st
 		relation = operation.ReadbackContradicts
 		boundary := &done.Dispatch.Started
 		if *candidate.Value.Quantity == *expected {
+			// A matching rate alone cannot confirm the compound write.
+			if !storage.SunSpecLimitModeEnabled(candidateID, candidate) {
+				return done, nil
+			}
 			relation = operation.ReadbackConfirms
 			boundary = done.Dispatch.Completed
 		}

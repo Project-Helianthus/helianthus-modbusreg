@@ -180,20 +180,25 @@ func TestSunSpecSettingUsesLaterPeriodicReadback(t *testing.T) {
 	for _, tc := range []struct {
 		name, mode string
 		pollRate   uint16
+		pollMode   uint16
 		pollWatts  semreg.Decimal
 		readback   semreg.Decimal
 		status     driver.OperationStatus
 		outcome    operation.Outcome
 		relation   operation.ReadbackRelation
 	}{
-		{"own-match/poll-match", "", 1000, requested, requested, "readback_confirmed", operation.OutcomeApplied, operation.ReadbackConfirms},
-		{"own-differs/poll-match", "conflict", 1000, requested, differentRead, "readback_confirmed", operation.OutcomeApplied, operation.ReadbackConfirms},
-		{"own-match/poll-differs", "", 500, differentPoll, requested, "failed", operation.OutcomeConflict, operation.ReadbackContradicts},
-		{"own-differs/poll-differs", "conflict", 500, differentPoll, differentRead, "failed", operation.OutcomeConflict, operation.ReadbackContradicts},
+		{"own-match/poll-match", "", 1000, 0, requested, requested, "readback_confirmed", operation.OutcomeApplied, operation.ReadbackConfirms},
+		{"own-differs/poll-match", "conflict", 1000, 0, requested, differentRead, "readback_confirmed", operation.OutcomeApplied, operation.ReadbackConfirms},
+		{"own-match/poll-differs", "", 500, 0, differentPoll, requested, "failed", operation.OutcomeConflict, operation.ReadbackContradicts},
+		{"own-differs/poll-differs", "conflict", 500, 0, differentPoll, differentRead, "failed", operation.OutcomeConflict, operation.ReadbackContradicts},
+		{"own-mode-clear/poll-mode-clear", "conflict-mode", 1000, storageUnrelated | storageDisBit, requested, differentRead, "protocol_ack", operation.OutcomeAcknowledgedUnverified, ""},
+		{"own-match/poll-mode-clear", "", 1000, storageUnrelated | storageDisBit, requested, requested, "protocol_ack", operation.OutcomeAcknowledgedUnverified, ""},
+		{"own-mode-clear/poll-mode-set", "conflict-mode", 1000, storageUnrelated | storageChargeBit, requested, differentRead, "readback_confirmed", operation.OutcomeApplied, operation.ReadbackConfirms},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const end = interleaveControlHeader + 26
 			const rate = interleaveControlHeader + 13
+			const mode = interleaveControlHeader + 5
 			cells := make([]uint16, 42000)
 			cells[storageSunS], cells[storageSunS+1] = 0x5375, 0x6e53
 			cells[storageModel], cells[storageModel+1] = 1, 65
@@ -221,6 +226,9 @@ func TestSunSpecSettingUsesLaterPeriodicReadback(t *testing.T) {
 				// and before its readback publication.
 				bank.mu.Lock()
 				cells[rate] = tc.pollRate
+				if tc.pollMode != 0 {
+					cells[mode] = tc.pollMode
+				}
 				bank.mu.Unlock()
 				clock.mu.Lock()
 				clock.now = interleaveReceipt(3 * time.Second).Wall
@@ -243,7 +251,7 @@ func TestSunSpecSettingUsesLaterPeriodicReadback(t *testing.T) {
 				t.Fatal(err)
 			}
 			result := invokeInterleaveSetting(t, instance.SunSpecStorage)
-			requireRateThenMode(t, bank.written(), rate, interleaveControlHeader+5, 1000)
+			requireRateThenMode(t, bank.written(), rate, mode, 1000)
 			if publicationErr != nil {
 				t.Fatal(publicationErr)
 			}
@@ -257,8 +265,10 @@ func TestSunSpecSettingUsesLaterPeriodicReadback(t *testing.T) {
 			if result.Delivery != operation.DeliverySent || result.Acknowledgement != operation.AckAccepted ||
 				result.Status != tc.status || result.KernelOutcome != tc.outcome || result.ReadbackRelation != tc.relation {
 				t.Errorf("want status=%s outcome=%s relation=%s", tc.status, tc.outcome, tc.relation)
-			} else {
+			} else if tc.relation != "" {
 				checkInterleaveReadback(t, instance.completion, tc.relation, pollCandidate, ownEvidence)
+			} else {
+				checkUnverifiedInterleave(t, instance.completion, ownEvidence)
 			}
 			clock.mu.Lock()
 			clock.now = interleaveReceipt(4 * time.Second).Wall
@@ -272,6 +282,24 @@ func TestSunSpecSettingUsesLaterPeriodicReadback(t *testing.T) {
 			}
 			checkInterleaveObservations(t, interleaved, following, "4000000000")
 		})
+	}
+}
+
+func checkUnverifiedInterleave(t *testing.T, done driver.Completion, own semreg.EvidenceRef) {
+	t.Helper()
+	if done.Readback != nil || done.ReadbackSnapshot != nil {
+		t.Error("unverified completion submitted a readback")
+	}
+	if !slices.Contains(done.OutcomeEvidence, own) {
+		t.Error("outcome is missing the setting's own read evidence")
+	}
+	if done.CompoundExecution == nil || len(done.CompoundExecution.Steps) != 2 {
+		t.Fatalf("want two compound steps, got %+v", done.CompoundExecution)
+	}
+	for _, step := range done.CompoundExecution.Steps {
+		if step.ReadbackRelation != "" {
+			t.Errorf("unverified step %s has relation %s", step.Point, step.ReadbackRelation)
+		}
 	}
 }
 

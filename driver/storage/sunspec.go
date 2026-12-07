@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -139,17 +140,19 @@ var chargeStates = map[string]string{
 
 // PublishSunSpec publishes the storage segments of one chain evaluation.
 func (p *Publisher) PublishSunSpec(ctx context.Context, obs SunSpecObservation) error {
-	return p.publish(ctx, func(st stamp) (plan, error) { return p.sunSpecPlan(obs) })
+	modes := make(sunSpecLimitModes)
+	return p.publishWithSunSpecModes(ctx, func(st stamp) (plan, error) { return p.sunSpecPlan(obs, modes) }, modes)
 }
 
 type segment struct {
-	pack   int
-	has124 bool
-	ratio  map[string]*big.Rat
-	unit   map[string]string
+	pack     int
+	controls int
+	mode     uint64
+	ratio    map[string]*big.Rat
+	unit     map[string]string
 }
 
-func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
+func (p *Publisher) sunSpecPlan(obs SunSpecObservation, modes sunSpecLimitModes) (plan, error) {
 	pl := plan{profile: sunspecProfile, protocol: sunspecProtocol, nativeKind: sunspecNative, registryKind: sunspecRegistry,
 		profileID: sunspecProfile, receipt: obs.Receipt, identity: -1, accuracy: map[int]references.Query{}}
 	segments := map[uint32]*segment{}
@@ -176,10 +179,14 @@ func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 		if common, has := d.CommonOccurrence(); has {
 			pl.accuracy[seg.pack] = certification.SunSpecDevice(common, sunspecProfile, d.ProfileID())
 		}
-		if occ, has := d.SourceOccurrence(); has && occ.ModelID() == 124 {
-			seg.has124 = true
+		occ, has := d.SourceOccurrence()
+		if has && occ.ModelID() == 124 {
+			seg.controls++
 		}
 		for _, f := range d.Facts() {
+			if has && occ.ModelID() == 124 && f.FieldID() == "storage.control.mode" {
+				seg.mode, _, _ = f.SourceValue().Bitfield()
+			}
 			if n, numeric := f.Value().Number(); numeric {
 				if r, err := ratOf(n); err == nil {
 					seg.ratio[f.FieldID()], seg.unit[f.FieldID()] = r, f.Unit()
@@ -201,7 +208,7 @@ func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 		}
 	}
 	for _, seg := range segments {
-		p.sunSpecLimits(&pl, seg)
+		p.sunSpecLimits(&pl, seg, modes)
 	}
 	return pl, nil
 }
@@ -385,11 +392,14 @@ func (p *Publisher) sunSpecFact(pl *plan, seg *segment, model uint16, prefix str
 // charge limit is InWRte of WChaMax; the discharge limit is OutWRte of the
 // maximum discharge rate where the device reports one, else of WChaMax. A
 // negative rate or a missing reference states no limit.
-func (p *Publisher) sunSpecLimits(pl *plan, seg *segment) {
-	if !seg.has124 {
+func (p *Publisher) sunSpecLimits(pl *plan, seg *segment, modes sunSpecLimitModes) {
+	if seg.controls == 0 {
 		return
 	}
 	iface := pl.node(nodeDecl{kind: kindInterface, slot: "dc", parent: seg.pack})
+	if seg.controls == 1 && seg.mode != 0 {
+		modes[iface] = seg.mode
+	}
 	pl.link(relPackInterface, seg.pack, iface)
 	pl.service(iface, svcInterface)
 	maxCharge := seg.ratio["storage.control.max_charge_power"]
@@ -416,4 +426,34 @@ func (p *Publisher) sunSpecLimits(pl *plan, seg *segment) {
 		pl.facts = append(pl.facts, factDecl{iface, semreg.DefinitionID(l.element), dimInterface, quantity(decimalOf(value, 6), unitWatt),
 			Native{Source: l.rate + " of " + l.reference, Unit: "percent of W", Value: decimalOf(rate, 6), Text: strconv.Quote(l.reference)}, ""})
 	}
+}
+
+// sunSpecLimitModes holds the decoded control word by interface node for a poll.
+type sunSpecLimitModes map[int]uint64
+
+func (m sunSpecLimitModes) addEvidence(node int, candidate *semreg.FactCandidate) {
+	var bit uint64
+	switch candidate.Key.FactID {
+	case "storage.limit.charge_power":
+		bit = 1 << 0
+	case "storage.limit.discharge_power":
+		bit = 1 << 1
+	}
+	if m[node]&bit != 0 {
+		candidate.Evidence = sortedEvidence(append(candidate.Evidence, sunSpecLimitModeEvidence(candidate.CandidateID, *candidate))...)
+		candidate.Origin.Evidence = candidate.Evidence
+	}
+}
+
+func sunSpecLimitModeEvidence(localID semreg.CandidateID, candidate semreg.FactCandidate) semreg.EvidenceRef {
+	receipt := candidate.Times.ReceiptMonotonic
+	return evidence("evidence.sunspec.limit_mode_enabled", string(localID), string(candidate.Key.FactID),
+		string(receipt.ClockEpochID), string(receipt.Nanoseconds))
+}
+
+// SunSpecLimitModeEnabled reports whether the candidate's acquisition observed
+// its direction's control mode bit set alongside the limit rate. LocalID is the
+// candidate identifier before host scoping.
+func SunSpecLimitModeEnabled(localID semreg.CandidateID, candidate semreg.FactCandidate) bool {
+	return slices.Contains(candidate.Evidence, sunSpecLimitModeEvidence(localID, candidate))
 }
