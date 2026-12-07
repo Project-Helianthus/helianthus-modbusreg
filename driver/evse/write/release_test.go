@@ -96,6 +96,20 @@ func TestAReleaseIsNeverReadbackConfirmed(t *testing.T) {
 	}
 }
 
+func TestDocumentedReleaseKeepsTheDefaultLimitAsNativeReadback(t *testing.T) {
+	r := newRig(t, func(cfg *reader.ChargerConfig) { cfg.Version = "26.34.0" })
+	r.seed(idle(32), 990)
+	returned := idle(32)
+	returned.inhibit = b(false)
+	pushDocumentedSet(r, device(32, 900, false), returned)
+	r.clk.set(unix(1001))
+	got := r.writer.release(ctxb(), r.guard())
+	if got.Level != LevelProtocolAck || !got.Release || got.Matches || got.HasPublished || !got.HasReturned || got.Returned.LimitCurrentMaxAmps != 32 {
+		t.Fatalf("release level %s, match=%t, publication=%t, reply %+v", got.Level, got.Matches, got.HasPublished, got.Returned)
+	}
+	wantDocumentedFrames(r, "0e320cca01090a0708201084071800")
+}
+
 // A configured current that is zero or omitted cannot form the release triple:
 // nothing is sent, the t28 is kept, and the limit in force keeps its renewal.
 func TestAReleaseWithoutAUsableConfiguredCurrentSendsNothing(t *testing.T) {

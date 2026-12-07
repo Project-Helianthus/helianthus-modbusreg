@@ -198,9 +198,8 @@ func firmware(label string) ([3]uint64, bool) {
 	return version, true
 }
 
-// documentedLayout reports the builds whose t25/t26 and t27/t28 layout the
-// public pages document; the native operation qualifies them on their own.
-// The tesla package exposes no predicate for it, so it is restated here.
+// documentedLayout identifies the firmware covered by TEDAPI Specification
+// §§6.4.10–6.4.11 during declaration validation.
 func (c ChargerConfig) documentedLayout() bool {
 	v, ok := firmware(c.Version)
 	return ok && (v == [3]uint64{26, 34, 0} || v == [3]uint64{26, 42, 0})

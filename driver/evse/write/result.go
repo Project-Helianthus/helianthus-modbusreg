@@ -39,8 +39,8 @@ type Result struct {
 	// Matches reports that the returned current, timeout and inhibit equal the
 	// request as the native comparison states.
 	Matches bool
-	// Published is the allocated current the returned t28 gives; it is absent
-	// for a returned zero current with inhibit false.
+	// Published is the allocated current the returned t28 gives when the
+	// firmware's field rules resolve a provisional allocation.
 	Published    uint32
 	HasPublished bool
 
@@ -50,7 +50,7 @@ type Result struct {
 	// generation was used.
 	Prerequisite    tesla.Gen3ReadRecord
 	HasPrerequisite bool
-	// Configured is the configured current the checks used.
+	// Configured is the t28 configured current for profiles that define it.
 	Configured    uint32
 	HasConfigured bool
 
@@ -72,13 +72,14 @@ func (r Result) LimitRequestSent() bool { return r.HasSent && r.Native.PossiblyT
 
 func refused(reason string) Result { return Result{Level: LevelFailedNoContact, Reason: reason} }
 
-func publishedOf(rb tesla.ProvisionalCurrentLimitReadback) (uint32, bool) {
+func publishedOf(rb tesla.ProvisionalCurrentLimitReadback, documented, pause bool) (uint32, bool) {
+	inhibit, known := rb.EffectiveInhibit(documented, pause)
 	switch {
-	case !rb.HasInhibit:
+	case !known:
 		return 0, false
-	case rb.InhibitCharging:
+	case inhibit:
 		return 0, true
-	case rb.HasLimitCurrent && rb.LimitCurrentMaxAmps != 0:
+	case rb.HasLimitCurrent && rb.LimitCurrentMaxAmps != 0 && (!documented || rb.HasLimitTimeout):
 		return rb.LimitCurrentMaxAmps, true
 	}
 	return 0, false

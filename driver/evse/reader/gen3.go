@@ -51,13 +51,14 @@ type ChargerReader struct {
 	fenced          atomic.Bool
 	terminalFailure chan struct{}
 
-	mu        sync.Mutex
-	session   driver.Session
-	started   bool
-	seq       uint64
-	semantic  uint64
-	published map[semreg.CandidateID]publishedFact
-	revisions map[semreg.CandidateID]uint64
+	provisionalMu sync.Mutex
+	mu            sync.Mutex
+	session       driver.Session
+	started       bool
+	seq           uint64
+	semantic      uint64
+	published     map[semreg.CandidateID]publishedFact
+	revisions     map[semreg.CandidateID]uint64
 	// dispositions are the elements without a value as of the last publication
 	// step, with the reason and receipt each states.
 	dispositions []Disposition
@@ -142,7 +143,9 @@ func newChargerReader(cfg ChargerConfig, pub ChargerPublication, deps ChargerDep
 	if now == nil {
 		now = time.Now
 	}
-	return &ChargerReader{cfg: cfg, pub: pub, acq: acq, feed: NewFeed(), vitals: NewVitalsFeed(), now: now, origin: now(), plan: plan, graph: graph,
+	feed := NewFeed()
+	feed.documented = acq.UsesDocumentedProvisionalReadback()
+	return &ChargerReader{cfg: cfg, pub: pub, acq: acq, feed: feed, vitals: NewVitalsFeed(), now: now, origin: now(), plan: plan, graph: graph,
 		payloads: newPayloads(), terminalFailure: terminalFailure,
 		published: map[semreg.CandidateID]publishedFact{}, revisions: map[semreg.CandidateID]uint64{}}, nil
 }
@@ -413,6 +416,10 @@ func (r *ChargerReader) IngestPolled(ctx context.Context, record tesla.Gen3ReadR
 	if r.sharesClockEpoch(record) {
 		return ErrSharedClockEpoch
 	}
+	if r.feed.documented && record.Operation == tesla.FC100OperationWCGetProvisional {
+		r.provisionalMu.Lock()
+		defer r.provisionalMu.Unlock()
+	}
 	r.retainObservation(record)
 	if !r.provisional(record, nil) && !r.ingestVitals(record) && !r.ingestStationEnergy(record) {
 		return nil
@@ -442,11 +449,27 @@ func (r *ChargerReader) IngestPersistent(ctx context.Context, result tesla.Persi
 	return r.publish(ctx)
 }
 
+// SetProvisionalCurrentLimit runs the native setter and feeds its receipts.
+// A documented poll must see the acknowledged set before projecting its own
+// readback, even if it acquires the transport as soon as the setter returns.
+func (r *ChargerReader) SetProvisionalCurrentLimit(ctx context.Context, request tesla.ProvisionalCurrentLimitRequest) (native tesla.ProvisionalCurrentLimitResult, nativeErr, publicationErr error) {
+	if r.feed.documented {
+		r.provisionalMu.Lock()
+		defer r.provisionalMu.Unlock()
+	}
+	native, nativeErr = r.acq.SetProvisionalCurrentLimit(ctx, request)
+	return native, nativeErr, r.IngestSetResult(ctx, native)
+}
+
 // IngestSetResult feeds the t28 records of the native setter's exchange: the
 // prerequisite read, which anchors on its own receipt, and the mutation
 // readback, which anchors on the correlated set acknowledgement. The returned
 // values are fed even when they differ from the request.
 func (r *ChargerReader) IngestSetResult(ctx context.Context, result tesla.ProvisionalCurrentLimitResult) error {
+	acknowledged := result.Acknowledged && r.correlated(result.Set, tesla.FC100OperationWCSetProvisional) && result.Set.Generation != 0
+	if acknowledged && result.HasEncoded && !r.sharesClockEpoch(result.Set) {
+		r.feed.acknowledgedSet(receiptOf(result.Set), result.Encoded)
+	}
 	if err := r.ready(ctx); err != nil {
 		return err
 	}
@@ -456,8 +479,7 @@ func (r *ChargerReader) IngestSetResult(ctx context.Context, result tesla.Provis
 	changed := r.provisional(result.Prerequisite, nil)
 	r.retainSet(result.Set)
 	var anchor *tesla.Gen3ReadRecord
-	if result.Acknowledged && r.correlated(result.Set, tesla.FC100OperationWCSetProvisional) &&
-		result.Set.Generation != 0 && result.Set.Generation == result.Readback.Generation &&
+	if acknowledged && result.Set.Generation == result.Readback.Generation &&
 		result.Set.EndpointInstance == result.Readback.EndpointInstance && result.Set.LifecycleEpoch == result.Readback.LifecycleEpoch {
 		anchor = &result.Set
 	}

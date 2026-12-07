@@ -420,7 +420,10 @@ func TestVitalsAndReadbackFactsStayIndependent(t *testing.T) {
 		return a && b
 	})
 	view := reader.View()
-	wantAmps(t, view, ElementConfiguredCurrent, 32)
+	wantNone(t, view, ElementConfiguredCurrent)
+	if last, ok := reader.Feed().LastProvisional(); !ok || !last.Readback.HasConfiguredCurrent || last.Readback.ConfiguredCurrentAmps != 32 {
+		t.Fatalf("native field 2 was not retained: %+v", last)
+	}
 	wantAmps(t, view, ElementAllocatedCurrent, 16)
 	if fact, _ := view.Fact(ElementConnection); fact.Symbol != SymbolConnectionConnected {
 		t.Fatalf("connection %+v", fact)

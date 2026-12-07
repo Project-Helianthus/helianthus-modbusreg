@@ -188,7 +188,7 @@ func TestPersistentEntryFeedsTheReturnedSettingsAndTakesTheLaterReceipt(t *testi
 		payload, _ := reader.Payload(SlotCommonSystemInfo)
 		return payload.Present
 	})
-	// An older t28 is retained first: configured 32 A.
+	// Field 2 of the older t28 is native-only (TEDAPI Specification §6.4.11).
 	c.endpoint.push(step{echo: true, terminal: terminal(6, 28, readbackBody(scalars{limit: u(12), timeout: u(600), inhibit: b(false), configured: u(32)}))})
 	waitFor(t, "the polled t28", func() bool {
 		record, err := reader.Acquisition().Acquire(context.Background(), tesla.FC100OperationWCGetProvisional)
@@ -197,7 +197,10 @@ func TestPersistentEntryFeedsTheReturnedSettingsAndTakesTheLaterReceipt(t *testi
 		}
 		return reader.IngestPolled(context.Background(), record) == nil && record.State == tesla.Gen3ReadEvidenceAck
 	})
-	wantAmps(t, reader.View(), ElementConfiguredCurrent, 32)
+	wantNone(t, reader.View(), ElementConfiguredCurrent)
+	if last, ok := reader.Feed().LastProvisional(); !ok || !last.Readback.HasConfiguredCurrent || last.Readback.ConfiguredCurrentAmps != 32 {
+		t.Fatalf("native field 2 was not retained: %+v", last)
+	}
 	c.endpoint.push(step{terminal: terminal(6, 8, []byte{0x0a, 0x02, 0x08, 0x12})})
 	var result tesla.PersistentSettingsResult
 	waitFor(t, "t7/t8", func() bool {

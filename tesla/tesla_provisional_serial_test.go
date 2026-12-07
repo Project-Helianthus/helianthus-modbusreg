@@ -172,7 +172,8 @@ func TestTeslaProvisionalCurrentLimitSerialDocumentedSet(t *testing.T) {
 	}{
 		{"countdown and identical reply", "26.34.0", true, nil, nil, teslaSerialMessage(6, 28, 10, 7, 8, 6, 16, 0x83, 7, 24, 1, 16, 32), CurrentLimitMatch, 0},
 		{"countdown cannot exceed requested lifetime", "26.34.0", true, nil, nil, teslaSerialMessage(6, 28, 10, 7, 8, 6, 16, 0x85, 7, 24, 1, 16, 32), CurrentLimitMismatch, 0},
-		{"canonical reply and partial readback", "26.42.0", false, nil, teslaSerialMessage(6, 25, 10, 5, 8, 16, 16, 0x84, 7), teslaSerialMessage(6, 28, 10, 5, 8, 16, 16, 0x84, 7, 16, 32), CurrentLimitUnknown, 0},
+		{"canonical reply and equal timeout without inhibit", "26.42.0", false, nil, teslaSerialMessage(6, 25, 10, 5, 8, 16, 16, 0x84, 7), teslaSerialMessage(6, 28, 10, 5, 8, 16, 16, 0x84, 7, 16, 32), CurrentLimitMatch, 0},
+		{"pause readback without inhibit remains unknown", "26.34.0", true, nil, nil, teslaSerialMessage(6, 28, 10, 5, 8, 6, 16, 0x83, 7, 16, 32), CurrentLimitUnknown, 0},
 		{"application refusal", "26.34.0", false, nil, teslaSerialMessage(4, 1, 10, 2, 8, 3), nil, CurrentLimitUnknown, 3},
 		{"queried bound below request", "26.34.0", false, teslaSerialMessage(6, 6, 10, 2, 8, 12), nil, nil, CurrentLimitUnknown, 0},
 		{"missing installation bound", "26.42.0", false, teslaSerialMessage(6, 6), nil, nil, CurrentLimitUnknown, 0},

@@ -177,7 +177,9 @@ func (w *Writer) configuredCurrent(ctx context.Context, guard operation.GuardCla
 	case !readback.HasConfiguredCurrent || readback.ConfiguredCurrentAmps == 0:
 		pre.Level, pre.Reason = LevelFailedNoContact, ReasonNoConfigured
 	default:
-		pre.Configured, pre.HasConfigured = readback.ConfiguredCurrentAmps, true
+		if !w.acq.UsesDocumentedProvisionalReadback() {
+			pre.Configured, pre.HasConfigured = readback.ConfiguredCurrentAmps, true
+		}
 		return readback.ConfiguredCurrentAmps, pre
 	}
 	return 0, pre
@@ -191,10 +193,10 @@ func (w *Writer) send(ctx context.Context, guard operation.GuardClaims, request 
 		return pre
 	}
 	started := w.clock.Now()
-	native, err := w.acq.SetProvisionalCurrentLimit(ctx, request)
+	native, err, publicationErr := w.cfg.Reader.SetProvisionalCurrentLimit(ctx, request)
 	r := pre
 	r.Native, r.Started = native, started
-	r.PublicationErr = errors.Join(r.PublicationErr, w.cfg.Reader.IngestSetResult(ctx, native))
+	r.PublicationErr = errors.Join(r.PublicationErr, publicationErr)
 	r.Sent, r.HasSent = native.Encoded, native.HasEncoded
 	switch {
 	case native.PossiblyTransmitted && !native.HasEncoded:
@@ -225,7 +227,7 @@ func (w *Writer) send(ctx context.Context, guard operation.GuardClaims, request 
 	}
 	r.Returned, r.HasReturned = readback, true
 	r.Matches = native.Comparison == tesla.CurrentLimitMatch
-	r.Published, r.HasPublished = publishedOf(readback)
+	r.Published, r.HasPublished = publishedOf(readback, w.acq.UsesDocumentedProvisionalReadback(), native.Encoded.InhibitCharging)
 	r.Level = LevelProtocolAck
 	if snapshot && (r.Matches || (r.HasPublished && r.Published != want)) {
 		if snapshot, candidate, ok := w.later(ctx, native.Set); ok {

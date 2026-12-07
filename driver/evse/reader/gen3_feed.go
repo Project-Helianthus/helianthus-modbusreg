@@ -190,6 +190,9 @@ type obsKey struct {
 // the package documentation. It is safe for concurrent use.
 type Feed struct {
 	mu                 sync.Mutex
+	documented         bool
+	lastSet            *Receipt
+	pauseFor           time.Duration
 	seen               map[obsKey]struct{}
 	newest             Receipt
 	haveNew            bool
@@ -251,8 +254,30 @@ func (f *Feed) Persistent(o PersistentObservation) bool {
 	return true
 }
 
-// Provisional feeds one t28. Every scalar is fed from its own presence: an
-// absent scalar leaves its element as it was and nothing is made up from it.
+// acknowledgedSet tracks the lifetime of a pause sent by this instance from
+// its correlated acknowledgement. A later acknowledged limit ends the pause.
+func (f *Feed) acknowledgedSet(receipt Receipt, sent tesla.ProvisionalCurrentLimitRequest) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.documented || !later(receipt, f.lastSet) {
+		return
+	}
+	f.lastSet, f.pauseFor = &receipt, 0
+	if sent.InhibitCharging {
+		f.pauseFor = time.Duration(sent.LimitTimeoutSeconds) * time.Second
+	}
+}
+
+func (f *Feed) pauseActive(receipt Receipt) bool {
+	if f.pauseFor == 0 {
+		return false
+	}
+	at := At{ClockEpoch: receipt.ClockEpoch, Wall: receipt.Wall, Mono: receipt.Mono}
+	age := at.elapsedSince(*f.lastSet)
+	return age >= 0 && age < f.pauseFor
+}
+
+// Provisional feeds one t28 using the firmware's field rules.
 // Inside one generation a scalar is taken only from a readback whose receipt
 // is later than the readback that set it, so an older readback arriving late
 // does not overwrite a newer one.
@@ -262,37 +287,45 @@ func (f *Feed) Provisional(o ProvisionalObservation) bool {
 	if !f.accept(false, o.Receipt) {
 		return false
 	}
-	rb := o.Readback
-	if f.withdrawn && o.Receipt.After(f.withdrawnBy) {
-		f.withdrawn = false
-	}
 	if f.lastProv == nil || o.Receipt.After(f.lastProv.Receipt) {
 		retained := o
 		f.lastProv = &retained
 	}
-	if rb.HasConfiguredCurrent && (f.readbackConfigured == nil || o.Receipt.After(f.readbackConfigured.receipt)) {
+	rb := o.Readback
+	pause := f.pauseActive(o.Receipt)
+	if pause && !rb.HasInhibit {
+		return false
+	}
+	if f.withdrawn && o.Receipt.After(f.withdrawnBy) {
+		f.withdrawn = false
+	}
+	if !f.documented && rb.HasConfiguredCurrent && (f.readbackConfigured == nil || o.Receipt.After(f.readbackConfigured.receipt)) {
 		f.readbackConfigured = &amps{rb.ConfiguredCurrentAmps, o.Receipt}
 	}
-	if rb.HasInhibit && later(o.Receipt, f.inhibitSource) {
+	inhibit, hasInhibit := rb.EffectiveInhibit(f.documented, pause)
+	defaultLimit := f.documented && hasInhibit && !inhibit && rb.HasLimitCurrent && !rb.HasLimitTimeout
+	if hasInhibit && later(o.Receipt, f.inhibitSource) {
 		var life expiry
 		if rb.HasLimitTimeout && rb.LimitTimeoutSeconds != 0 {
 			life = expiry{anchor: o.Anchor, source: o.Receipt, timeout: rb.LimitTimeoutSeconds, set: true}
 		}
 		source := o.Receipt
 		f.inhibitSource = &source
-		f.supply, f.supplyRec = rb.InhibitCharging, o.Anchor
+		f.supply, f.supplyRec = inhibit, o.Anchor
 		switch {
-		case rb.InhibitCharging:
+		case inhibit:
 			f.alloc = allocation{value: 0, known: true, receipt: o.Anchor, source: o.Receipt, inhibit: true, observed: true, life: life}
+		case defaultLimit:
+			f.alloc = allocation{}
 		case rb.HasLimitCurrent:
 			f.alloc = allocation{value: rb.LimitCurrentMaxAmps, known: rb.LimitCurrentMaxAmps != 0, receipt: o.Anchor, source: o.Receipt, observed: true, life: life}
 		}
 	}
-	if rb.HasLimitTimeout && later(o.Receipt, f.timeoutSource) {
+	if (rb.HasLimitTimeout || defaultLimit) && later(o.Receipt, f.timeoutSource) {
 		source := o.Receipt
 		f.timeoutSource = &source
-		f.zeroTO, f.zeroTORec = rb.LimitTimeoutSeconds == 0, o.Receipt
-		if f.zeroTO {
+		f.zeroTO, f.zeroTORec = rb.HasLimitTimeout && rb.LimitTimeoutSeconds == 0, o.Receipt
+		if defaultLimit || f.zeroTO {
 			f.exp = expiry{}
 		} else {
 			f.exp = expiry{anchor: o.Anchor, source: o.Receipt, timeout: rb.LimitTimeoutSeconds, set: true}

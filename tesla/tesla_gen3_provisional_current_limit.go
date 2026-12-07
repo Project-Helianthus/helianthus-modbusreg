@@ -21,6 +21,22 @@ type ProvisionalCurrentLimitReadback struct {
 	HasLimitCurrent, HasLimitTimeout, HasInhibit, HasConfiguredCurrent bool
 }
 
+// EffectiveInhibit interprets presence without changing the native readback.
+// TEDAPI Specification §§6.4.10–6.4.11 and §7.1.3 leave omission during
+// a request-set pause unspecified.
+func (readback ProvisionalCurrentLimitReadback) EffectiveInhibit(documented, pause bool) (inhibit, known bool) {
+	if readback.HasInhibit {
+		return readback.InhibitCharging, true
+	}
+	return false, documented && !pause && readback.HasLimitCurrent
+}
+
+// UsesDocumentedProvisionalReadback reports whether the configured firmware
+// uses the 6/28 layout in TEDAPI Specification §6.4.11.
+func (acquisition *Gen3ReadAcquisition) UsesDocumentedProvisionalReadback() bool {
+	return acquisition.config.Gen3.documentedCurrentLimitLayout()
+}
+
 // ProvisionalReadback returns the typed data of an accepted t28, by value.
 func (record Gen3ReadRecord) ProvisionalReadback() (ProvisionalCurrentLimitReadback, bool) {
 	if record.Operation != FC100OperationWCGetProvisional || record.State != Gen3ReadEvidenceAck {
@@ -193,7 +209,7 @@ func (acquisition *Gen3ReadAcquisition) exchangeProvisionalSet(ctx context.Conte
 		return result, nil
 	}
 	firmware, _ := teslaReadFirmware(acquisition.config.Gen3.Version())
-	result.Comparison = compareTeslaProvisional(input, readback, firmware == [3]uint64{26, 34, 0})
+	result.Comparison = compareTeslaProvisional(input, readback, acquisition.UsesDocumentedProvisionalReadback(), firmware == [3]uint64{26, 34, 0})
 	result.EffectIndeterminate = result.Comparison == CurrentLimitUnknown
 	if result.Comparison == CurrentLimitMatch && result.Set.TerminalTag == 26 {
 		result.Validated, err = NewGen3ProvisionalCurrentLimit(Gen3ProvisionalCurrentLimitSpec{
@@ -207,8 +223,9 @@ func (acquisition *Gen3ReadAcquisition) exchangeProvisionalSet(ctx context.Conte
 	return result, nil
 }
 
-func compareTeslaProvisional(input ProvisionalCurrentLimitRequest, observed ProvisionalCurrentLimitReadback, countdown bool) CurrentLimitComparison {
-	if !observed.HasLimitCurrent || !observed.HasLimitTimeout || !observed.HasInhibit {
+func compareTeslaProvisional(input ProvisionalCurrentLimitRequest, observed ProvisionalCurrentLimitReadback, documented, countdown bool) CurrentLimitComparison {
+	inhibit, known := observed.EffectiveInhibit(documented, input.InhibitCharging)
+	if !observed.HasLimitCurrent || !observed.HasLimitTimeout || !known {
 		return CurrentLimitUnknown
 	}
 	timeoutDiffers := observed.LimitTimeoutSeconds != input.LimitTimeoutSeconds
@@ -216,7 +233,7 @@ func compareTeslaProvisional(input ProvisionalCurrentLimitRequest, observed Prov
 	if countdown {
 		timeoutDiffers = observed.LimitTimeoutSeconds > input.LimitTimeoutSeconds
 	}
-	if observed.LimitCurrentMaxAmps != input.LimitCurrentMaxAmps || timeoutDiffers || observed.InhibitCharging != input.InhibitCharging {
+	if observed.LimitCurrentMaxAmps != input.LimitCurrentMaxAmps || timeoutDiffers || inhibit != input.InhibitCharging {
 		return CurrentLimitMismatch
 	}
 	return CurrentLimitMatch
