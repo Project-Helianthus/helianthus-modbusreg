@@ -6,6 +6,7 @@ import (
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -109,9 +110,9 @@ func TestNoPendingLinkLeavesTheBatchByteEqual(t *testing.T) {
 
 func TestFinalDeclarationWithdrawalOnAnAlreadyCurrentBinding(t *testing.T) {
 	pub := syntheticPublication()
-	var withdraw bool
+	var withdraw atomic.Bool
 	reader, session := firstBatch(t, sixPollConfig(), pub, func([]semreg.NativeBinding) []semreg.IdentityLink {
-		if withdraw {
+		if withdraw.Load() {
 			return []semreg.IdentityLink{operatorLink(pub, semreg.LinkWithdrawn, "4")}
 		}
 		return nil
@@ -120,7 +121,7 @@ func TestFinalDeclarationWithdrawalOnAnAlreadyCurrentBinding(t *testing.T) {
 	if err := reader.refresh(context.Background()); err != nil || len(session.committed()) != before {
 		t.Fatalf("an unchanged state published a batch: %v", err)
 	}
-	withdraw = true
+	withdraw.Store(true)
 	if err := reader.refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +141,7 @@ func TestFinalDeclarationWithdrawalOnAnAlreadyCurrentBinding(t *testing.T) {
 	if err := batch.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	withdraw = false
+	withdraw.Store(false)
 	count := len(session.committed())
 	if err := reader.refresh(context.Background()); err != nil || len(session.committed()) != count {
 		t.Fatalf("the withdrawal repeated: %v", err)
