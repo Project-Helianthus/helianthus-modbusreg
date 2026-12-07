@@ -974,15 +974,13 @@ func TestFroniusFlavorlessCertificationGapsPublishNoValue(t *testing.T) {
 		entries = append(entries, match.Entry)
 	}
 	checkReplay(t, target, entries, 0)
-	for name, change := range map[string]func(*references.Query){
-		"driver": func(q *references.Query) { q.Driver = "other-driver" },
-		"vendor": func(q *references.Query) { q.Vendor = "Other Vendor" },
-		"model":  func(q *references.Query) { q.Model = "Other Model" },
-		"flavor": func(q *references.Query) { q.Flavor = "other-profile" },
+	for name, other := range map[string]references.Query{
+		"driver": {Driver: "other-driver", Vendor: query.Vendor, Model: query.Model, Firmware: query.Firmware},
+		"vendor": {Driver: query.Driver, Vendor: "Other Vendor", Model: query.Model, Firmware: query.Firmware},
+		"model":  {Driver: query.Driver, Vendor: query.Vendor, Model: "Other Model", Firmware: query.Firmware},
+		"flavor": {Driver: query.Driver, Vendor: query.Vendor, Model: query.Model, Firmware: query.Firmware, Flavor: "other-profile"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			other := query
-			change(&other)
 			if got := refs.Lookup(other); len(got) != 0 {
 				t.Fatalf("unexpected match %+v", got)
 			}

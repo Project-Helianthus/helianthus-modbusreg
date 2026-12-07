@@ -9,6 +9,7 @@ import "github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 // SunSpecFroniusReason describes the first failed check or a match.
 type SunSpecFroniusReason string
 
+// These reasons identify the outcome of a Fronius SunSpec evaluation.
 const (
 	SunSpecFroniusReasonCapabilityNotAdmitted  SunSpecFroniusReason = "CAPABILITY_NOT_ADMITTED"
 	SunSpecFroniusReasonCommonIdentityMismatch SunSpecFroniusReason = "COMMON_IDENTITY_MISMATCH"
