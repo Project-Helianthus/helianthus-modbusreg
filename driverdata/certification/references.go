@@ -287,7 +287,7 @@ func checkMembers(entry map[string]any) *Finding {
 		return memberFinding(ReasonRefusalMissing, "refusal")
 	}
 	for _, name := range allowed {
-		if _, present := entry[name]; !present {
+		if _, present := entry[name]; !present && (category != string(CategoryGap) || name != "flavor") {
 			return memberFinding(ReasonMissingMember, name)
 		}
 	}

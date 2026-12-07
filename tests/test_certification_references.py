@@ -95,6 +95,32 @@ class RejectionTests(unittest.TestCase):
             gap[name] = value
             self.assertIsNone(failure_of(document), name)
 
+    def test_only_gap_flavor_may_be_omitted(self):
+        for index, expected in ((0, "missing_member"), (4, None), (6, "missing_member")):
+            document = valid_document()
+            del document["entries"][index]["flavor"]
+            if expected:
+                self.expect(document, expected, index, "flavor")
+            else:
+                self.assertIsNone(failure_of(document))
+
+    def test_gap_flavor_is_nonempty_when_supplied(self):
+        for flavor in ("", None, 12):
+            document = valid_document()
+            document["entries"][4]["flavor"] = flavor
+            self.expect(document, "invalid_value", 4, "flavor")
+
+    def test_flavorless_gap_has_a_distinct_category_identity(self):
+        document = valid_document()
+        gap = copy.deepcopy(document["entries"][4])
+        for member in VALIDATOR.IDENTITY:
+            gap[member] = document["entries"][3][member]
+        del gap["flavor"]
+        document["entries"].extend([gap, copy.deepcopy(gap)])
+        self.assertIsNone(failure_of(document))
+        gap["flavor"] = document["entries"][3]["flavor"]
+        self.expect(document, "category_conflict", 7)
+
     def test_member_naming_a_device_published_value_fails(self):
         for name in ("published_value", "reading", "measured_value", "device_value", "accuracy", "value"):
             for index in range(len(valid_document()["entries"])):

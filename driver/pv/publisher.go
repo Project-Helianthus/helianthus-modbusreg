@@ -82,8 +82,7 @@ type Withheld struct {
 }
 
 // Decision is the capability decision of one SunSpec source: GO when the
-// registry admits it, NO_GO with its reason otherwise. Level is the Fronius
-// observed flavor recorded beside the decision; it decides nothing.
+// registry admits it, NO_GO with its reason otherwise.
 type Decision struct {
 	Unit       uint8
 	Common     uint32
@@ -92,7 +91,6 @@ type Decision struct {
 	Capability string
 	Go         bool
 	Reason     string
-	Level      string
 }
 
 // Unclaimed is a device without a complete manufacturer and serial pair.

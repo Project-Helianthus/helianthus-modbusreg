@@ -30,13 +30,6 @@
       "huawei.smartlogger",
       "huawei.sdongle",
       "huawei.emma"
-    ],
-    "post_primary_flavors": [
-      {
-        "id": "fronius.gen24",
-        "primary_profile_id": "sunspec.direct-inverter",
-        "may_select_primary": false
-      }
     ]
   },
   "participants": [
@@ -45,13 +38,6 @@
       "role": "PRIMARY",
       "disposition": "CONDITIONAL_CAPABILITY",
       "runtime_identity": "sunspec.inverter.three_phase.monitoring@1.0.0",
-      "disposition_file": ""
-    },
-    {
-      "id": "fronius.gen24",
-      "role": "POST_PRIMARY_FLAVOR",
-      "disposition": "QUALIFIED_FLAVOR_CLASSIFICATION",
-      "runtime_identity": "sunspec.flavor.fronius.gen24.float.observed@1.0.0,sunspec.flavor.fronius.gen24.float.observed@1.1.0",
       "disposition_file": ""
     },
     {

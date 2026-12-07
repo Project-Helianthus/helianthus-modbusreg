@@ -16,7 +16,7 @@ func retainedFixture(t *testing.T) (sunspec.DecoderRegistry, SunSpecQualificatio
 	t.Helper()
 	r := sunspecfixture.Registry(t)
 	card := NewSunSpecFroniusQualificationCard()
-	raw := sunspecfixture.RawWords(froniusObservedSnapshotV11(t, r, card.Manufacturer(), card.Model(), card.Firmware()).Occurrences())
+	raw := sunspecfixture.RawWords(froniusSnapshotWithModel123(t, r, card.Manufacturer(), card.Model(), "synthetic-next").Occurrences())
 	s, err := replayFroniusQualificationCard(t, card, r, raw)
 	if err != nil {
 		t.Fatal(err)

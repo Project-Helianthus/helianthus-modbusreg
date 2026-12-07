@@ -21,8 +21,7 @@ const (
 )
 
 // SunSpecFroniusQualificationCard defines the bounded read-only replay
-// inputs for one exact observed Fronius flavor. It carries no endpoint and
-// records the observed flavors as the hardware test level.
+// inputs for the Fronius wire chain that includes model 123.
 type SunSpecFroniusQualificationCard struct{}
 
 // NewSunSpecFroniusQualificationCard returns the card. It holds no state;
@@ -34,12 +33,6 @@ func NewSunSpecFroniusQualificationCard() SunSpecFroniusQualificationCard {
 
 // ID returns SunSpecFroniusQualificationCardID.
 func (SunSpecFroniusQualificationCard) ID() string { return SunSpecFroniusQualificationCardID }
-
-// FlavorID returns the one flavor version the card qualifies,
-// SunSpecFroniusObservedFlavorV11ID.
-func (SunSpecFroniusQualificationCard) FlavorID() string {
-	return SunSpecFroniusObservedFlavorV11ID
-}
 
 // SchemaRevision returns sunspec.ModelsRevisionV1; the card accepts only a
 // registry of that revision.
@@ -53,9 +46,6 @@ func (SunSpecFroniusQualificationCard) Manufacturer() string { return "Fronius" 
 // Model returns the exact Common model string the card expects.
 func (SunSpecFroniusQualificationCard) Model() string { return "Symo GEN24 10.0" }
 
-// Firmware returns the exact Common version string the card expects.
-func (SunSpecFroniusQualificationCard) Firmware() string { return "1.41.11-1" }
-
 // UnitID returns the Modbus unit identifier every source view must carry.
 func (SunSpecFroniusQualificationCard) UnitID() byte { return sunSpecFroniusQualificationUnitID }
 
@@ -67,17 +57,6 @@ func (SunSpecFroniusQualificationCard) Function() modbusreg.FunctionCode {
 
 // ReadOnly always reports true.
 func (SunSpecFroniusQualificationCard) ReadOnly() bool { return true }
-
-// LiveQualified always reports false: an offline replay match is not a live
-// qualification.
-func (SunSpecFroniusQualificationCard) LiveQualified() bool { return false }
-
-// AutomaticRuntimeAdmission always reports false: a match never activates a
-// runtime on its own.
-func (SunSpecFroniusQualificationCard) AutomaticRuntimeAdmission() bool { return false }
-
-// WriteAuthority always reports false: the card grants no write.
-func (SunSpecFroniusQualificationCard) WriteAuthority() bool { return false }
 
 // BaseCandidates returns a new slice holding the single PDU base address
 // 40000.
@@ -94,10 +73,9 @@ func (SunSpecFroniusQualificationCard) Limits() sunspec.ChainLimits {
 	}
 }
 
-// ExpectedChain returns a copy of the exact wire chain of the qualified
-// flavor, end marker included.
+// ExpectedChain returns a copy of the exact wire chain of the card, end marker included.
 func (SunSpecFroniusQualificationCard) ExpectedChain() []sunspec.WireKey {
-	return append([]sunspec.WireKey(nil), froniusObservedChainV11...)
+	return append([]sunspec.WireKey(nil), froniusChainWithModel123...)
 }
 
 // sunSpecFroniusMPPTCandidateFieldIDs are the model 160 per-module points
@@ -145,7 +123,7 @@ func (card SunSpecFroniusQualificationCard) NewReplayChain(registry sunspec.Deco
 }
 
 // Qualify derives the existing immutable qualification observation only after
-// the complete replay also matches the card's exact observed unit and flavor.
+// the complete replay also matches the card's unit, Common identity and wire chain.
 func (card SunSpecFroniusQualificationCard) Qualify(registry sunspec.DecoderRegistry, snapshot sunspec.ChainSnapshot) (SunSpecQualificationObservation, error) {
 	if registry.SchemaRevision() != card.SchemaRevision() {
 		return SunSpecQualificationObservation{}, fmt.Errorf("qualification requires the pinned SunSpec V1 registry")
@@ -165,14 +143,14 @@ func (card SunSpecFroniusQualificationCard) Qualify(registry sunspec.DecoderRegi
 			return SunSpecQualificationObservation{}, fmt.Errorf("qualification source is outside the read-only card")
 		}
 	}
-	observation, err := NewSunSpecQualificationObservation(registry, snapshot)
-	if err != nil {
-		return SunSpecQualificationObservation{}, err
+	decision := EvaluateSunSpec(registry, snapshot)
+	if !decision.Matched() {
+		return SunSpecQualificationObservation{}, fmt.Errorf("qualification rejected Fronius chain: %s", decision.Reason())
 	}
-	if observation.Flavor().FlavorID() != card.FlavorID() {
-		return SunSpecQualificationObservation{}, fmt.Errorf("qualification matched a different observed flavor")
+	if !reflect.DeepEqual(decision.Chain(), card.ExpectedChain()) {
+		return SunSpecQualificationObservation{}, fmt.Errorf("qualification requires the exact card chain")
 	}
-	return observation, nil
+	return NewSunSpecQualificationObservation(registry, snapshot)
 }
 
 func (card SunSpecFroniusQualificationCard) replayExactAcquisition(registry sunspec.DecoderRegistry, input sunspec.ChainSnapshot) (sunspec.ChainSnapshot, error) {
@@ -222,38 +200,31 @@ func (card SunSpecFroniusQualificationCard) ExpectedResult() SunSpecFroniusQuali
 }
 
 // MarshalJSON encodes the expected result as the versioned snake_case JSON
-// record with status OFFLINE_REPLAY_MATCH. It holds card constants and the
-// observed-flavor hardware test level, never raw words or acquisition
-// provenance.
+// record with status OFFLINE_REPLAY_MATCH and the card constants.
 func (result SunSpecFroniusQualificationExpectedResult) MarshalJSON() ([]byte, error) {
 	card := result.card
 	return json.Marshal(struct {
-		Schema                    string                            `json:"schema"`
-		CardID                    string                            `json:"card_id"`
-		Status                    string                            `json:"status"`
-		CapabilityID              string                            `json:"capability_id"`
-		FlavorID                  string                            `json:"flavor_id"`
-		Manufacturer              string                            `json:"manufacturer"`
-		Model                     string                            `json:"model"`
-		Firmware                  string                            `json:"firmware"`
-		Function                  string                            `json:"function"`
-		UnitID                    byte                              `json:"unit_id"`
-		PDUOffset                 uint16                            `json:"pdu_offset"`
-		MaxTotalWords             uint32                            `json:"max_total_words"`
-		MaxOccurrences            uint32                            `json:"max_occurrences"`
-		Chain                     []sunspec.WireKey                 `json:"chain"`
-		SemanticCandidateFieldIDs []string                          `json:"semantic_candidate_field_ids"`
-		RetainedEvidence          []string                          `json:"retained_evidence"`
-		HardwareTestLevel         []sunSpecFroniusHardwareTestLevel `json:"hardware_test_level"`
+		Schema                    string            `json:"schema"`
+		CardID                    string            `json:"card_id"`
+		Status                    string            `json:"status"`
+		CapabilityID              string            `json:"capability_id"`
+		Manufacturer              string            `json:"manufacturer"`
+		Model                     string            `json:"model"`
+		Function                  string            `json:"function"`
+		UnitID                    byte              `json:"unit_id"`
+		PDUOffset                 uint16            `json:"pdu_offset"`
+		MaxTotalWords             uint32            `json:"max_total_words"`
+		MaxOccurrences            uint32            `json:"max_occurrences"`
+		Chain                     []sunspec.WireKey `json:"chain"`
+		SemanticCandidateFieldIDs []string          `json:"semantic_candidate_field_ids"`
+		RetainedEvidence          []string          `json:"retained_evidence"`
 	}{
 		Schema:                    sunSpecFroniusQualificationResultV1,
 		CardID:                    card.ID(),
 		Status:                    sunSpecFroniusOfflineReplayMatch,
 		CapabilityID:              sunspec.ThreePhaseMonitoringCapabilityID,
-		FlavorID:                  card.FlavorID(),
 		Manufacturer:              card.Manufacturer(),
 		Model:                     card.Model(),
-		Firmware:                  card.Firmware(),
 		Function:                  "FC03",
 		UnitID:                    card.UnitID(),
 		PDUOffset:                 card.BaseCandidates()[0],
@@ -262,6 +233,5 @@ func (result SunSpecFroniusQualificationExpectedResult) MarshalJSON() ([]byte, e
 		Chain:                     card.ExpectedChain(),
 		SemanticCandidateFieldIDs: card.SemanticCandidateFieldIDs(),
 		RetainedEvidence:          []string{"raw_words", "occurrence_order", "source_spans", "logical_view_provenance"},
-		HardwareTestLevel:         froniusObservedHardwareTestLevel(),
 	})
 }

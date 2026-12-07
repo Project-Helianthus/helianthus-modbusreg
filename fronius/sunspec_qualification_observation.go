@@ -11,14 +11,6 @@ import (
 
 const sunSpecQualificationObservationSchema = "helianthus-sunspec-qualification-observation/v1"
 
-// SunSpecQualificationFlavorNotObserved is the flavor reason recorded when a
-// chain is admitted and no Fronius flavor was observed.
-const SunSpecQualificationFlavorNotObserved SunSpecFroniusFlavorReason = "NOT_OBSERVED"
-
-// sunSpecQualificationFlavorNotObservedID is the flavor identifier encoded for
-// SunSpecQualificationFlavorNotObserved. It is not an observed flavor.
-const sunSpecQualificationFlavorNotObservedID = "sunspec.flavor.not_observed"
-
 // SunSpecQualificationSampleIdentity is the capture identity shared by every
 // retained source view of one qualification observation.
 type SunSpecQualificationSampleIdentity struct {
@@ -59,54 +51,24 @@ func (replay SunSpecQualificationReplay) SourceViews() []modbusreg.LogicalViewSn
 }
 
 // SunSpecQualificationObservation is the registry-owned, transport-neutral
-// evidence record for one admitted SunSpec capture. A uniquely matched Fronius
-// flavor is recorded on it. When no flavor matches, the flavor reason is
-// SunSpecQualificationFlavorNotObserved.
+// evidence record for one admitted SunSpec capture.
 type SunSpecQualificationObservation struct {
 	capability sunspec.CapabilityDecision
-	flavor     SunSpecFroniusFlavorDecision
 	chain      []sunspec.WireKey
 	sampleID   string
 	identity   SunSpecQualificationSampleIdentity
 	snapshot   sunspec.ChainSnapshot
 }
 
-// NewSunSpecQualificationObservation builds on sunspec.NewObservation. When one
-// Fronius flavor matches, the observation records that flavor. When the chain
-// is admitted and no flavor matches, the observation is returned with the
-// flavor recorded as not observed. An ambiguous flavor match is rejected. It
-// never accepts a caller verdict, flavor selection, or sample identity.
+// NewSunSpecQualificationObservation retains evidence from an admitted SunSpec observation.
 func NewSunSpecQualificationObservation(registry sunspec.DecoderRegistry, input sunspec.ChainSnapshot) (SunSpecQualificationObservation, error) {
 	base, err := sunspec.NewObservation(registry, input)
 	if err != nil {
 		return SunSpecQualificationObservation{}, err
 	}
-	selection := SelectObservedFlavor(registry, base.Snapshot())
-	var flavor SunSpecFroniusFlavorDecision
-	if selection.Matched() {
-		if selection.Reason() != SunSpecFroniusFlavorSelectionReasonMatched {
-			return SunSpecQualificationObservation{}, fmt.Errorf("SunSpec qualification flavor is ambiguous")
-		}
-		decision, ok := selection.Decision()
-		if !ok || !decision.Matched() || decision.Reason() != SunSpecFroniusFlavorReasonMatched {
-			return SunSpecQualificationObservation{}, fmt.Errorf("SunSpec qualification flavor decision is invalid")
-		}
-		flavor = cloneSunSpecFroniusFlavorDecision(decision)
-	} else if selection.Reason() == SunSpecFroniusFlavorSelectionReasonAmbiguousMatch {
-		return SunSpecQualificationObservation{}, fmt.Errorf("SunSpec qualification flavor is ambiguous")
-	} else if selection.Reason() != SunSpecFroniusFlavorSelectionReasonNoMatch {
-		return SunSpecQualificationObservation{}, fmt.Errorf("SunSpec qualification flavor selection is invalid")
-	} else {
-		flavor = SunSpecFroniusFlavorDecision{
-			flavorID:   sunSpecQualificationFlavorNotObservedID,
-			reason:     SunSpecQualificationFlavorNotObserved,
-			capability: base.Capability(),
-		}
-	}
 	identity := base.SampleIdentity()
 	return SunSpecQualificationObservation{
 		capability: base.Capability(),
-		flavor:     flavor,
 		chain:      base.Chain(),
 		sampleID:   base.SampleID(),
 		identity: SunSpecQualificationSampleIdentity{
@@ -119,12 +81,6 @@ func NewSunSpecQualificationObservation(registry sunspec.DecoderRegistry, input 
 // Capability returns a copy of the admitted three-phase monitoring decision.
 func (observation SunSpecQualificationObservation) Capability() sunspec.CapabilityDecision {
 	return observation.capability.Clone()
-}
-
-// Flavor returns a copy of the recorded Fronius flavor. When none was
-// observed, Matched is false and Reason is SunSpecQualificationFlavorNotObserved.
-func (observation SunSpecQualificationObservation) Flavor() SunSpecFroniusFlavorDecision {
-	return cloneSunSpecFroniusFlavorDecision(observation.flavor)
 }
 
 // Chain returns a copy of the terminal-verified wire chain, end marker
@@ -181,12 +137,7 @@ func cloneSunSpecQualificationSnapshot(snapshot sunspec.ChainSnapshot) sunspec.C
 
 // MarshalJSON revalidates the observation and encodes it as the versioned
 // snake_case JSON evidence record, including raw words, occurrences and the
-// full source-view provenance. An admitted observation whose flavor was not
-// observed encodes that flavor as not observed, together with the sample,
-// occurrences and source views. A matched flavor still has to agree in flavor
-// identity, chain and source views. It returns an error instead of encoding a
-// zero or internally inconsistent observation. The capability check accepts
-// the admitted capability the observation carries.
+// full source-view provenance.
 func (observation SunSpecQualificationObservation) MarshalJSON() ([]byte, error) {
 	snapshot, identity, err := validateSunSpecQualificationSnapshot(observation.snapshot)
 	if err != nil {
@@ -204,15 +155,6 @@ func (observation SunSpecQualificationObservation) MarshalJSON() ([]byte, error)
 	if !capability.Admitted() || capability.Reason() != sunspec.CapabilityReasonAdmitted {
 		return nil, fmt.Errorf("SunSpec qualification observation cannot serialize non-admitted capability")
 	}
-	flavor := observation.Flavor()
-	if flavor.Reason() == SunSpecQualificationFlavorNotObserved {
-		if flavor.Matched() || flavor.FlavorID() != sunSpecQualificationFlavorNotObservedID || len(flavor.Chain()) != 0 || len(flavor.SourceViews()) != 0 {
-			return nil, fmt.Errorf("SunSpec qualification observation cannot serialize inconsistent flavor")
-		}
-	} else if !flavor.Matched() || flavor.Reason() != SunSpecFroniusFlavorReasonMatched || !supportedSunSpecQualificationFlavorID(flavor.FlavorID()) || !reflect.DeepEqual(flavor.Chain(), chain) || !reflect.DeepEqual(flavor.SourceViews(), snapshot.SourceViews()) {
-		return nil, fmt.Errorf("SunSpec qualification observation cannot serialize inconsistent flavor")
-	}
-
 	occurrences := snapshot.Occurrences()
 	encodedOccurrences := make([]sunSpecQualificationOccurrenceJSON, len(occurrences))
 	for index, occurrence := range occurrences {
@@ -241,8 +183,6 @@ func (observation SunSpecQualificationObservation) MarshalJSON() ([]byte, error)
 		Schema:           sunSpecQualificationObservationSchema,
 		CapabilityID:     capability.ProfileID(),
 		CapabilityReason: capability.Reason(),
-		FlavorID:         flavor.FlavorID(),
-		FlavorReason:     flavor.Reason(),
 		SampleID:         observation.SampleID(),
 		SampleIdentity: sunSpecQualificationSampleIdentityJSON{
 			PollGeneration: identity.pollGeneration, DeadlineIdentity: identity.deadlineIdentity,
@@ -254,17 +194,10 @@ func (observation SunSpecQualificationObservation) MarshalJSON() ([]byte, error)
 	})
 }
 
-func supportedSunSpecQualificationFlavorID(flavorID string) bool {
-	return flavorID == SunSpecFroniusObservedFlavorID || flavorID == SunSpecFroniusObservedFlavorV11ID ||
-		flavorID == SunSpecFroniusObservedFlavorV12ID
-}
-
 type sunSpecQualificationObservationJSON struct {
 	Schema           string                                 `json:"schema"`
 	CapabilityID     string                                 `json:"capability_id"`
 	CapabilityReason sunspec.CapabilityReason               `json:"capability_reason"`
-	FlavorID         string                                 `json:"flavor_id"`
-	FlavorReason     SunSpecFroniusFlavorReason             `json:"flavor_reason"`
 	SampleID         string                                 `json:"sample_id"`
 	SampleIdentity   sunSpecQualificationSampleIdentityJSON `json:"sample_identity"`
 	Chain            []sunspec.WireKey                      `json:"chain"`

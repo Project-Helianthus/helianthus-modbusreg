@@ -940,3 +940,55 @@ func TestCertificationTakeoverRetirementAuthority(t *testing.T) {
 	}
 	t.Fatal("replacement missing")
 }
+
+func TestFroniusFlavorlessCertificationGapsPublishNoValue(t *testing.T) {
+	refs, err := references.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := references.Query{Driver: "sunspec-fronius-pv", Vendor: "Fronius", Model: "Symo GEN24 10.0", Firmware: "synthetic-next"}
+	matches := refs.Lookup(query)
+	if len(matches) != 2 {
+		t.Fatalf("expected both certification gaps, got %+v", matches)
+	}
+	for _, firmware := range []string{"", "different-build"} {
+		other := query
+		other.Firmware = firmware
+		if got := refs.Lookup(other); !reflect.DeepEqual(got, matches) {
+			t.Fatalf("firmware %q changed gaps: %+v", firmware, got)
+		}
+		for _, match := range matches {
+			if !applies(match.Entry, other) {
+				t.Fatalf("firmware %q excluded a gap with an unstated scope", firmware)
+			}
+		}
+	}
+	target := replayTarget()
+	target.Device = query
+	var entries []references.Entry
+	for _, match := range matches {
+		if match.Coverage != references.NotStated || match.Entry.Category != references.CategoryGap ||
+			match.Entry.StatedValue != nil || !applies(match.Entry, query) {
+			t.Fatalf("expected an applicable gap with no stated firmware or value, got %+v", match)
+		}
+		entries = append(entries, match.Entry)
+	}
+	checkReplay(t, target, entries, 0)
+	for name, other := range map[string]references.Query{
+		"driver": {Driver: "other-driver", Vendor: query.Vendor, Model: query.Model, Firmware: query.Firmware},
+		"vendor": {Driver: query.Driver, Vendor: "Other Vendor", Model: query.Model, Firmware: query.Firmware},
+		"model":  {Driver: query.Driver, Vendor: query.Vendor, Model: "Other Model", Firmware: query.Firmware},
+		"flavor": {Driver: query.Driver, Vendor: query.Vendor, Model: query.Model, Firmware: query.Firmware, Flavor: "other-profile"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := refs.Lookup(other); len(got) != 0 {
+				t.Fatalf("unexpected match %+v", got)
+			}
+			for _, entry := range entries {
+				if applies(entry, other) {
+					t.Fatalf("unexpected applicability for %+v", other)
+				}
+			}
+		})
+	}
+}

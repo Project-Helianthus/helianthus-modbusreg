@@ -93,10 +93,6 @@ func TestI25RefreshAndDetachment(i25T *testing.T) {
 	if !reflect.DeepEqual(i25Port.I25View().I25Native.Envelope, i25Original) {
 		i25T.Fatal("input/output aliases receipt")
 	}
-	i25Card := NewSunSpecFroniusQualificationCard()
-	if i25Card.LiveQualified() || i25Card.AutomaticRuntimeAdmission() || i25Card.WriteAuthority() {
-		i25T.Fatal("documentary success promoted")
-	}
 }
 
 func i25Axes() map[string]func(*RetainedAttempt) {

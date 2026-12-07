@@ -70,7 +70,7 @@ does not rewrite or validate mismatched native evidence by itself.
 
 For example, a complete cycle A followed by same-key cycle B returning a
 partial observation reports B as failed and A as stale. A's words, provenance,
-flavor, capability, attempt and `CommittedAt` remain unchanged. Without A,
+capability, attempt and `CommittedAt` remain unchanged. Without A,
 failure leaves absence. A changed connection identity removes A even if B's
 words equal A's. `CommittedAt` is local commit age, not capture time or an
 operational freshness policy.

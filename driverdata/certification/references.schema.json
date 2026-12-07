@@ -115,7 +115,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "source", "category", "driver", "vendor", "flavor", "model", "firmware",
+        "source", "category", "driver", "vendor", "model", "firmware",
         "issuer", "url", "retrieved_on"
       ],
       "properties": {

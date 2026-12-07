@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -24,7 +23,7 @@ func TestManagedSunSpecFirstCycleWindows(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	listener := mixedReplayListener(t)
-	image := sunSpecFirstCycleImage(t)
+	image := sunSpecFirstCycleImage()
 	type result struct {
 		digest string
 		err    error
@@ -60,16 +59,7 @@ func TestManagedSunSpecFirstCycleWindows(t *testing.T) {
 	t.Log("matched 18 ordered FC03 request windows and first-cycle acquisition evidence")
 }
 
-func sunSpecFirstCycleImage(t *testing.T) []byte {
-	t.Helper()
-	raw, err := os.ReadFile("../testdata/sunspec/chains/fronius_gen24_float_v1_1.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var common struct{ Manufacturer, Model, Firmware string }
-	if err := json.Unmarshal(raw, &common); err != nil {
-		t.Fatal(err)
-	}
+func sunSpecFirstCycleImage() []byte {
 	image := make([]byte, 381*2)
 	for offset, word := range map[int]uint16{
 		0: 0x5375, 1: 0x6e53, 2: 1, 3: 65,
@@ -79,9 +69,9 @@ func sunSpecFirstCycleImage(t *testing.T) []byte {
 	} {
 		binary.BigEndian.PutUint16(image[offset*2:], word)
 	}
-	copy(image[8:40], common.Manufacturer)
-	copy(image[40:72], common.Model)
-	copy(image[88:104], common.Firmware)
+	copy(image[8:40], "Fronius")
+	copy(image[40:72], "Symo GEN24 10.0")
+	copy(image[88:104], "synthetic-next")
 	copy(image[104:136], "synthetic")
 	return image
 }
