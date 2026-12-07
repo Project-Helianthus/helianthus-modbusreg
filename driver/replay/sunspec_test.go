@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	modbus "github.com/Project-Helianthus/helianthus-modbusreg/driver"
 	sem "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+	contract "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
 type sunSpecInput struct {
@@ -138,7 +140,7 @@ func replaySunSpec(t *testing.T, fixture sessionFixture) replayOutput {
 		if len(incarnation.Polls) > 1 {
 			options["pacing"] = tcpPacing(time.Second)
 		}
-		session, stop := startReplay(t, ctx, tcpConfig(t, listener, "inverter", options), incarnation.Epoch, incarnation.Generation)
+		session, stop := startSunSpecReplay(t, ctx, tcpConfig(t, listener, "inverter", options), incarnation.Epoch, incarnation.Generation, len(images))
 		result.outcomes = append(result.outcomes, map[string]any{"step": incarnation.Name + "/start", "started": true})
 		var factKeys []string
 		for i, poll := range incarnation.Polls {
@@ -171,6 +173,84 @@ func replaySunSpec(t *testing.T, fixture sessionFixture) replayOutput {
 		wire.mu.Unlock()
 	}
 	return result
+}
+
+func startSunSpecReplay(t *testing.T, ctx context.Context, cfg contract.Config, epoch string, generation, polls int) (*replaySession, func() contract.CloseReport) {
+	t.Helper()
+	factory := new(modbus.Factory)
+	plans, err := factory.Plan(cfg)
+	if err != nil || len(plans) != 1 {
+		t.Fatalf("plan: %d instances, %v", len(plans), err)
+	}
+	instance, err := factory.Construct(ctx, plans[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := &replaySession{
+		scope:        contract.ResourceScope{Installation: "replay", Bridge: "replay-bridge", Driver: "modbusreg", Instance: contract.InstanceKey(cfg.Instance)},
+		epoch:        sem.SourceEpochID(epoch),
+		generation:   sem.Uint64(strconv.Itoa(generation)),
+		capabilities: make(map[sem.CapabilityInstanceID]sem.CapabilityInstance),
+		resources:    make(map[sem.ResourceID]sem.Resource),
+		facts:        make(map[sem.CandidateID]sem.FactCandidate),
+		readers:      make(map[contract.MemberKey]contract.NativeReader),
+		methods:      make(map[contract.MemberID]contract.NativeMethod),
+		published:    make(chan struct{}, 1),
+	}
+	stop := sync.OnceValue(func() contract.CloseReport {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		session.mu.Lock()
+		session.fenced = true
+		session.mu.Unlock()
+		return instance.Stop(stopCtx)
+	})
+	t.Cleanup(func() {
+		if report := stop(); !report.Confirmed || report.Err != nil {
+			t.Errorf("stop: %+v", report)
+		}
+	})
+	target := &sunSpecReplaySession{replaySession: session, polls: polls, fence: instance.FenceWithdrawal}
+	if err := instance.Start(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	return session, stop
+}
+
+type sunSpecReplaySession struct {
+	*replaySession
+	polls int
+	fence func()
+}
+
+func (s *sunSpecReplaySession) Publisher() contract.Publisher { return s }
+
+func (s *sunSpecReplaySession) Begin(ctx context.Context) (contract.PublicationTransaction, error) {
+	tx, err := s.replaySession.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return sunSpecReplayTransaction{PublicationTransaction: tx, session: s}, nil
+}
+
+type sunSpecReplayTransaction struct {
+	contract.PublicationTransaction
+	session *sunSpecReplaySession
+}
+
+func (tx sunSpecReplayTransaction) Commit(ctx context.Context) error {
+	if err := tx.PublicationTransaction.Commit(ctx); err != nil {
+		return err
+	}
+	s := tx.session
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Fence on the publishing goroutine before it can return to the poll loop.
+	// A single startup poll has no periodic acquisition to fence.
+	if s.polls > 1 && len(s.batches) == s.polls {
+		s.fence()
+	}
+	return nil
 }
 
 func mustHex(t *testing.T, text string) []byte {
