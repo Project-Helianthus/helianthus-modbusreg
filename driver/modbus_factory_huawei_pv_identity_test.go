@@ -52,6 +52,7 @@ func TestManagedHuaweiPVChildIdentityLoss(t *testing.T) {
 	victim := huaweiPVReceiptChild(t, activeHuaweiObservationForUnit(t, 2).Children[0], 1, false)
 	run := func(outcome huawei.ProviderCycleOutcome, children ...huawei.ProviderChildObservation) semreg.Snapshot {
 		t.Helper()
+		ctx := managedStepContext(t)
 		cycle.Outcome, cycle.Children = outcome, children
 		elapsed := time.Duration(cycle.Cycle) * time.Second
 		receipt := storage.Receipt{Wall: time.Now(), Mono: elapsed, ClockEpoch: "clock:huawei:test", Evidence: []string{"test"}}
@@ -85,8 +86,8 @@ func TestManagedHuaweiPVChildIdentityLoss(t *testing.T) {
 			t.Fatalf("public facts: sibling=%d (want %d), affected=%d (want %d)", healthy, siblingCount, affected, wantVictim)
 		}
 	}
-	siblingCertificate := seedHuaweiPVCertificate(t, ctx, owners.session, initial, siblingLinks)
-	victimCertificate := seedHuaweiPVCertificate(t, ctx, owners.session, initial, old)
+	siblingCertificate := seedHuaweiPVCertificate(t, managedStepContext(t), owners.session, initial, siblingLinks)
+	victimCertificate := seedHuaweiPVCertificate(t, managedStepContext(t), owners.session, initial, old)
 	assertCertificates := func(snapshot semreg.Snapshot, wantVictim bool) {
 		t.Helper()
 		found := make(map[semreg.OriginID]bool)
@@ -157,7 +158,7 @@ func TestManagedHuaweiPVChildIdentityLoss(t *testing.T) {
 	}
 	assertFacts(restored, replacement, victimCount)
 	assertCertificates(restored, false)
-	seedHuaweiPVCertificate(t, ctx, owners.session, restored, replacement)
+	seedHuaweiPVCertificate(t, managedStepContext(t), owners.session, restored, replacement)
 	assertCertificates(run(huawei.ProviderCycleComplete, sibling, victim), true)
 	loss.Reason = huawei.ProviderReasonNotListed
 	assertCertificates(run(huawei.ProviderCycleComplete, sibling, loss), false)

@@ -73,8 +73,8 @@ func testManagedHuaweiBatterySettings(t *testing.T, name, family string, script 
 		if !complete || len(cycle.Children) != 1 || !huaweiBatteryPresent(cycle.Children[0].Reading) {
 			t.Fatalf("MAP0 battery identity missing, complete %t, gateway %s, children %d", complete, cycle.Gateway.State, len(cycle.Children))
 		}
-		assertManagedWattSetting(t, ctx, start.session, "storage.operation.set_charge_limit")
-		assertManagedWattSetting(t, ctx, start.session, "storage.operation.set_discharge_limit")
+		assertManagedWattSetting(t, managedStepContext(t), start.session, "storage.operation.set_charge_limit")
+		assertManagedWattSetting(t, managedStepContext(t), start.session, "storage.operation.set_discharge_limit")
 	case err := <-served:
 		t.Fatalf("wire replay ended before activation: %v", err)
 	case <-ctx.Done():

@@ -19,6 +19,15 @@ import (
 
 const managedHostTestTimeout = 4 * time.Minute
 
+// managedStepContext bounds one check or invocation of a managed-host test on
+// its own, so that the steps before it cannot use up its time.
+func managedStepContext(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
+	t.Cleanup(cancel)
+	return ctx
+}
+
 // Give managed startup extra time on slow race runners while respecting the
 // time remaining in the replay's context.
 func managedHostOptions(ctx context.Context, retained int) runtime.HostOptions {
@@ -54,13 +63,14 @@ func (i inspectedInstance) Start(ctx context.Context, session semdriver.Session)
 		session = sunSpecCommitSession{ResourceIdentitySession: session.(semdriver.ResourceIdentitySession), committed: i.committed}
 	}
 	err := i.Instance.Start(ctx, session)
-	i.started <- startObservation{session: session, err: err}
+	i.started <- startObservation{session: session, instance: i.Instance, err: err}
 	return err
 }
 
 type startObservation struct {
-	session semdriver.Session
-	err     error
+	session  semdriver.Session
+	instance semdriver.Instance
+	err      error
 }
 
 func TestManagedSunSpecPublishesOnReopenedHost(t *testing.T) {
@@ -130,15 +140,12 @@ func runSunSpecOnHost(t *testing.T, listener net.Listener, transport json.RawMes
 		t.Fatalf("managed factory state %s: %+v (%v)", status.ObservedState, status.Reason, err)
 	}
 	cancelStartup()
-	// Give the setting invocations and the final cut their own budget after startup.
-	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
-	defer cancel()
-	assertManagedHostObservations(t, ctx, observed.session)
-	assertManagedSunSpecPVSetting(t, ctx, observed.session)
+	assertManagedHostObservations(t, managedStepContext(t), observed.session)
+	assertManagedSunSpecPVSetting(t, managedStepContext(t), observed.session)
 	for _, op := range []semreg.DefinitionID{"storage.operation.set_charge_limit", "storage.operation.set_discharge_limit"} {
-		assertManagedWattSetting(t, ctx, observed.session, op)
+		assertManagedWattSetting(t, managedStepContext(t), observed.session, op)
 	}
-	return readSunSpecHostResources(t, ctx, host)
+	return readSunSpecHostResources(t, managedStepContext(t), host)
 }
 
 func extendTestRetention(t *testing.T, data json.RawMessage) json.RawMessage {
