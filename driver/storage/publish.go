@@ -532,7 +532,8 @@ func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransa
 	}
 	upserted := map[semreg.CandidateID]bool{}
 	for _, f := range pl.facts {
-		c := p.reviseFact(p.candidate(st, pl, bindingOf(f.node), all[f.node], f), pl.profile == sunspecProfile)
+		c := p.candidate(st, pl, bindingOf(f.node), all[f.node], f)
+		c = p.reviseFact(c, pl.profile == sunspecProfile)
 		b.FactUpserts = append(b.FactUpserts, c)
 		out.upserted[c.CandidateID] = c
 		upserted[c.CandidateID] = true

@@ -143,10 +143,10 @@ func (p *Publisher) PublishSunSpec(ctx context.Context, obs SunSpecObservation) 
 }
 
 type segment struct {
-	pack   int
-	has124 bool
-	ratio  map[string]*big.Rat
-	unit   map[string]string
+	pack     int
+	controls int
+	ratio    map[string]*big.Rat
+	unit     map[string]string
 }
 
 func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
@@ -176,8 +176,9 @@ func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 		if common, has := d.CommonOccurrence(); has {
 			pl.accuracy[seg.pack] = certification.SunSpecDevice(common, sunspecProfile, d.ProfileID())
 		}
-		if occ, has := d.SourceOccurrence(); has && occ.ModelID() == 124 {
-			seg.has124 = true
+		occ, has := d.SourceOccurrence()
+		if has && occ.ModelID() == 124 {
+			seg.controls++
 		}
 		for _, f := range d.Facts() {
 			if n, numeric := f.Value().Number(); numeric {
@@ -386,7 +387,7 @@ func (p *Publisher) sunSpecFact(pl *plan, seg *segment, model uint16, prefix str
 // maximum discharge rate where the device reports one, else of WChaMax. A
 // negative rate or a missing reference states no limit.
 func (p *Publisher) sunSpecLimits(pl *plan, seg *segment) {
-	if !seg.has124 {
+	if seg.controls == 0 {
 		return
 	}
 	iface := pl.node(nodeDecl{kind: kindInterface, slot: "dc", parent: seg.pack})
