@@ -12,6 +12,7 @@ import (
 
 	producer "github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/growatt"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
@@ -51,6 +52,7 @@ func TestGrowattThroughputPriorComparison(t *testing.T) {
 
 	for i, caseID := range []string{"bb04-growatt-prior-throughput-1", "bb04-growatt-prior-throughput-2"} {
 		input := cases[caseID]
+		resultFile := manifestresult.New(t, caseID, manifestresult.Retained)
 		passed := t.Run(caseID, func(t *testing.T) {
 			if input.Sequence != i+1 {
 				t.Fatalf("fixture sequence = %d, want %d", input.Sequence, i+1)
@@ -95,7 +97,7 @@ func TestGrowattThroughputPriorComparison(t *testing.T) {
 				logGrowattPrior(t, caseID, observed, map[string]any{
 					"producer.commit_count": len(session.batches), "producer.upserts": len(batch.FactUpserts),
 					"producer.withdrawals": batch.FactWithdrawals, "producer.current": current,
-				})
+				}, resultFile)
 			}
 		})
 		if !passed || requested == caseID {

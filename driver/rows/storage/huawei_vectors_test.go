@@ -10,6 +10,7 @@ import (
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
@@ -325,5 +326,6 @@ func logHuaweiQuantity(t *testing.T, name string, wantValue any, wantUnit, absen
 	}
 	t.Logf("observed selector=%+v child-unit=%d identified-generation=%d unit=%d pack=%d group=%+v",
 		input.Selector, point.ChildUnit, point.IdentifiedGeneration, point.StorageUnit, point.Pack, point.Group)
-	logStorageComparison(t, caseID, "huawei-"+name, assertion, raw, input.Template, got.Candidate, fields)
+	resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
+	logStorageComparison(t, resultFile, caseID, "huawei-"+name, assertion, raw, input.Template, got.Candidate, fields)
 }

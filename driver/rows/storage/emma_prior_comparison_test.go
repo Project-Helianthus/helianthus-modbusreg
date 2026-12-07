@@ -12,6 +12,7 @@ import (
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 )
 
@@ -115,6 +116,7 @@ func TestEMMAPriorProducerComparison(t *testing.T) {
 		if requested != "" && requested != caseID {
 			continue
 		}
+		resultFile := manifestresult.New(t, caseID, manifestresult.Retained)
 		t.Run(name, func(t *testing.T) {
 			input, ok := cases[caseID]
 			if !ok || input.Table != "holding-registers" || input.ScriptTick != 2 || len(input.EnergyWords) != 46 ||
@@ -178,7 +180,7 @@ func TestEMMAPriorProducerComparison(t *testing.T) {
 			}
 			fields := emmaPriorFields(t, cycle, grid, battery)
 			if requested != "" {
-				logEMMAPrior(t, caseID, observed, fields)
+				logEMMAPrior(t, caseID, observed, fields, resultFile)
 			}
 		})
 	}
@@ -263,7 +265,7 @@ func emmaPriorReceipt(e huawei.ProviderGroupEvidence, origin time.Time) map[stri
 		"generation": e.Generation, "retained": e.Retained, "synthetic_sample_offset_ns": e.ReadAt.Sub(origin).Nanoseconds()}
 }
 
-func logEMMAPrior(t *testing.T, caseID string, input emmaPriorInput, fields map[string]any) {
+func logEMMAPrior(t *testing.T, caseID string, input emmaPriorInput, fields map[string]any, resultFile *manifestresult.Result) {
 	t.Helper()
 	row := strings.TrimPrefix(caseID, "bb04-")
 	if os.Getenv("MANIFEST_ROW") != row || os.Getenv("MANIFEST_ASSERTION") != "native" {
@@ -290,6 +292,6 @@ func logEMMAPrior(t *testing.T, caseID string, input emmaPriorInput, fields map[
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("MANIFEST_FIELD %s", payload)
+		resultFile.Logf(t, "MANIFEST_FIELD %s", payload)
 	}
 }

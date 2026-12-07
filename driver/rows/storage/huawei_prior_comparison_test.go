@@ -12,6 +12,7 @@ import (
 
 	producer "github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
@@ -53,19 +54,20 @@ func TestHuaweiPriorProducerComparison(t *testing.T) {
 			if requested != "" && requested != caseID {
 				continue
 			}
+			resultFile := manifestresult.New(t, caseID, manifestresult.Retained)
 			t.Run(caseID, func(t *testing.T) {
 				input, ok := fixture.Cases[caseID]
 				if !ok || input.Card != strings.ToUpper(family) || input.Retained != (caseID != freshID) {
 					t.Fatalf("invalid replay identity for %s", caseID)
 				}
 				input.Groups = fixture.Groups
-				replayHuaweiPrior(t, input, fixture.Cases[freshID], caseID, requested != "")
+				replayHuaweiPrior(t, input, fixture.Cases[freshID], caseID, requested != "", resultFile)
 			})
 		}
 	}
 }
 
-func replayHuaweiPrior(t *testing.T, input, fresh huaweiPriorInput, caseID string, compare bool) {
+func replayHuaweiPrior(t *testing.T, input, fresh huaweiPriorInput, caseID string, compare bool, resultFile *manifestresult.Result) {
 	t.Helper()
 	session := &huaweiPriorSession{growattThroughputSession: growattThroughputSession{
 		current: make(map[semreg.CandidateID]semreg.FactCandidate),
@@ -114,7 +116,7 @@ func replayHuaweiPrior(t *testing.T, input, fresh huaweiPriorInput, caseID strin
 	}
 	if compare {
 		input.Groups, input.Receipt, input.Unit = groups, observation.Receipt, observation.Children[0].Unit
-		logGrowattPrior(t, caseID, input, fields)
+		logGrowattPrior(t, caseID, input, fields, resultFile)
 	}
 	if len(session.batches) != 1 || (input.Retained && !reflect.DeepEqual(before, session.current)) {
 		t.Fatal("expected one initial commit and preservation of the candidate cut on retention")

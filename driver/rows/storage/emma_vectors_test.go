@@ -7,6 +7,7 @@ import (
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
@@ -133,7 +134,8 @@ func logEMMAPower(t *testing.T, name string, input roweval.Acquired[RegisterSele
 			storageComparisonField{"semantic.absence", "both_counters_advanced", result.Detail})
 	}
 	t.Logf("observed selector=%+v original group=%+v derivation=%+v", input.Selector, point.Group, point.Power)
-	logStorageComparison(t, caseID, "emma-"+name, assertion, fmt.Sprintf("%08x", result.Native.Raw), template, result.Candidate, fields)
+	resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
+	logStorageComparison(t, resultFile, caseID, "emma-"+name, assertion, fmt.Sprintf("%08x", result.Native.Raw), template, result.Candidate, fields)
 }
 
 func logEMMAQuantity(t *testing.T, name, native, unit, key, si string, input roweval.Acquired[RegisterSelector], point EMMABatteryPoint, result roweval.Evaluation) {
@@ -148,7 +150,8 @@ func logEMMAQuantity(t *testing.T, name, native, unit, key, si string, input row
 	}
 	fields = append(fields, comparisonBindingFields(t, result.Candidate, key, "resource:synthetic-site-battery", si)...)
 	t.Logf("observed selector=%+v original group=%+v", input.Selector, point.Group)
-	logStorageComparison(t, caseID, "emma-"+name, "binding", fmt.Sprintf("%0*x", int(input.Selector.Count)*4, result.Native.Raw), input.Template, result.Candidate, fields)
+	resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
+	logStorageComparison(t, resultFile, caseID, "emma-"+name, "binding", fmt.Sprintf("%0*x", int(input.Selector.Count)*4, result.Native.Raw), input.Template, result.Candidate, fields)
 }
 
 func comparisonBindingFields(t *testing.T, fact *semreg.FactCandidate, key, subject, value string) []storageComparisonField {

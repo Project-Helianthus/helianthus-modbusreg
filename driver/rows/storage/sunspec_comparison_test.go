@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
@@ -52,6 +53,7 @@ func TestSunSpecStorageNativeAndBindingComparison(t *testing.T) {
 			continue
 		}
 		matched = true
+		resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
 		t.Run(tc.Name, func(t *testing.T) {
 			selector := tc.Selector
 			at := SunSpecSelector{wire.FunctionCode(selector[0]), selector[1], uint32(selector[2]), selector[3], selector[4]}
@@ -120,7 +122,7 @@ func TestSunSpecStorageNativeAndBindingComparison(t *testing.T) {
 				fields = append(fields, storageComparisonField{"semantic.absence", tc.Absence, absence})
 			}
 			if requested != "" {
-				logStorageComparison(t, caseID, "sunspec-"+tc.Name, assertion, strings.Join(words, ""), input.Template, result.Candidate, fields)
+				logStorageComparison(t, resultFile, caseID, "sunspec-"+tc.Name, assertion, strings.Join(words, ""), input.Template, result.Candidate, fields)
 				t.Logf("observed selector=%+v point=%s index=%d string=%d cell=%d native-source=%s provenance=%s",
 					point.Selector, point.Point.PointName, point.Index, point.StringIndex, point.CellIndex, *input.Template.Origin.SourceID, result.Native.Evidence[0].Kind)
 			}
@@ -257,7 +259,7 @@ type storageComparisonField struct {
 	want, observed any
 }
 
-func logStorageComparison(t *testing.T, caseID, row, assertion, raw string, template semreg.FactCandidate, candidate *semreg.FactCandidate, fields []storageComparisonField) {
+func logStorageComparison(t *testing.T, resultFile *manifestresult.Result, caseID, row, assertion, raw string, template semreg.FactCandidate, candidate *semreg.FactCandidate, fields []storageComparisonField) {
 	t.Helper()
 	if os.Getenv("MANIFEST_ROW") != row || os.Getenv("MANIFEST_ASSERTION") != assertion {
 		t.Fatalf("unexpected comparison identity for %s", caseID)
@@ -283,15 +285,20 @@ func logStorageComparison(t *testing.T, caseID, row, assertion, raw string, temp
 		if source == "" || len(candidate.Evidence) == 0 {
 			t.Fatalf("missing candidate provenance: %+v", candidate)
 		}
-		t.Logf("MANIFEST_META origin=%s quality=%s source=%s timing=%s:%s provenance=%s",
+		resultFile.Logf(t, "MANIFEST_META origin=%s quality=%s source=%s timing=%s:%s provenance=%s",
 			candidate.Origin.OriginID, quality, source,
 			candidate.Times.EvaluateMonotonic.ClockEpochID, candidate.Times.EvaluateMonotonic.Nanoseconds, candidate.Evidence[0].Kind)
 	}
 	for _, field := range fields {
-		payload, err := json.Marshal(map[string]any{"field": field.name, "expected": field.want, "observed": field.observed})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("MANIFEST_FIELD %s", payload)
+		logStorageComparisonField(t, resultFile, field)
 	}
+}
+
+func logStorageComparisonField(t *testing.T, resultFile *manifestresult.Result, field storageComparisonField) {
+	t.Helper()
+	payload, err := json.Marshal(map[string]any{"field": field.name, "expected": field.want, "observed": field.observed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resultFile.Logf(t, "MANIFEST_FIELD %s", payload)
 }

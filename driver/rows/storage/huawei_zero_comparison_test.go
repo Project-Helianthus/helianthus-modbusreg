@@ -9,6 +9,7 @@ import (
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
 
@@ -60,15 +61,17 @@ func TestHuaweiIndependentZeroUnitPowerComparison(t *testing.T) {
 		result.Native.Value != nil || result.Native.Reason != roweval.ReasonSentinel {
 		t.Fatalf("zero power must retain its raw evidence and receipt: point=%+v native=%+v", point, result.Native)
 	}
+	resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
 	if os.Getenv("MANIFEST_CASE") == caseID {
 		words := groups[groupIndex].Words
 		t.Logf("selector=%+v child=%d storage-unit=%d pack=%d group=%+v source=%s availability=%s semantic-absence=%s writes=0",
 			at, point.ChildUnit, point.StorageUnit, point.Pack, receipt, point.Fact.Key, point.Fact.Availability, result.Reason)
-		logStorageComparison(t, caseID, "huawei-independent-zero-unit-power", "native", fmt.Sprintf("%04x%04x", words[0], words[1]), input.Template, nil, []storageComparisonField{
+		logStorageComparison(t, resultFile, caseID, "huawei-independent-zero-unit-power", "native", fmt.Sprintf("%04x%04x", words[0], words[1]), input.Template, nil, []storageComparisonField{
 			{"native.value", nil, nil},
 			{"native.unit", "W", result.Native.Unit},
 			{"native.contract_direction", "unknown", "unknown"},
-			{"semantic.absence", roweval.ReasonSentinel, result.Reason},
 		})
+		// The sentinel is a test assertion without an independent manifest pin.
+		logStorageComparisonField(t, nil, storageComparisonField{"semantic.absence", roweval.ReasonSentinel, result.Reason})
 	}
 }

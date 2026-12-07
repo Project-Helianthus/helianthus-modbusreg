@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	producer "github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -36,6 +37,7 @@ func TestSunSpecPriorChainComparison(t *testing.T) {
 		if requested != "" && requested != caseID {
 			continue
 		}
+		resultFile := manifestresult.New(t, caseID, manifestresult.Retained)
 		t.Run(name, func(t *testing.T) {
 			input := cases[caseID]
 			snapshot := replaySunSpecPriorChain(t, input.Words)
@@ -71,7 +73,7 @@ func TestSunSpecPriorChainComparison(t *testing.T) {
 				observation.Receipt.ObservationID, batch.SourceID, batch.SourceEpochID, batch.DriverGeneration,
 				wireChain, snapshot.SourceViewCount(), len(batch.FactUpserts), len(batch.FactWithdrawals))
 			if requested != "" {
-				logSunSpecPriorComparison(t, caseID, name, sunSpecPriorInput{Words: snapshot.RawWords(), Receipt: observation.Receipt}, fields)
+				logSunSpecPriorComparison(t, caseID, name, sunSpecPriorInput{Words: snapshot.RawWords(), Receipt: observation.Receipt}, fields, resultFile)
 			}
 		})
 	}
@@ -157,7 +159,7 @@ func sunSpecPriorFacts(t *testing.T, candidates map[semreg.CandidateID]semreg.Fa
 	return facts
 }
 
-func logSunSpecPriorComparison(t *testing.T, caseID, row string, input sunSpecPriorInput, fields map[string]any) {
+func logSunSpecPriorComparison(t *testing.T, caseID, row string, input sunSpecPriorInput, fields map[string]any, resultFile *manifestresult.Result) {
 	t.Helper()
 	if os.Getenv("MANIFEST_ROW") != row || os.Getenv("MANIFEST_ASSERTION") != "native" {
 		t.Fatalf("unexpected SunSpec prior comparison identity for %s", caseID)
@@ -178,6 +180,6 @@ func logSunSpecPriorComparison(t *testing.T, caseID, row string, input sunSpecPr
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("MANIFEST_FIELD %s", payload)
+		resultFile.Logf(t, "MANIFEST_FIELD %s", payload)
 	}
 }
