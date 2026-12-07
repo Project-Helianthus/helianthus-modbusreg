@@ -50,7 +50,8 @@ type Battery struct {
 type StorageConfig struct {
 	Batteries []Battery
 	Access    Registers
-	// PublishReadback lets a composed storage producer update its own observation.
+	// PublishReadback returns the storage candidate for the point. A later
+	// acquisition of that point can already hold the candidate.
 	PublishReadback func(context.Context, semreg.ResourceID, semreg.DefinitionID, semreg.Value, time.Time, semreg.EvidenceRef) (driver.SemanticCut, semreg.CandidateID, error)
 }
 
@@ -630,8 +631,31 @@ func (f *SunSpecStorage) readback(ctx context.Context, d driver.Dispatch, own st
 		return done, nil
 	}
 	shot, candidate, ok := findFact(cut, string(candidateID), own.route.For.Key)
-	if !ok || (f.cfg.PublishReadback != nil && !slices.Contains(candidate.Evidence, ev)) {
+	if !ok {
 		return done, nil
+	}
+	done = Note(done, ev)
+	evidence := ordered(ev)
+	evaluation := semreg.EvaluationContext{EvaluatedAt: shot.EvaluatedAt, EvaluateMonotonic: shot.EvaluateMonotonic}
+	if f.cfg.PublishReadback != nil && !slices.Contains(candidate.Evidence, ev) {
+		// The publisher only retains the existing candidate when its receipt
+		// is newer than the setting's read. Correlate that observation instead.
+		expected := d.ExpectedEffect.Expected.Quantity
+		if candidate.Value == nil || candidate.Value.Quantity == nil || expected == nil ||
+			candidate.Value.Quantity.Unit != expected.Unit {
+			return done, nil
+		}
+		relation = operation.ReadbackContradicts
+		boundary := &done.Dispatch.Started
+		if *candidate.Value.Quantity == *expected {
+			relation = operation.ReadbackConfirms
+			boundary = done.Dispatch.Completed
+		}
+		if boundary == nil || !storageReceiptAfter(candidate.Times, *boundary) ||
+			!storageReadbackEligible(d, shot, candidate, evaluation) {
+			return done, nil
+		}
+		evidence = ordered(candidate.Evidence...)
 	}
 	for i := range done.CompoundExecution.Steps {
 		done.CompoundExecution.Steps[i].ReadbackRelation = relation
@@ -640,15 +664,66 @@ func (f *SunSpecStorage) readback(ctx context.Context, d driver.Dispatch, own st
 	done.Readback = &operation.Readback{
 		SnapshotID: shot.SnapshotID, Revisions: shot.Revisions, CandidateID: candidate.CandidateID, CandidateRevision: candidate.Revision,
 		BindingID: own.route.Route.BindingID, SourceID: own.route.Route.SourceID, SourceEpochID: own.route.Route.SourceEpochID, DriverGeneration: own.route.Route.DriverGeneration,
-		Relation: relation, Evaluation: semreg.EvaluationContext{EvaluatedAt: shot.EvaluatedAt, EvaluateMonotonic: shot.EvaluateMonotonic}, Evidence: ordered(ev),
+		Relation: relation, Evaluation: evaluation, Evidence: evidence,
 	}
-	done.OutcomeEvidence = ordered(append(append([]semreg.EvidenceRef{}, done.OutcomeEvidence...), ev)...)
 	if relation == operation.ReadbackConfirms {
 		done.Outcome = operation.OutcomeApplied
 	} else {
 		done.Outcome = operation.OutcomeConflict
 	}
 	return done, nil
+}
+
+func storageReceiptAfter(times semreg.Times, boundary semreg.EvaluationContext) bool {
+	if times.ReceiptMonotonic.ClockEpochID == boundary.EvaluateMonotonic.ClockEpochID {
+		receipt, errReceipt := strconv.ParseUint(string(times.ReceiptMonotonic.Nanoseconds), 10, 64)
+		start, errStart := strconv.ParseUint(string(boundary.EvaluateMonotonic.Nanoseconds), 10, 64)
+		return errReceipt == nil && errStart == nil && receipt > start
+	}
+	receipt, start := times.ReceivedAt, boundary.EvaluatedAt
+	if receipt.ClockID != "clock.utc" || start.ClockID != "clock.utc" {
+		return false
+	}
+	receiptNS, errReceipt := strconv.ParseInt(string(receipt.UnixNanoseconds), 10, 64)
+	startNS, errStart := strconv.ParseInt(string(start.UnixNanoseconds), 10, 64)
+	startUncertainty, errStartUncertainty := strconv.ParseUint(string(start.UncertaintyNS), 10, 64)
+	receiptUncertainty, errReceiptUncertainty := strconv.ParseUint(string(receipt.UncertaintyNS), 10, 64)
+	if errReceipt != nil || errStart != nil || errStartUncertainty != nil || errReceiptUncertainty != nil || receiptNS <= startNS {
+		return false
+	}
+	// The ordered wall points can span the full signed range.
+	gap := uint64(receiptNS) - uint64(startNS)
+	return gap > startUncertainty && gap-startUncertainty > receiptUncertainty
+}
+
+func storageReadbackEligible(d driver.Dispatch, shot semreg.Snapshot, candidate semreg.FactCandidate, evaluation semreg.EvaluationContext) bool {
+	route, quality := d.Route, candidate.Quality
+	if candidate.BindingID == nil || *candidate.BindingID != route.BindingID ||
+		candidate.Origin.SourceID == nil || *candidate.Origin.SourceID != route.SourceID ||
+		candidate.SourceEpochID == nil || *candidate.SourceEpochID != route.SourceEpochID ||
+		candidate.DriverGeneration == nil || *candidate.DriverGeneration != route.DriverGeneration ||
+		quality.Assertion != semreg.AssertionObserved || quality.Qualification != semreg.QualificationQualified ||
+		quality.Promotion != semreg.PromotionPromoted || quality.Validity != semreg.ValidityGood {
+		return false
+	}
+	for _, envelope := range shot.Facts {
+		for _, conflict := range envelope.Conflicts {
+			if conflict.State == semreg.ConflictOpen && slices.Contains(conflict.Candidates, candidate.CandidateID) {
+				return false
+			}
+		}
+	}
+	view, err := semreg.EvaluateSnapshot(shot, evaluation)
+	if err != nil {
+		return false
+	}
+	for _, fact := range view.Facts {
+		if fact.CandidateID == candidate.CandidateID {
+			return fact.CandidateRevision == candidate.Revision && fact.Freshness == semreg.FreshnessFresh &&
+				fact.EffectiveAvailability == semreg.AvailabilityAvailable
+		}
+	}
+	return false
 }
 
 func (f *SunSpecStorage) publishFact(ctx context.Context, own storageOwner, id string, watts semreg.Decimal, at Moment) error {
