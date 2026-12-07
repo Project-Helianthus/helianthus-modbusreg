@@ -80,12 +80,13 @@ func collectChargerGraphs(t *testing.T, instances []life.InstanceConfig, state s
 	graphs := make(map[semdriver.InstanceKey]chargerGraphShape)
 	owners := make(map[semreg.ResourceID]semdriver.InstanceKey)
 	for range instances {
+		step := managedStepContext(t)
 		select {
 		case start := <-factory.started:
 			if start.err != nil {
 				t.Fatalf("%s: %v", start.name, start.err)
 			}
-			graph := inspectChargerGraph(t, ctx, start)
+			graph := inspectChargerGraph(t, step, start)
 			for id := range graph.ids {
 				if old, duplicate := owners[id]; duplicate {
 					t.Fatalf("charger instances %s and %s share resource %s", old, start.name, id)
@@ -93,8 +94,8 @@ func collectChargerGraphs(t *testing.T, instances []life.InstanceConfig, state s
 				owners[id] = start.name
 			}
 			graphs[start.name] = graph
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
+		case <-step.Done():
+			t.Fatal(step.Err())
 		}
 	}
 	return graphs

@@ -93,31 +93,33 @@ func testManagedHuaweiPowerSettings(t *testing.T, late bool) {
 			t.Fatal(start.err)
 		}
 		if late {
-			initial, err := start.session.SemanticInput().Capture(ctx, semdriver.Filter{})
+			initial, err := start.session.SemanticInput().Capture(managedStepContext(t), semdriver.Filter{})
 			if err != nil || len(initial.SettingRoutes) != 0 {
 				t.Fatalf("unqualified startup routes=%v error=%v", initial.SettingRoutes, err)
 			}
 			close(qualified)
+			qualification := managedStepContext(t)
 			select {
 			case <-settling:
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+			case <-qualification.Done():
+				t.Fatal(qualification.Err())
 			}
 		}
-		assertManagedHuaweiPowerUnit(t, ctx, start.session, "1")
+		assertManagedHuaweiPowerUnit(t, start.session, "1")
 		if late {
-			assertManagedHuaweiPowerUnit(t, ctx, start.session, "2")
+			assertManagedHuaweiPowerUnit(t, start.session, "2")
 		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
+	wire := managedStepContext(t)
 	select {
 	case err := <-served:
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	case <-wire.Done():
+		t.Fatal(wire.Err())
 	}
 }
 
@@ -132,10 +134,10 @@ func huaweiPowerSettingExchanges(unit byte) []huaweiExchange {
 	}
 }
 
-func assertManagedHuaweiPowerUnit(t *testing.T, ctx context.Context, session semdriver.Session, label string) {
+func assertManagedHuaweiPowerUnit(t *testing.T, session semdriver.Session, label string) {
 	t.Helper()
-	assertManagedWattSettingForRoute(t, ctx, session, "pv.operation.set_active_power_limit", "huawei.controls.active_power_limit."+label)
-	assertManagedWattSettingForRoute(t, ctx, session, "pv.operation.set_export_limit", "huawei.controls.export_limit."+label)
+	assertManagedWattSettingForRoute(t, managedStepContext(t), session, "pv.operation.set_active_power_limit", "huawei.controls.active_power_limit."+label)
+	assertManagedWattSettingForRoute(t, managedStepContext(t), session, "pv.operation.set_export_limit", "huawei.controls.export_limit."+label)
 }
 
 func assertManagedWattSetting(t *testing.T, ctx context.Context, session semdriver.Session, op semreg.DefinitionID) {
@@ -172,9 +174,10 @@ func assertManagedWattSettingForRoute(t *testing.T, ctx context.Context, session
 			if tooLarge.Delivery != operation.DeliveryNotSent {
 				t.Fatalf("unrepresentable watt request reached transport: %+v", tooLarge)
 			}
-			result := invokeManagedWattSetting(t, ctx, session, route, snapshot, capability, semreg.Decimal{Coefficient: "45", Exponent10: 2})
+			setting := managedStepContext(t)
+			result := invokeManagedWattSetting(t, setting, session, route, snapshot, capability, semreg.Decimal{Coefficient: "45", Exponent10: 2})
 			if result.KernelOutcome != operation.OutcomeApplied {
-				t.Fatalf("managed %s at 4500 W on %s: %+v, steps %+v (test context: %v)", op, snapshot.AssetID, result, result.CompoundExecution, ctx.Err())
+				t.Fatalf("managed %s at 4500 W on %s: %+v, steps %+v (test context: %v)", op, snapshot.AssetID, result, result.CompoundExecution, setting.Err())
 			}
 			return
 		}

@@ -472,12 +472,13 @@ func captureManagedStorage(t *testing.T, models []uint16, image []uint16) map[st
 	chainReads := int32(2 + 2*len(models))
 	wantReads := chainReads
 	if slices.Contains(models, 713) {
-		assertManagedDERStorageFacts(t, ctx, session)
+		assertManagedDERStorageFacts(t, managedStepContext(t), session)
 		// The separate by-hand BESS owner qualifies its settings with its own V2 chain.
 		wantReads += chainReads
 	}
 
-	cut, err := host.Cut(ctx)
+	native := managedStepContext(t)
+	cut, err := host.Cut(native)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +488,7 @@ func captureManagedStorage(t *testing.T, models []uint16, image []uint16) map[st
 		}
 	}()
 	root := session.Native().Root()
-	nodes, err := cut.List(ctx, root, tree.Page{Size: 64, Filter: tree.Filter{Kind: tree.EntryNode, Contract: "modbus.storage/v1"}})
+	nodes, err := cut.List(native, root, tree.Page{Size: 64, Filter: tree.Filter{Kind: tree.EntryNode, Contract: "modbus.storage/v1"}})
 	if err != nil || len(nodes.Entries) != 1 {
 		t.Fatalf("storage native nodes = %+v, %v", nodes, err)
 	}
@@ -496,13 +497,13 @@ func captureManagedStorage(t *testing.T, models []uint16, image []uint16) map[st
 		t.Fatal(err)
 	}
 	node := semdriver.NodeRef{Bridge: root.Bridge, ID: path.NodeID()}
-	members, err := cut.List(ctx, node, tree.Page{Size: 256, Filter: tree.Filter{Schema: "modbus.storage.native/v1"}})
+	members, err := cut.List(native, node, tree.Page{Size: 256, Filter: tree.Filter{Schema: "modbus.storage.native/v1"}})
 	if err != nil || members.Next != "" {
 		t.Fatalf("incomplete list of storage native members: %v", err)
 	}
 	values := make(map[string]storage.Native, len(members.Entries))
 	for _, member := range members.Entries {
-		got, err := cut.Read(ctx, member.Ref, tree.ReadOptions{})
+		got, err := cut.Read(managedStepContext(t), member.Ref, tree.ReadOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}

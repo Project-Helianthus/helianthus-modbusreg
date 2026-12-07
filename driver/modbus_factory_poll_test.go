@@ -22,7 +22,14 @@ func TestManagedSunSpecRefreshesEveryPublishedObservationAfterSetting(t *testing
 	if err := json.Unmarshal(extendTestRetention(t, config.Options), &options); err != nil {
 		t.Fatal(err)
 	}
-	options.Pacing = &tcpPacing{Cycle: 40 * time.Second, BackoffFloor: time.Second, BackoffCeiling: 30 * time.Second}
+	// The setting runs with no periodic acquisition in flight: an acquisition
+	// that publishes between the test's cut and the setting's admission makes
+	// the cut's revisions stale, and one that publishes between the setting's
+	// confirming read and its readback supersedes the readback. The test starts
+	// the periodic acquisition itself, with the cycle below, once the setting
+	// has been verified.
+	const refreshCycle = 40 * time.Second
+	options.Pacing = &tcpPacing{Cycle: time.Hour, BackoffFloor: time.Second, BackoffCeiling: 30 * time.Second}
 	var err error
 	config.Options, err = json.Marshal(options)
 	if err != nil {
@@ -63,6 +70,10 @@ func TestManagedSunSpecRefreshesEveryPublishedObservationAfterSetting(t *testing
 		t.Fatal(startup.Err())
 	}
 	cancelStartup()
+	sun, ok := start.instance.(*sunSpecInstance)
+	if !ok {
+		t.Fatalf("started instance is %T, want *sunSpecInstance", start.instance)
+	}
 	// Bound the initial cut and the verified setting independently of startup.
 	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
 	defer cancel()
@@ -94,6 +105,13 @@ func TestManagedSunSpecRefreshesEveryPublishedObservationAfterSetting(t *testing
 	// Allow periodic acquisitions and their owner commits after the verified readback.
 	refresh, cancelRefresh := context.WithTimeout(context.Background(), managedHostTestTimeout)
 	defer cancelRefresh()
+	sun.mu.Lock()
+	if err := sun.poll.stop(refresh); err != nil {
+		sun.mu.Unlock()
+		t.Fatal(err)
+	}
+	sun.poll = startTCPPoll(refreshCycle, time.Now(), &sun.fenced, nil, sun.refresh)
+	sun.mu.Unlock()
 	for {
 		select {
 		case <-refresh.Done():
