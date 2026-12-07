@@ -66,7 +66,7 @@ func TestManagedHuaweiRefreshesQualifiedObservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	filter := semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}}
-	first, err := start.session.SemanticInput().Capture(ctx, filter)
+	first, err := start.session.SemanticInput().Capture(managedStepContext(t), filter)
 	if err != nil || len(first.Snapshots) != 1 || len(first.SettingRoutes) != 2 {
 		t.Fatalf("initial Huawei cut: %v, %d snapshots and %d routes", err, len(first.Snapshots), len(first.SettingRoutes))
 	}
@@ -74,14 +74,15 @@ func TestManagedHuaweiRefreshesQualifiedObservations(t *testing.T) {
 	if len(initial) == 0 {
 		t.Fatal("the initial Huawei cycle published no facts")
 	}
+	refresh := managedStepContext(t)
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		select {
-		case <-ctx.Done():
+		case <-refresh.Done():
 			t.Fatal("no refreshed Huawei observations")
 		case <-tick.C:
-			current, err := start.session.SemanticInput().Capture(ctx, filter)
+			current, err := start.session.SemanticInput().Capture(refresh, filter)
 			if err == nil && len(current.Snapshots) == 1 && observationsRefreshed(initial, current.Snapshots[0]) {
 				if len(current.SettingRoutes) != len(first.SettingRoutes) {
 					t.Fatalf("refresh changed the originally registered route count: %d", len(current.SettingRoutes))

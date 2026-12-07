@@ -31,6 +31,7 @@ type sunSpecInstance struct {
 	pvLimits      *limits.SunSpecPv
 	storageLimits *limits.SunSpecStorage
 	poll          *tcpPoll
+	refresh       func(context.Context)
 	closeErr      error
 }
 
@@ -190,9 +191,10 @@ func (i *sunSpecInstance) startSunSpec(ctx context.Context, session *endpointPub
 		return err
 	}
 	if pacing := i.config.options.Pacing; pacing != nil {
-		i.poll = startTCPPoll(pacing.Cycle, first, &i.fenced, nil, func(ctx context.Context) {
+		i.refresh = func(ctx context.Context) {
 			_ = i.observeSunSpec(ctx, session, store, solar, meters, sourceEpoch)
-		})
+		}
+		i.poll = startTCPPoll(pacing.Cycle, first, &i.fenced, nil, i.refresh)
 	}
 	return nil
 }

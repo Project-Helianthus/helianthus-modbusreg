@@ -92,24 +92,25 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 		}
 	}
 	cancelStartup()
-	// All owners have started. Bound the cross-family invocations and checks separately.
-	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
-	defer cancel()
-	assertManagedHostObservations(t, ctx, sessions[semdriver.InstanceKey(sun.Instance)])
-	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(emma.Instance)], "storage.state.soc", "pv.system.active_power")
-	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(growatt.Instance)], "storage.state.soc")
-	mixedRequireFacts(t, ctx, sessions[semdriver.InstanceKey(charger.Instance)], "evse.limit.allocated_current", "evse.limit.configured_current")
+	// All owners have started. Every check and every invocation has its own
+	// bound: a request carries its caller's deadline, so one shared bound that
+	// the earlier steps had used up would refuse the last invocation as late.
+	assertManagedHostObservations(t, managedStepContext(t), sessions[semdriver.InstanceKey(sun.Instance)])
+	mixedRequireFacts(t, managedStepContext(t), sessions[semdriver.InstanceKey(emma.Instance)], "storage.state.soc", "pv.system.active_power")
+	mixedRequireFacts(t, managedStepContext(t), sessions[semdriver.InstanceKey(growatt.Instance)], "storage.state.soc")
+	mixedRequireFacts(t, managedStepContext(t), sessions[semdriver.InstanceKey(charger.Instance)], "evse.limit.allocated_current", "evse.limit.configured_current")
 	chargerEndpoint := <-factory.charger
-	assertManagedMixedOperations(t, ctx, sessions, sun, emma, charger, chargerEndpoint)
-	assertDetachedChargerReadback(t, ctx, host, sessions[semdriver.InstanceKey(charger.Instance)], chargerEndpoint)
-	assertManagedGrowattRefresh(t, ctx, host, sessions[semdriver.InstanceKey(growatt.Instance)], factory.battery)
+	assertManagedMixedOperations(t, sessions, sun, emma, charger, chargerEndpoint)
+	assertDetachedChargerReadback(t, managedStepContext(t), host, sessions[semdriver.InstanceKey(charger.Instance)], chargerEndpoint)
+	assertManagedGrowattRefresh(t, managedStepContext(t), host, sessions[semdriver.InstanceKey(growatt.Instance)], factory.battery)
+	served := managedStepContext(t)
 	select {
 	case err := <-emmaServed:
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	case <-served.Done():
+		t.Fatal(served.Err())
 	}
 }
 
@@ -153,21 +154,23 @@ func assertManagedGrowattRefresh(t *testing.T, ctx context.Context, host *runtim
 	}
 }
 
-func assertManagedMixedOperations(t *testing.T, ctx context.Context, sessions map[semdriver.InstanceKey]semdriver.Session, sun, emma, charger semdriver.Config, endpoint *gen3CurrentReplay) {
+func assertManagedMixedOperations(t *testing.T, sessions map[semdriver.InstanceKey]semdriver.Session, sun, emma, charger semdriver.Config, endpoint *gen3CurrentReplay) {
 	t.Helper()
-	assertManagedSunSpecPVSetting(t, ctx, sessions[semdriver.InstanceKey(sun.Instance)])
+	assertManagedSunSpecPVSetting(t, managedStepContext(t), sessions[semdriver.InstanceKey(sun.Instance)])
 	for _, op := range []semreg.DefinitionID{"storage.operation.set_charge_limit", "storage.operation.set_discharge_limit"} {
-		assertManagedWattSetting(t, ctx, sessions[semdriver.InstanceKey(sun.Instance)], op)
-		assertManagedWattSetting(t, ctx, sessions[semdriver.InstanceKey(emma.Instance)], op)
+		assertManagedWattSetting(t, managedStepContext(t), sessions[semdriver.InstanceKey(sun.Instance)], op)
+		assertManagedWattSetting(t, managedStepContext(t), sessions[semdriver.InstanceKey(emma.Instance)], op)
 	}
 	for _, op := range []semreg.DefinitionID{"pv.operation.set_active_power_limit", "pv.operation.set_export_limit"} {
-		assertManagedWattSetting(t, ctx, sessions[semdriver.InstanceKey(emma.Instance)], op)
+		assertManagedWattSetting(t, managedStepContext(t), sessions[semdriver.InstanceKey(emma.Instance)], op)
 	}
 	chargerSession := sessions[semdriver.InstanceKey(charger.Instance)]
 	stamp, err := chargerSession.Prepare(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The cut and the request share one bound, taken now.
+	ctx := managedStepContext(t)
 	cut, err := chargerSession.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
 	if err != nil {
 		t.Fatal(err)

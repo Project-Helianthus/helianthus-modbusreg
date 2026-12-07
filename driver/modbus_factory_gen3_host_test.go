@@ -26,19 +26,19 @@ func TestManagedChargerPublishesQualifiedCurrentOnHost(t *testing.T) {
 }
 
 func TestManagedChargerRegistersTheQualifiedSetting(t *testing.T) {
-	testManagedChargerHost(t, t.TempDir(), func(ctx context.Context, host *runtime.Runtime, factory gen3ReplayFactory, current chargerReplayState) {
+	testManagedChargerHost(t, t.TempDir(), func(host *runtime.Runtime, factory gen3ReplayFactory, current chargerReplayState) {
 		prior := chargerSettingRequest(t, current.cut, "8")
-		checkChargerSetting(t, ctx, current.start, current.endpoint, current.cut)
+		checkChargerSetting(t, current.start, current.endpoint, current.cut)
 
 		ref := life.Ref{Driver: modbusKind, Instance: "evse-east"}
 		status, err := host.Snapshot(ref)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := host.SetDesired(ctx, ref, life.MethodRestart, status.DesiredRevision); err != nil {
+		if _, err := host.SetDesired(managedStepContext(t), ref, life.MethodRestart, status.DesiredRevision); err != nil {
 			t.Fatal(err)
 		}
-		next := awaitChargerReplay(t, ctx, factory)
+		next := awaitChargerReplay(t, managedStepContext(t), factory)
 		if len(next.cut.SettingRoutes) != 1 {
 			t.Fatalf("restart did not register the fresh setting route: %+v", next.cut.SettingRoutes)
 		}
@@ -46,18 +46,18 @@ func TestManagedChargerRegistersTheQualifiedSetting(t *testing.T) {
 		if route := next.cut.SettingRoutes[0].Route; route.BindingID == prior.BindingID || route.SourceEpochID == prior.ExpectedSourceEpochID {
 			t.Fatalf("restart prior binding %s generation %s epoch %s, current route %+v", prior.BindingID, prior.ExpectedDriverGeneration, prior.ExpectedSourceEpochID, route)
 		}
-		result, err := next.start.session.ScopedOperations().Invoke(ctx, prior)
+		result, err := next.start.session.ScopedOperations().Invoke(managedStepContext(t), prior)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if result.Delivery != operation.DeliveryNotSent || next.endpoint.requests.Load() != before || next.endpoint.writes.Load() != 0 {
 			t.Fatalf("old generation reached the restarted endpoint: %+v", result)
 		}
-		checkChargerSetting(t, ctx, next.start, next.endpoint, next.cut)
+		checkChargerSetting(t, next.start, next.endpoint, next.cut)
 	})
 }
 
-type checkChargerRoute func(context.Context, *runtime.Runtime, gen3ReplayFactory, chargerReplayState)
+type checkChargerRoute func(*runtime.Runtime, gen3ReplayFactory, chargerReplayState)
 
 type chargerReplayState struct {
 	start     gen3ReplayStart
@@ -98,7 +98,7 @@ func testManagedChargerHost(t *testing.T, state string, setting checkChargerRout
 		if len(replay.cut.SettingRoutes) != 1 || string(replay.cut.SettingRoutes[0].Operation.ID) != "evse.operation.set_allocated_current" {
 			t.Fatalf("managed setting route missing: %+v", replay.cut.SettingRoutes)
 		}
-		setting(ctx, host, factory, replay)
+		setting(host, factory, replay)
 	} else if len(replay.cut.SettingRoutes) != 0 {
 		t.Fatalf("unqualified build exposed setting routes: %+v", replay.cut.SettingRoutes)
 	}
@@ -132,9 +132,9 @@ func awaitChargerReplay(t *testing.T, ctx context.Context, factory gen3ReplayFac
 	return chargerReplayState{start: start, endpoint: endpoint, cut: cut, resources: resources}
 }
 
-func checkChargerSetting(t *testing.T, ctx context.Context, start gen3ReplayStart, replay *gen3CurrentReplay, cut semdriver.SemanticCut) {
+func checkChargerSetting(t *testing.T, start gen3ReplayStart, replay *gen3CurrentReplay, cut semdriver.SemanticCut) {
 	t.Helper()
-	result := invokeChargerSetting(t, ctx, start.session, cut, "8")
+	result := invokeChargerSetting(t, managedStepContext(t), start.session, cut, "8")
 	if result.KernelOutcome != operation.OutcomeApplied {
 		t.Fatalf("qualified 8 A current setting: %+v, execution %+v", result, result.CompoundExecution)
 	}
@@ -142,6 +142,7 @@ func checkChargerSetting(t *testing.T, ctx context.Context, start gen3ReplayStar
 		t.Fatalf("expected one matching 8 A write, got %d at %d A", replay.writes.Load(), replay.allocated.Load())
 	}
 	start.instance.FenceWithdrawal()
+	ctx := managedStepContext(t)
 	cut, err := start.session.SemanticInput().Capture(ctx, semdriver.Filter{})
 	if err != nil {
 		t.Fatal(err)
