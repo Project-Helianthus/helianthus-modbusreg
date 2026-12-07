@@ -3,8 +3,7 @@
 The SunSpec phase-one standard-family profile is **qualified and default-enabled**.
 `NewSunSpecPhaseOneProfile` declares Common model 1 and integer inverter models
 101, 102, and 103. Qualification describes the standard-family profile, not a
-particular device or live installation. Detection does not require a Fronius
-flavor match.
+particular device or live installation.
 
 ## Discovery and compatibility
 
@@ -30,10 +29,9 @@ from a verified terminal chain with one consistent sample identity and an
 admitted three-phase monitoring decision. It retains the sample identity, raw
 words, ordered model occurrences, source views, wire chain, and capability
 decision. The Fronius inverter-family wrapper,
-`fronius.NewSunSpecQualificationObservation`, records a unique matching flavor
-as hardware test evidence. A missing flavor is recorded as not observed, even
-in the JSON evidence, and does not reject the admitted chain. An ambiguous
-match is rejected.
+`fronius.NewSunSpecQualificationObservation`, retains the same evidence.
+The Fronius card verifies the Common manufacturer and model, its ordered
+model chain, and the complete read replay independently of firmware.
 
 `PlanAllowlistedUnits` keeps a separate chain walk for each configured unit,
 including a meter on the same endpoint as an inverter. A listed 7xx or 8xx model

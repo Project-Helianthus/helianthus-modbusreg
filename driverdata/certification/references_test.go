@@ -299,14 +299,16 @@ func TestNewSetRejectsCategoryConflictAcrossDocuments(t *testing.T) {
 	}
 }
 
-func TestEveryMemberOfEveryEntryIsRequired(t *testing.T) {
+func TestRequiredMembersAndOptionalGapFlavor(t *testing.T) {
 	for index := range 7 {
 		for name := range entryAt(validTree(t), index) {
 			tree := validTree(t)
 			delete(entryAt(tree, index), name)
 			data, _ := json.Marshal(tree)
-			if _, err := Parse(data); err == nil {
-				t.Fatalf("entry %d accepted without %s", index, name)
+			_, err := Parse(data)
+			optional := name == "flavor" && entryAt(tree, index)["category"] == "gap"
+			if (err == nil) != optional {
+				t.Fatalf("entry %d without %s: optional=%t, error=%v", index, name, optional, err)
 			}
 		}
 	}
@@ -494,5 +496,13 @@ func TestCoverageOf(t *testing.T) {
 		if got := CoverageOf(test.firmware, test.release); got != test.want {
 			t.Fatalf("%+v %q: %s, want %s", test.firmware, test.release, got, test.want)
 		}
+	}
+}
+
+func TestGapFlavorMustBeNonemptyWhenPresent(t *testing.T) {
+	for _, value := range []any{"", nil, 12} {
+		tree := validTree(t)
+		entryAt(tree, 4)["flavor"] = value
+		wantFinding(t, tree, ReasonInvalidValue, 4, "flavor")
 	}
 }

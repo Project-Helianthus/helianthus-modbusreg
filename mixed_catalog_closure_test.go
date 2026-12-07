@@ -11,7 +11,6 @@ import (
 
 	reg "github.com/Project-Helianthus/helianthus-modbusreg"
 	"github.com/Project-Helianthus/helianthus-modbusreg/detection"
-	"github.com/Project-Helianthus/helianthus-modbusreg/fronius"
 	"github.com/Project-Helianthus/helianthus-modbusreg/profiles"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 )
@@ -38,11 +37,6 @@ type mixedCatalogClosure struct {
 		ActivationMutation                bool     `json:"activation_mutation"`
 		EligibleProfileRequirements       []string `json:"eligible_profile_requirements"`
 		PrimaryProfileIDs                 []string `json:"primary_profile_ids"`
-		PostPrimaryFlavors                []struct {
-			ID               string `json:"id"`
-			PrimaryProfileID string `json:"primary_profile_id"`
-			MaySelectPrimary bool   `json:"may_select_primary"`
-		} `json:"post_primary_flavors"`
 	} `json:"selection"`
 	Participants []struct {
 		ID              string `json:"id"`
@@ -101,11 +95,7 @@ func TestMixedCatalogClosurePinsParticipantsAndFailClosedPolicy(t *testing.T) {
 		closure.Selection.ImplicitPriority || !closure.Selection.SelectionIsStateless ||
 		closure.Selection.ActivationMutation ||
 		!reflect.DeepEqual(closure.Selection.EligibleProfileRequirements, wantRequirements) ||
-		!reflect.DeepEqual(closure.Selection.PrimaryProfileIDs, wantPrimaryIDs) ||
-		len(closure.Selection.PostPrimaryFlavors) != 1 ||
-		closure.Selection.PostPrimaryFlavors[0].ID != "fronius.gen24" ||
-		closure.Selection.PostPrimaryFlavors[0].PrimaryProfileID != "sunspec.direct-inverter" ||
-		closure.Selection.PostPrimaryFlavors[0].MaySelectPrimary {
+		!reflect.DeepEqual(closure.Selection.PrimaryProfileIDs, wantPrimaryIDs) {
 		t.Fatalf("unexpected selection policy: %#v", closure.Selection)
 	}
 
@@ -113,7 +103,6 @@ func TestMixedCatalogClosurePinsParticipantsAndFailClosedPolicy(t *testing.T) {
 		id, role, disposition, runtimeIdentity, dispositionFile string
 	}{
 		{"sunspec.direct-inverter", "PRIMARY", "CONDITIONAL_CAPABILITY", sunspec.ThreePhaseMonitoringCapabilityID, ""},
-		{"fronius.gen24", "POST_PRIMARY_FLAVOR", "QUALIFIED_FLAVOR_CLASSIFICATION", fronius.SunSpecFroniusObservedFlavorID + "," + fronius.SunSpecFroniusObservedFlavorV11ID, ""},
 		{"growatt.direct-inverter", "PRIMARY_CANDIDATE", "OFFLINE_IDENTITY_ADMITTED", profiles.GrowattProtocolIIRuntimeIdentity, "profiles/vendors/growatt/disposition.json"},
 		{"huawei.smartlogger", "PRIMARY_CANDIDATE", "NO_ADMISSIBLE_PROFILE", "", "profiles/vendors/huawei/smartlogger-disposition.json"},
 		{"huawei.sdongle", "PRIMARY_CANDIDATE", "PRE_LIVE_INSUFFICIENT_EVIDENCE", "", "profiles/vendors/huawei/sdongle-disposition.json"},

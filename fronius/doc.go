@@ -1,6 +1,5 @@
 // Package fronius owns the Fronius overlay of the SunSpec standard family:
-// the observed SunSpec flavor definitions, their evaluation and exact
-// selection over a terminal chain snapshot, the documentary qualification card
+// the Common identity and wire-chain evaluator, the documentary qualification card
 // and the qualification observation it derives, the retained commit of
 // qualified observations, and the offline provider cycle with its provider
 // port.

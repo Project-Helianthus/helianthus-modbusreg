@@ -11,7 +11,6 @@ import (
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
 	references "github.com/Project-Helianthus/helianthus-modbusreg/driverdata/certification"
-	"github.com/Project-Helianthus/helianthus-modbusreg/fronius"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -62,17 +61,6 @@ func (r *run) sunSpec() error {
 	return nil
 }
 
-func (r *run) level(snapshot sunspec.ChainSnapshot) string {
-	reg, err := r.registry(sunspec.ModelsRevisionV1)
-	if err != nil {
-		return ""
-	}
-	if decision, ok := fronius.SelectObservedFlavor(reg, snapshot).Decision(); ok {
-		return decision.FlavorID()
-	}
-	return ""
-}
-
 func (r *run) unit(u SunSpecUnit) error {
 	if err := r.members(u); err != nil {
 		return err
@@ -82,7 +70,6 @@ func (r *run) unit(u SunSpecUnit) error {
 		r.out.Decisions = append(r.out.Decisions, Decision{Unit: u.Unit, Capability: "chain", Reason: "invalid_chain"})
 		return nil
 	}
-	level := r.level(u.Snapshot)
 	bySegment := map[uint32][]sunspec.CapabilityDecision{}
 	var order []uint32
 	for _, d := range decisions {
@@ -95,19 +82,14 @@ func (r *run) unit(u SunSpecUnit) error {
 		}
 		bySegment[common] = append(bySegment[common], d)
 		if isPVProfile(d) {
-			r.decision(u.Unit, common, d, level)
+			r.decision(u.Unit, common, d)
 		}
 	}
-	occurrences := u.Snapshot.Occurrences()
 	for _, common := range order {
 		if common == 0 {
 			continue
 		}
-		flavor := ""
-		if len(occurrences) > 0 && occurrences[0].Ordinal == common {
-			flavor = level
-		}
-		if err := r.device(u.Unit, bySegment[common], flavor); err != nil {
+		if err := r.device(u.Unit, bySegment[common]); err != nil {
 			return err
 		}
 	}
@@ -124,8 +106,8 @@ func isPVProfile(d sunspec.CapabilityDecision) bool {
 
 // decision records the capability decision of one source. A block before the
 // first Common model has no device to attribute to and says so.
-func (r *run) decision(unit uint8, common uint32, d sunspec.CapabilityDecision, level string) {
-	rec := Decision{Unit: unit, Common: common, Capability: d.ProfileID(), Go: d.Admitted(), Reason: string(d.Reason()), Level: level}
+func (r *run) decision(unit uint8, common uint32, d sunspec.CapabilityDecision) {
+	rec := Decision{Unit: unit, Common: common, Capability: d.ProfileID(), Go: d.Admitted(), Reason: string(d.Reason())}
 	if src, ok := d.SourceOccurrence(); ok {
 		rec.Source, rec.Model = src.Ordinal, src.ModelID()
 	}
@@ -185,7 +167,7 @@ func sourceModel(d sunspec.CapabilityDecision) uint16 {
 	return src.ModelID()
 }
 
-func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision, flavor string) error {
+func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision) error {
 	common, _ := ds[0].CommonOccurrence()
 	var inverters, ders []sunspec.CapabilityDecision
 	pvDevice := false
@@ -219,7 +201,8 @@ func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision, flavor string)
 	if err == nil && mn != "" && md != "" {
 		firmware, _ := decoded.TextFact("device.version")
 		driverID := string(r.p.cfg.Driver)
-		if mn == "Fronius" && strings.HasPrefix(flavor, "sunspec.flavor.fronius.") {
+		flavor := ""
+		if mn == "Fronius" && md == "Symo GEN24 10.0" {
 			driverID = "sunspec-fronius-pv"
 		} else {
 			flavor = ds[0].ProfileID()

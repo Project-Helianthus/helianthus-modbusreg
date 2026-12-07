@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Project-Helianthus/helianthus-modbusreg/fronius"
+	references "github.com/Project-Helianthus/helianthus-modbusreg/driverdata/certification"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
@@ -15,7 +15,7 @@ func zeros(model, length uint16) []uint16 {
 	return b
 }
 
-// froniusBlocks is the observed model chain of the recorded flavor, with the
+// froniusBlocks is the Fronius chain with model 123, with the
 // Common model of the given firmware.
 func froniusBlocks(t *testing.T, manufacturer, firmware string) [][]uint16 {
 	t.Helper()
@@ -56,28 +56,14 @@ func TestACapabilityAdmittedChainPublishesTheSameFactsForAnyManufacturer(t *test
 	if len(shape(fr)) == 0 || !reflect.DeepEqual(shape(fr), shape(other)) {
 		t.Fatalf("manufacturer changed the facts:\n%v\n%v", shape(fr), shape(other))
 	}
-	level := func(p Publication) string {
-		for _, d := range p.Decisions {
-			if d.Capability == "sunspec.inverter.monitoring" {
-				if !d.Go {
-					t.Fatalf("decision %+v", d)
-				}
-				return d.Level
-			}
-		}
-		t.Fatal("no inverter decision")
-		return ""
-	}
-	if got := level(fr); got != fronius.SunSpecFroniusObservedFlavorV11ID {
-		t.Fatalf("recorded flavor level %q", got)
-	}
-	if got := level(other); got != "" {
-		t.Fatalf("level %q for a chain that is not Fronius", got)
-	}
-	// a Fronius chain at an unrecorded firmware publishes; the level is empty and decides nothing
 	unrecorded := publish(t, testConfig(), Input{SunSpec: []SunSpecUnit{{Unit: 1, Snapshot: chain(t, 1, froniusBlocks(t, "Fronius", "9.9.9-9")...)}}})
-	if !reflect.DeepEqual(shape(fr), shape(unrecorded)) || level(unrecorded) != "" {
+	if !reflect.DeepEqual(shape(fr), shape(unrecorded)) {
 		t.Fatal("an unrecorded firmware changed what is published")
+	}
+	if len(unrecorded.sunSpecAccuracy) != 1 || unrecorded.sunSpecAccuracy[0].Device != (references.Query{
+		Driver: "sunspec-fronius-pv", Vendor: "Fronius", Model: "Symo GEN24 10.0", Firmware: "9.9.9-9",
+	}) {
+		t.Fatalf("unexpected certification target: %+v", unrecorded.sunSpecAccuracy)
 	}
 }
 

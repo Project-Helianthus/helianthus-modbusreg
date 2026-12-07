@@ -27,8 +27,9 @@ may describe a new attempt, but can never bypass the exact card at commit.
 `SunSpecQualificationObservation`, never a caller success flag. It obtains the
 retained replay and calls the existing card's `Qualify`. Replay must produce the
 same complete observation; every source view must agree with the active key
-and poll/deadline identity. Existing card bounds and exact applicability stay
-unchanged. Validation and publication hold the same mutex as Begin, Fail,
+and poll/deadline identity. The card checks its read bounds, Common identity,
+and ordered wire chain across firmware releases. Validation and publication
+hold the same mutex as Begin, Fail,
 Cancel and View. The context is checked again after replay, before publication.
 A successful commit closes the token and atomically replaces the envelope.
 
@@ -42,7 +43,7 @@ publication is rejected; if Commit wins, its completed envelope remains history.
 
 Starting another attempt under the same key marks the previous envelope stale.
 Failure or cancellation keeps that envelope, its original attempt, commit age,
-raw words, ordered occurrences, source spans, capability and flavor unchanged.
+raw words, ordered occurrences, source spans, and capability unchanged.
 A successful envelope's `CommittedAt` is a local commit instant, not a capture
 time or a freshness policy. The caller may apply a stricter age policy. Fresh
 here means only latest-attempt success, never operational freshness.
@@ -61,14 +62,11 @@ Changing the key during B makes A permanently unavailable to this store.
 | Hypothesis | Later composition can explicitly call this API and project identical envelopes through MCP and GraphQL | No integration or consumer parity acceptance yet |
 | Unknown | Device behavior, operational age policy, restart recovery and downstream projection behavior | No runtime or hardware acceptance |
 
-This component performs no acquisition, planning, flavor selection, polling,
+This component performs no acquisition, planning, polling,
 transport registration, discovery, semantic promotion or gateway integration.
-It preserves existing native authorization-scope provenance without adding an
-authentication, authorization, principal or permission check. The existing card
-still grants no automatic runtime admission or write authority. Existing eBUS
-MCP behavior is untouched; later consumer integration must preserve MCP and
-GraphQL parity and make any projection loss explicit. eeBUS binding stays
-with its driver owner.
+It preserves native authorization-scope provenance. Later consumer integration
+must preserve MCP and GraphQL parity and make any projection loss explicit.
+eeBUS binding stays with its driver owner.
 
 The docs-modbus companion
 `architecture/fronius-retained-commit-implementation.md` must describe the

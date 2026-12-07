@@ -5,9 +5,8 @@
 checks each file against the contract ``helianthus.semreg.certification-references/v1``
 and prints the first failure of a file as one stable reason, the zero-based entry
 index and the member when one is named. With ``--mutation-check`` each file must
-be valid, and a temporary copy is then changed once per field of each entry
-(the field removed) and once per entry (``source`` set to another value); the
-validator must fail every copy. Exit status 0 when every file holds, 1 otherwise.
+be valid. Each mutation removes a required field, empties a gap flavor, or
+changes an entry source. The validator must fail every mutated copy. Exit status 0 when every file holds, 1 otherwise.
 The script reads no network and imports nothing from the repository.
 """
 import copy
@@ -149,7 +148,7 @@ def check_members(entry):
         return "unknown_member", extra[0]
     if category == "unavailable" and not is_text(entry.get("refusal")):
         return "refusal_missing", "refusal"
-    missing = [name for name in allowed if name not in entry]
+    missing = [name for name in allowed if name not in entry and not (category == "gap" and name == "flavor")]
     return ("missing_member", missing[0]) if missing else None
 
 
@@ -216,7 +215,7 @@ def check_categories(entries):
     """Reject two entries of different categories for one driver, vendor, flavor, model and firmware."""
     seen = {}
     for index, entry in enumerate(entries):
-        key = json.dumps([entry[name] for name in IDENTITY], sort_keys=True)
+        key = json.dumps([entry.get(name) for name in IDENTITY], sort_keys=True)
         if key in seen and seen[key] != entry["category"]:
             raise FailureError("category_conflict", index)
         seen.setdefault(key, entry["category"])
@@ -248,12 +247,16 @@ def validate_file(path):
 
 
 def mutations(document):
-    """Yield a label and a changed copy per entry field removed and per entry source changed."""
+    """Yield each required-member removal, gap flavor violation and source change."""
     for index, entry in enumerate(document["entries"]):
         for name in entry:
             changed = copy.deepcopy(document)
-            del changed["entries"][index][name]
-            yield f"entry {index}: remove {name}", changed
+            if entry["category"] == "gap" and name == "flavor":
+                changed["entries"][index][name] = ""
+                yield f"entry {index}: empty {name}", changed
+            else:
+                del changed["entries"][index][name]
+                yield f"entry {index}: remove {name}", changed
         changed = copy.deepcopy(document)
         changed["entries"][index]["source"] = "device"
         yield f"entry {index}: source set to device", changed

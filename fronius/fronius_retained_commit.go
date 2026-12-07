@@ -214,7 +214,6 @@ func (s *RetainedCommit) View() RetainedView {
 
 func cloneFroniusRetainedObservation(o SunSpecQualificationObservation) SunSpecQualificationObservation {
 	o.capability = o.Capability()
-	o.flavor = o.Flavor()
 	o.chain = o.Chain()
 	o.snapshot = cloneSunSpecQualificationSnapshot(o.snapshot)
 	return o

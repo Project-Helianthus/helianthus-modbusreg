@@ -14,13 +14,12 @@ import (
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 )
 
-func TestFroniusQualificationCardPinsBoundedReadOnlyObservedFlavor(t *testing.T) {
+func TestFroniusQualificationCardPinsBoundedReadOnlyAcquisition(t *testing.T) {
 	card := NewSunSpecFroniusQualificationCard()
 	if card.ID() != SunSpecFroniusQualificationCardID ||
-		card.FlavorID() != SunSpecFroniusObservedFlavorV11ID ||
 		card.SchemaRevision() != sunspec.ModelsRevisionV1 ||
 		card.Manufacturer() != "Fronius" || card.Model() != "Symo GEN24 10.0" ||
-		card.Firmware() != "1.41.11-1" || card.UnitID() != 1 ||
+		card.UnitID() != 1 ||
 		card.Function() != modbusreg.FunctionReadHoldingRegisters || !card.ReadOnly() {
 		t.Fatalf("unexpected qualification card: %#v", card)
 	}
@@ -44,7 +43,7 @@ func TestFroniusQualificationCardPinsBoundedReadOnlyObservedFlavor(t *testing.T)
 	}
 	got := card.ExpectedChain()
 	got[0] = sunspec.WireKey{}
-	if !reflect.DeepEqual(card.ExpectedChain(), froniusObservedChainV11) {
+	if !reflect.DeepEqual(card.ExpectedChain(), froniusChainWithModel123) {
 		t.Fatal("expected chain leaked mutation")
 	}
 	base := card.BaseCandidates()
@@ -57,7 +56,7 @@ func TestFroniusQualificationCardPinsBoundedReadOnlyObservedFlavor(t *testing.T)
 func TestFroniusQualificationCardReplaysCompleteSourceBackedChain(t *testing.T) {
 	registry := sunspecfixture.Registry(t)
 	card := NewSunSpecFroniusQualificationCard()
-	raw := sunspecfixture.RawWords(froniusObservedSnapshotV11(t, registry, "Fronius", "Symo GEN24 10.0", "1.41.11-1").Occurrences())
+	raw := sunspecfixture.RawWords(froniusSnapshotWithModel123(t, registry, "Fronius", "Symo GEN24 10.0", "synthetic-next").Occurrences())
 	snapshot, err := replayFroniusQualificationCard(t, card, registry, raw)
 	if err != nil {
 		t.Fatalf("complete replay: %v", err)
@@ -66,8 +65,8 @@ func TestFroniusQualificationCardReplaysCompleteSourceBackedChain(t *testing.T) 
 	if err != nil {
 		t.Fatalf("Qualify: %v", err)
 	}
-	if !observation.Capability().Admitted() || observation.Flavor().FlavorID() != SunSpecFroniusObservedFlavorV11ID {
-		t.Fatalf("capability=%#v flavor=%#v", observation.Capability(), observation.Flavor())
+	if !observation.Capability().Admitted() {
+		t.Fatalf("capability=%#v", observation.Capability())
 	}
 	if len(observation.RawWords()) != len(raw) || len(observation.SourceViews()) <= len(observation.Occurrences()) {
 		t.Fatalf("raw=%d views=%d occurrences=%d", len(observation.RawWords()), len(observation.SourceViews()), len(observation.Occurrences()))
@@ -87,7 +86,7 @@ func TestFroniusQualificationCardReplaysCompleteSourceBackedChain(t *testing.T) 
 func TestFroniusQualificationCardCompleteChainNegativeControls(t *testing.T) {
 	registry := sunspecfixture.Registry(t)
 	card := NewSunSpecFroniusQualificationCard()
-	baseOccurrences := froniusObservedSnapshotV11(t, registry, "Fronius", "Symo GEN24 10.0", "1.41.11-1").Occurrences()
+	baseOccurrences := froniusSnapshotWithModel123(t, registry, "Fronius", "Symo GEN24 10.0", "1.41.11-1").Occurrences()
 
 	unknown := append([]sunspec.Occurrence(nil), baseOccurrences...)
 	unknown = append(unknown[:2], append([]sunspec.Occurrence{rawOccurrence(t, registry, 65000, 2, []uint16{0x1234, 0x5678})}, unknown[2:]...)...)
@@ -97,8 +96,9 @@ func TestFroniusQualificationCardCompleteChainNegativeControls(t *testing.T) {
 	unsupportedLength[2] = rawOccurrence(t, registry, 120, 27, make([]uint16, 27))
 	sentinel := append([]sunspec.Occurrence(nil), baseOccurrences...)
 	sentinel[1] = sunspecfixture.InverterOccurrence(t, registry, 113, map[string][]uint16{"W": {uint16(math.Float32bits(float32(math.NaN())) >> 16), uint16(math.Float32bits(float32(math.NaN())))}}, 2)
-	vendorNegative := froniusObservedSnapshotV11(t, registry, "Other", "Symo GEN24 10.0", "1.41.11-1").Occurrences()
-	firmwareNegative := froniusObservedSnapshotV11(t, registry, "Fronius", "Symo GEN24 10.0", "1.41.11-2").Occurrences()
+	vendorNegative := froniusSnapshotWithModel123(t, registry, "Other", "Symo GEN24 10.0", "1.41.11-1").Occurrences()
+
+	withoutModel123 := froniusSnapshotWithoutModel123(t, registry, "Fronius", "Symo GEN24 10.0", "synthetic-next").Occurrences()
 
 	tests := []struct {
 		name                string
@@ -112,7 +112,7 @@ func TestFroniusQualificationCardCompleteChainNegativeControls(t *testing.T) {
 		{"unsupported length retained", unsupportedLength, true, sunspec.ChainDispositionUnsupportedLength, 120},
 		{"required sentinel rejected", sentinel, false, "", 0},
 		{"vendor negative", vendorNegative, true, "", 0},
-		{"firmware negative", firmwareNegative, true, "", 0},
+		{"missing model 123", withoutModel123, true, "", 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -124,7 +124,7 @@ func TestFroniusQualificationCardCompleteChainNegativeControls(t *testing.T) {
 				t.Fatalf("generic capability admitted=%t want=%t", admitted, tc.capabilityAdmitted)
 			}
 			if _, err := card.Qualify(registry, snapshot); err == nil {
-				t.Fatal("negative control qualified exact observed flavor")
+				t.Fatal("negative control qualified an invalid card replay")
 			}
 			if tc.retainedModel != 0 {
 				matches := snapshot.ByModelID(tc.retainedModel)
@@ -157,7 +157,7 @@ func TestFroniusQualificationCardCompleteChainNegativeControls(t *testing.T) {
 func TestFroniusQualificationCardRejectsWrongAndExtraBaseAcquisition(t *testing.T) {
 	registry := sunspecfixture.Registry(t)
 	card := NewSunSpecFroniusQualificationCard()
-	raw := sunspecfixture.RawWords(froniusObservedSnapshotV11(t, registry, "Fronius", "Symo GEN24 10.0", "1.41.11-1").Occurrences())
+	raw := sunspecfixture.RawWords(froniusSnapshotWithModel123(t, registry, "Fronius", "Symo GEN24 10.0", "1.41.11-1").Occurrences())
 
 	for _, tc := range []struct {
 		name         string
@@ -207,7 +207,7 @@ func TestFroniusQualificationCardRejectsMalformedLengthMissingChunkAndWrongUnit(
 		t.Fatal("malformed zero length did not terminally fail closed")
 	}
 
-	raw := sunspecfixture.RawWords(froniusObservedSnapshotV11(t, registry, "Fronius", "Symo GEN24 10.0", "1.41.11-1").Occurrences())
+	raw := sunspecfixture.RawWords(froniusSnapshotWithModel123(t, registry, "Fronius", "Symo GEN24 10.0", "1.41.11-1").Occurrences())
 	partial := raw[:len(raw)-20]
 	snapshot, err := replayFroniusQualificationCard(t, card, registry, partial)
 	if err != nil {
@@ -235,7 +235,7 @@ func TestFroniusQualificationCardSanitizedExpectedResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, forbidden := range []string{"live_qualified", "support_claim", "automatic_runtime_admission", "write_authority"} {
+	for _, forbidden := range []string{"flavor_id", "flavor_version", "firmware", "live_qualified", "support_claim", "automatic_runtime_admission", "write_authority"} {
 		if bytes.Contains(encoded, []byte(`"`+forbidden+`"`)) {
 			t.Fatalf("expected result contains %s", forbidden)
 		}
@@ -290,10 +290,10 @@ func TestFroniusModel160PointsJoinTheCandidateList(t *testing.T) {
 			t.Fatalf("%s is in a qualification list", id)
 		}
 	}
-	if !reflect.DeepEqual(card.ExpectedChain(), froniusObservedChainV11) {
+	if !reflect.DeepEqual(card.ExpectedChain(), froniusChainWithModel123) {
 		t.Fatal("expected chain changed")
 	}
-	raw := sunspecfixture.RawWords(froniusObservedSnapshotV11(t, registry, "Fronius", "Symo GEN24 10.0", "1.41.11-1").Occurrences())
+	raw := sunspecfixture.RawWords(froniusSnapshotWithModel123(t, registry, "Fronius", "Symo GEN24 10.0", "1.41.11-1").Occurrences())
 	snapshot, err := replayFroniusQualificationCard(t, card, registry, raw)
 	if err != nil {
 		t.Fatalf("replay: %v", err)

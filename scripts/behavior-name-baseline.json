@@ -1062,11 +1062,6 @@
     },
     {
       "path": "fronius/fronius_provider_port_test.go",
-      "symbol": "i25Card",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/fronius_provider_port_test.go",
       "symbol": "i25Change",
       "category": "identifier"
     },
@@ -1083,11 +1078,6 @@
     {
       "path": "fronius/fronius_provider_port_test.go",
       "symbol": "i25Deadline",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/fronius_provider_port_test.go",
-      "symbol": "i25Definition",
       "category": "identifier"
     },
     {
@@ -8081,158 +8071,8 @@
       "category": "test"
     },
     {
-      "path": "fronius/sunspec_fronius.go",
-      "symbol": "EvaluateObservedFlavorV11",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius.go",
-      "symbol": "EvaluateObservedFlavorV12",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius.go",
-      "symbol": "SunSpecFroniusObservedFlavorV11ID",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius.go",
-      "symbol": "SunSpecFroniusObservedFlavorV12ID",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius.go",
-      "symbol": "froniusObservedChainV1",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius.go",
-      "symbol": "froniusObservedChainV11",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius.go",
-      "symbol": "froniusObservedChainV12",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius.go",
-      "symbol": "froniusObservedFlavorV1",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius.go",
-      "symbol": "froniusObservedFlavorV11",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius.go",
-      "symbol": "froniusObservedFlavorV12",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius_audit_test.go",
-      "symbol": "readFroniusV11Fixture",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius_flavor_v12_test.go",
-      "symbol": "TestFroniusObservedFlavorV12AdmitsTheCurrentExactTuple",
-      "category": "test"
-    },
-    {
-      "path": "fronius/sunspec_fronius_flavor_v12_test.go",
-      "symbol": "TestFroniusObservedFlavorV12FixtureIsExactAndNonActionable",
-      "category": "test"
-    },
-    {
-      "path": "fronius/sunspec_fronius_flavor_v12_test.go",
-      "symbol": "TestFroniusObservedFlavorV12IgnoresOptionsSerialAndDeviceAddress",
-      "category": "test"
-    },
-    {
-      "path": "fronius/sunspec_fronius_flavor_v12_test.go",
-      "symbol": "TestFroniusObservedFlavorV12VariesEveryIdentityField",
-      "category": "test"
-    },
-    {
-      "path": "fronius/sunspec_fronius_flavor_v12_test.go",
-      "symbol": "TestFroniusQualificationCardRemainsBoundToV11ForTheCurrentTuple",
-      "category": "test"
-    },
-    {
-      "path": "fronius/sunspec_fronius_flavor_v12_test.go",
-      "symbol": "TestSunSpecQualificationObservationAdmitsAndSerializesV12",
-      "category": "test"
-    },
-    {
-      "path": "fronius/sunspec_fronius_flavor_v12_test.go",
-      "symbol": "froniusObservedSnapshotV12",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius_flavor_v12_test.go",
-      "symbol": "froniusTestFirmwareV1",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius_flavor_v12_test.go",
-      "symbol": "froniusTestFirmwareV12",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius_flavor_v12_test.go",
-      "symbol": "sunspec_fronius_flavor_v12_test.go",
-      "category": "filename"
-    },
-    {
       "path": "fronius/sunspec_fronius_qualification_card.go",
       "symbol": "sunSpecFroniusQualificationResultV1",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius_test.go",
-      "symbol": "TestFroniusFlavorDecisionZeroValuePreservesV1Identity",
-      "category": "test"
-    },
-    {
-      "path": "fronius/sunspec_fronius_test.go",
-      "symbol": "TestFroniusObservedFlavorV11FixtureIsExactAndNonActionable",
-      "category": "test"
-    },
-    {
-      "path": "fronius/sunspec_fronius_test.go",
-      "symbol": "TestFroniusObservedFlavorV11MatchesOnlyTheModel123Chain",
-      "category": "test"
-    },
-    {
-      "path": "fronius/sunspec_fronius_test.go",
-      "symbol": "froniusObservedSnapshotV11",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius_test.go",
-      "symbol": "v1",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius_test.go",
-      "symbol": "v11",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius_test.go",
-      "symbol": "v11OnV1",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius_test.go",
-      "symbol": "v11Snapshot",
-      "category": "identifier"
-    },
-    {
-      "path": "fronius/sunspec_fronius_test.go",
-      "symbol": "v1Snapshot",
       "category": "identifier"
     },
     {
@@ -8539,11 +8379,6 @@
       "path": "sunspec_phase1_test.go",
       "symbol": "sunspec_phase1_test.go",
       "category": "filename"
-    },
-    {
-      "path": "fronius/sunspec_qualification_observation_test.go",
-      "symbol": "TestSunSpecQualificationObservationDerivesAndRetainsExactV11Evidence",
-      "category": "test"
     },
     {
       "path": "fronius/sunspec_qualification_observation_test.go",
@@ -10111,33 +9946,8 @@
       "category": "filename"
     },
     {
-      "path": "testdata/sunspec/chains/fronius_gen24_float_v1.json",
-      "symbol": "fronius_gen24_float_v1.json",
-      "category": "filename"
-    },
-    {
-      "path": "testdata/sunspec/chains/fronius_gen24_float_v1_1.json",
-      "symbol": "fronius_gen24_float_v1_1.json",
-      "category": "filename"
-    },
-    {
-      "path": "testdata/sunspec/chains/fronius_gen24_float_v1_2.json",
-      "symbol": "fronius_gen24_float_v1_2.json",
-      "category": "filename"
-    },
-    {
       "path": "testdata/sunspec/models/v1/model_160_n4.json",
       "symbol": "model_160_n4.json",
-      "category": "filename"
-    },
-    {
-      "path": "testdata/sunspec/qualification/fronius_gen24_float_v1_1.json",
-      "symbol": "fronius_gen24_float_v1_1.json",
-      "category": "filename"
-    },
-    {
-      "path": "testdata/sunspec/qualification/fronius_gen24_float_v1_1_expected.json",
-      "symbol": "fronius_gen24_float_v1_1_expected.json",
       "category": "filename"
     },
     {

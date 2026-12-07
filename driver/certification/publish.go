@@ -247,7 +247,8 @@ func covers(firmware references.Firmware, release string) bool {
 }
 
 func applies(entry references.Entry, device references.Query) bool {
-	return device.Model != "" && entry.Driver == device.Driver && entry.Vendor == device.Vendor &&
+	return device.Model != "" && (device.Flavor != "" || entry.Category == references.CategoryGap) &&
+		entry.Driver == device.Driver && entry.Vendor == device.Vendor &&
 		entry.Flavor == device.Flavor && entry.Model == device.Model && covers(entry.Firmware, device.Firmware)
 }
 

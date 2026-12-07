@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os"
 	"reflect"
 	"testing"
 
@@ -14,9 +13,8 @@ import (
 )
 
 // The qualification record is deliberately constructed from only a registry and
-// a completed capture.  In particular, neither a caller verdict nor a
-// caller-selected flavor is an input to the owner record.
-func TestSunSpecQualificationObservationDerivesAndRetainsExactV11Evidence(t *testing.T) {
+// a completed capture.
+func TestSunSpecQualificationObservationDerivesAndRetainsChainEvidence(t *testing.T) {
 	registry := sunspecfixture.Registry(t)
 	snapshot := qualificationSnapshot(t, registry)
 
@@ -26,9 +24,6 @@ func TestSunSpecQualificationObservationDerivesAndRetainsExactV11Evidence(t *tes
 	}
 	if !observation.Capability().Admitted() || observation.Capability().Reason() != sunspec.CapabilityReasonAdmitted {
 		t.Fatalf("capability=%#v", observation.Capability())
-	}
-	if !observation.Flavor().Matched() || observation.Flavor().FlavorID() != SunSpecFroniusObservedFlavorV11ID {
-		t.Fatalf("flavor=%#v", observation.Flavor())
 	}
 	wantChain := []sunspec.WireKey{{ModelID: 1, ModelLength: 65}, {ModelID: 113, ModelLength: 60}, {ModelID: 120, ModelLength: 26}, {ModelID: 121, ModelLength: 30}, {ModelID: 122, ModelLength: 44}, {ModelID: 123, ModelLength: 24}, {ModelID: 160, ModelLength: 88}, {ModelID: 124, ModelLength: 24}, {ModelID: sunspec.EndModelID, ModelLength: 0}}
 	if got := observation.Chain(); !reflect.DeepEqual(got, wantChain) {
@@ -91,26 +86,23 @@ func TestSunSpecQualificationObservationJSONGoldenAndBoundedReplay(t *testing.T)
 	if err != nil || !bytes.Equal(first, second) {
 		t.Fatalf("qualification JSON is not deterministic: %v", err)
 	}
-	if bytes.Contains(first, []byte("structural_candidate")) {
-		t.Fatal("V1 qualification JSON exposed private structural candidate metadata")
+	for _, member := range []string{"structural_candidate", "flavor_id", "flavor_reason", "flavor_version"} {
+		if bytes.Contains(first, []byte(`"`+member+`"`)) {
+			t.Fatalf("qualification JSON exposed %s", member)
+		}
 	}
-	fixture, err := os.ReadFile("../testdata/sunspec/qualification/fronius_gen24_float_v1_1.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var want qualificationObservationManifest
-	if err := json.Unmarshal(fixture, &want); err != nil {
-		t.Fatalf("unmarshal metadata manifest: %v", err)
+	want := qualificationObservationManifest{
+		Schema: sunSpecQualificationObservationSchema, CapabilityID: sunspec.ThreePhaseMonitoringCapabilityID,
+		CapabilityReason: sunspec.CapabilityReasonAdmitted, SampleID: "sunspec-6-700",
+		SampleIdentity: sampleIdentityDTO{PollGeneration: 6, DeadlineIdentity: 700},
+		Chain:          NewSunSpecFroniusQualificationCard().ExpectedChain(),
 	}
 	var got serializedQualificationObservation
 	if err := json.Unmarshal(first, &got); err != nil {
 		t.Fatalf("unmarshal qualification JSON: %v", err)
 	}
-	if got.Schema != want.Schema || got.CapabilityID != want.CapabilityID || got.CapabilityReason != want.CapabilityReason || got.FlavorID != want.FlavorID || got.FlavorReason != want.FlavorReason || got.SampleID != want.SampleID || got.SampleIdentity != want.SampleIdentity || !reflect.DeepEqual(got.Chain, want.Chain) {
+	if got.Schema != want.Schema || got.CapabilityID != want.CapabilityID || got.CapabilityReason != want.CapabilityReason || got.SampleID != want.SampleID || got.SampleIdentity != want.SampleIdentity || !reflect.DeepEqual(got.Chain, want.Chain) {
 		t.Fatalf("serialized metadata=%+v want=%+v", got.qualificationMetadata(), want)
-	}
-	if got.CapabilityReason != sunspec.CapabilityReasonAdmitted || got.FlavorReason != SunSpecFroniusFlavorReasonMatched {
-		t.Fatalf("serialized reasons capability=%q flavor=%q", got.CapabilityReason, got.FlavorReason)
 	}
 	if !reflect.DeepEqual(got.RawWords, observation.RawWords()) || len(got.Occurrences) != 8 || len(got.SourceViews) != len(observation.SourceViews()) {
 		t.Fatalf("serialized evidence raw=%d occurrences=%d source_views=%d", len(got.RawWords), len(got.Occurrences), len(got.SourceViews))
@@ -206,10 +198,8 @@ func TestSunSpecQualificationObservationRetainsCoalescedTCPProvenance(t *testing
 	if !observation.Capability().Admitted() ||
 		observation.Capability().Reason() != baseline.Capability().Reason() ||
 		observation.Capability().ProfileID() != baseline.Capability().ProfileID() ||
-		observation.Flavor().FlavorID() != SunSpecFroniusObservedFlavorV11ID ||
-		observation.Flavor().Reason() != baseline.Flavor().Reason() ||
 		!reflect.DeepEqual(observation.Chain(), baseline.Chain()) {
-		t.Fatalf("terminal qualification changed: capability=%#v flavor=%#v", observation.Capability(), observation.Flavor())
+		t.Fatalf("terminal qualification changed: capability=%#v", observation.Capability())
 	}
 	first, err := json.Marshal(observation)
 	if err != nil {
@@ -296,18 +286,14 @@ func TestSunSpecQualificationObservationFailsClosed(t *testing.T) {
 	valid := qualificationSnapshot(t, registry)
 
 	sourceAbsent := qualificationSnapshotWithOccurrences(t, registry, []sunspec.Occurrence{
-		sunspecfixture.CommonOccurrence(t, registry, froniusTestManufacturer, froniusTestModel, froniusTestFirmwareV1, 1),
+		sunspecfixture.CommonOccurrence(t, registry, "Fronius", "Symo GEN24 10.0", "synthetic-next", 1),
 	})
 	ambiguousSource := qualificationSnapshotWithOccurrences(t, registry, []sunspec.Occurrence{
-		sunspecfixture.CommonOccurrence(t, registry, froniusTestManufacturer, froniusTestModel, froniusTestFirmwareV1, 1),
+		sunspecfixture.CommonOccurrence(t, registry, "Fronius", "Symo GEN24 10.0", "synthetic-next", 1),
 		sunspecfixture.InverterOccurrence(t, registry, 113, nil, 2),
 		sunspecfixture.InverterOccurrence(t, registry, 103, nil, 3),
 	})
 
-	// The selector itself must remain fail-closed if future registry definitions overlap.
-	if selected := selectSunSpecFroniusFlavor([]SunSpecFroniusFlavorDecision{EvaluateObservedFlavorV11(registry, valid), EvaluateObservedFlavorV11(registry, valid)}); selected.Matched() || selected.Reason() != SunSpecFroniusFlavorSelectionReasonAmbiguousMatch {
-		t.Fatalf("ambiguous flavor selection=%#v", selected)
-	}
 	ambiguous := sunspecfixture.WithRecords(t, valid, func(records []modbusreg.LogicalViewRecord) []modbusreg.LogicalViewRecord {
 		records[1].DeadlineIdentity++
 		return records
@@ -344,12 +330,7 @@ func TestSunSpecQualificationObservationFailsClosed(t *testing.T) {
 	}
 }
 
-// Each case changes one field of an otherwise matched identity. Poll generation
-// and deadline identity are distinct, so a swap of those two fields fails.
-// Matching a flavor anyway means the check for the changed field was dropped.
-// Rejecting the chain means an admitted chain was still refused because no
-// flavor matched.
-func TestSunSpecQualificationObservationAdmitsChainWhenFlavorIsNotObserved(t *testing.T) {
+func TestSunSpecQualificationObservationRetainsAdmittedChainsWithOtherGeometry(t *testing.T) {
 	registry := sunspecfixture.Registry(t)
 	matched := qualificationSnapshot(t, registry)
 	unknownOccurrence := sunspecfixture.Occurrence(t, registry, []uint16{999, 1, 7}, 9)
@@ -368,11 +349,9 @@ func TestSunSpecQualificationObservationAdmitsChainWhenFlavorIsNotObserved(t *te
 		poll, deadline uint64
 		snapshot       sunspec.ChainSnapshot
 	}{
-		{name: "manufacturer", poll: 41, deadline: 42, snapshot: withQualificationIdentity(t, qualificationSnapshotWithCommonIdentity(t, registry, "Synthetic", froniusTestModel, froniusTestFirmwareV1), 41, 42)},
-		{name: "model", poll: 43, deadline: 44, snapshot: withQualificationIdentity(t, qualificationSnapshotWithCommonIdentity(t, registry, froniusTestManufacturer, "Public", froniusTestFirmwareV1), 43, 44)},
-		{name: "firmware", poll: 45, deadline: 46, snapshot: withQualificationIdentity(t, qualificationSnapshotWithCommonIdentity(t, registry, froniusTestManufacturer, froniusTestModel, "1.41.11-2"), 45, 46)},
+
 		{name: "chain", poll: 47, deadline: 48, snapshot: withQualificationIdentity(t, qualificationSnapshotWithOccurrences(t, registry, []sunspec.Occurrence{
-			sunspecfixture.CommonOccurrence(t, registry, froniusTestManufacturer, froniusTestModel, froniusTestFirmwareV1, 1),
+			sunspecfixture.CommonOccurrence(t, registry, "Fronius", "Symo GEN24 10.0", "synthetic-next", 1),
 			sunspecfixture.InverterOccurrence(t, registry, 113, nil, 2),
 		}), 47, 48)},
 		{name: "unknown model", poll: 49, deadline: 50, snapshot: withQualificationIdentity(t, qualificationSnapshotWithOccurrences(t, registry, append(matched.Occurrences(), unknownOccurrence)), 49, 50)},
@@ -380,12 +359,12 @@ func TestSunSpecQualificationObservationAdmitsChainWhenFlavorIsNotObserved(t *te
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assertNotObservedObservation(t, registry, tc.snapshot, tc.poll, tc.deadline)
+			assertQualificationObservation(t, registry, tc.snapshot, tc.poll, tc.deadline)
 		})
 	}
 }
 
-func assertNotObservedObservation(t *testing.T, registry sunspec.DecoderRegistry, snapshot sunspec.ChainSnapshot, poll, deadline uint64) {
+func assertQualificationObservation(t *testing.T, registry sunspec.DecoderRegistry, snapshot sunspec.ChainSnapshot, poll, deadline uint64) {
 	t.Helper()
 	base, err := sunspec.NewObservation(registry, snapshot)
 	if err != nil {
@@ -398,10 +377,7 @@ func assertNotObservedObservation(t *testing.T, registry sunspec.DecoderRegistry
 	if !observation.Capability().Admitted() || observation.Capability().Reason() != sunspec.CapabilityReasonAdmitted || observation.Capability().ProfileID() != sunspec.ThreePhaseMonitoringCapabilityID || len(observation.Capability().Facts()) < len(sunspec.ThreePhaseMonitoringFieldIDs()) {
 		t.Fatalf("capability=%#v facts=%d", observation.Capability(), len(observation.Capability().Facts()))
 	}
-	flavor := observation.Flavor()
-	if flavor.Matched() || flavor.Reason() != SunSpecFroniusFlavorReason("NOT_OBSERVED") || flavor.FlavorID() != "sunspec.flavor.not_observed" || supportedSunSpecQualificationFlavorID(flavor.FlavorID()) || len(flavor.Chain()) != 0 || len(flavor.SourceViews()) != 0 {
-		t.Fatalf("flavor id=%q reason=%q matched=%t chain=%d views=%d", flavor.FlavorID(), flavor.Reason(), flavor.Matched(), len(flavor.Chain()), len(flavor.SourceViews()))
-	}
+
 	if observation.SampleID() != base.SampleID() || observation.SampleID() != fmt.Sprintf("sunspec-%d-%d", poll, deadline) {
 		t.Fatalf("sample id=%q base=%q", observation.SampleID(), base.SampleID())
 	}
@@ -412,10 +388,10 @@ func assertNotObservedObservation(t *testing.T, registry sunspec.DecoderRegistry
 	if !reflect.DeepEqual(observation.Chain(), base.Chain()) || !reflect.DeepEqual(observation.RawWords(), base.RawWords()) || !reflect.DeepEqual(observation.Occurrences(), base.Occurrences()) || !reflect.DeepEqual(observation.SourceViews(), base.SourceViews()) {
 		t.Fatal("qualification observation did not retain the vendor-neutral observation")
 	}
-	assertNotObservedQualificationJSON(t, observation, poll, deadline)
+	assertQualificationObservationJSON(t, observation, poll, deadline)
 }
 
-func assertNotObservedQualificationJSON(t *testing.T, observation SunSpecQualificationObservation, poll, deadline uint64) {
+func assertQualificationObservationJSON(t *testing.T, observation SunSpecQualificationObservation, poll, deadline uint64) {
 	t.Helper()
 	first, err := json.Marshal(observation)
 	if err != nil {
@@ -429,8 +405,8 @@ func assertNotObservedQualificationJSON(t *testing.T, observation SunSpecQualifi
 	if err := json.Unmarshal(first, &got); err != nil {
 		t.Fatalf("unmarshal qualification JSON: %v", err)
 	}
-	if got.Schema != sunSpecQualificationObservationSchema || got.CapabilityReason != sunspec.CapabilityReasonAdmitted || got.CapabilityID != observation.Capability().ProfileID() || got.FlavorReason != SunSpecFroniusFlavorReason("NOT_OBSERVED") || got.FlavorID != "sunspec.flavor.not_observed" || got.SampleID != fmt.Sprintf("sunspec-%d-%d", poll, deadline) || got.SampleIdentity.PollGeneration != poll || got.SampleIdentity.DeadlineIdentity != deadline || !reflect.DeepEqual(got.Chain, observation.Chain()) || !reflect.DeepEqual(got.RawWords, observation.RawWords()) {
-		t.Fatalf("serialized observation schema=%s capability=%s/%s flavor=%s/%s sample=%s identity=%+v", got.Schema, got.CapabilityID, got.CapabilityReason, got.FlavorID, got.FlavorReason, got.SampleID, got.SampleIdentity)
+	if got.Schema != sunSpecQualificationObservationSchema || got.CapabilityReason != sunspec.CapabilityReasonAdmitted || got.CapabilityID != observation.Capability().ProfileID() || got.SampleID != fmt.Sprintf("sunspec-%d-%d", poll, deadline) || got.SampleIdentity.PollGeneration != poll || got.SampleIdentity.DeadlineIdentity != deadline || !reflect.DeepEqual(got.Chain, observation.Chain()) || !reflect.DeepEqual(got.RawWords, observation.RawWords()) {
+		t.Fatalf("serialized observation schema=%s capability=%s/%s sample=%s identity=%+v", got.Schema, got.CapabilityID, got.CapabilityReason, got.SampleID, got.SampleIdentity)
 	}
 	if len(got.Occurrences) != len(observation.Occurrences()) || len(got.SourceViews) != len(observation.SourceViews()) || len(got.Occurrences) == 0 || len(got.SourceViews) == 0 {
 		t.Fatalf("serialized evidence occurrences=%d source_views=%d", len(got.Occurrences), len(got.SourceViews))
@@ -453,13 +429,6 @@ func assertNotObservedQualificationJSON(t *testing.T, observation SunSpecQualifi
 	}
 }
 
-func qualificationSnapshotWithCommonIdentity(t *testing.T, registry sunspec.DecoderRegistry, manufacturer, model, firmware string) sunspec.ChainSnapshot {
-	t.Helper()
-	occurrences := qualificationSnapshot(t, registry).Occurrences()
-	occurrences[0] = sunspecfixture.CommonOccurrence(t, registry, manufacturer, model, firmware, 1)
-	return qualificationSnapshotWithOccurrences(t, registry, occurrences)
-}
-
 func withQualificationIdentity(t *testing.T, snapshot sunspec.ChainSnapshot, poll, deadline uint64) sunspec.ChainSnapshot {
 	t.Helper()
 	return sunspecfixture.WithRecords(t, snapshot, func(records []modbusreg.LogicalViewRecord) []modbusreg.LogicalViewRecord {
@@ -473,19 +442,17 @@ func withQualificationIdentity(t *testing.T, snapshot sunspec.ChainSnapshot, pol
 
 func qualificationSnapshot(t *testing.T, registry sunspec.DecoderRegistry) sunspec.ChainSnapshot {
 	t.Helper()
-	v11 := froniusObservedSnapshotV11(t, registry, "Fronius", "Symo GEN24 10.0", "1.41.11-1")
+	v11 := froniusSnapshotWithModel123(t, registry, "Fronius", "Symo GEN24 10.0", "1.41.11-1")
 	return qualificationSnapshotWithOccurrences(t, registry, v11.Occurrences())
 }
 
 type qualificationObservationManifest struct {
-	Schema           string                     `json:"schema"`
-	CapabilityID     string                     `json:"capability_id"`
-	CapabilityReason sunspec.CapabilityReason   `json:"capability_reason"`
-	FlavorID         string                     `json:"flavor_id"`
-	FlavorReason     SunSpecFroniusFlavorReason `json:"flavor_reason"`
-	SampleID         string                     `json:"sample_id"`
-	SampleIdentity   sampleIdentityDTO          `json:"sample_identity"`
-	Chain            []sunspec.WireKey          `json:"chain"`
+	Schema           string                   `json:"schema"`
+	CapabilityID     string                   `json:"capability_id"`
+	CapabilityReason sunspec.CapabilityReason `json:"capability_reason"`
+	SampleID         string                   `json:"sample_id"`
+	SampleIdentity   sampleIdentityDTO        `json:"sample_identity"`
+	Chain            []sunspec.WireKey        `json:"chain"`
 }
 
 type sampleIdentityDTO struct {
