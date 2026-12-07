@@ -146,84 +146,78 @@ func TestDetectionReasonPrecedencePublicDetector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, firmwareGate := range []string{"minimum", "maximum"} {
-		for _, identityGate := range []string{"manufacturer", "family"} {
-			for _, identityFirst := range []bool{false, true} {
-				for _, reverse := range []bool{false, true} {
-					for _, scores := range [][2]uint32{{1, 99}, {99, 1}} {
-						t.Run(fmt.Sprintf("firmware_%s/%s/identity_first_%t/reverse_%t/scores_%d_%d", firmwareGate, identityGate, identityFirst, reverse, scores[0], scores[1]), func(t *testing.T) {
-							profiles := []modbusreg.ProfileDescriptor{precedenceProfile(t, "synthetic.family.alpha"), precedenceProfile(t, "synthetic.family.beta")}
-							identityIndex := 1
-							if identityFirst {
-								identityIndex = 0
+	for _, identityGate := range []string{"manufacturer", "family"} {
+		for _, identityFirst := range []bool{false, true} {
+			for _, reverse := range []bool{false, true} {
+				for _, scores := range [][2]uint32{{1, 99}, {99, 1}} {
+					t.Run(fmt.Sprintf("firmware_minimum/%s/identity_first_%t/reverse_%t/scores_%d_%d", identityGate, identityFirst, reverse, scores[0], scores[1]), func(t *testing.T) {
+						profiles := []modbusreg.ProfileDescriptor{precedenceProfile(t, "synthetic.family.alpha"), precedenceProfile(t, "synthetic.family.beta")}
+						identityIndex := 1
+						if identityFirst {
+							identityIndex = 0
+						}
+						candidates := make([]Candidate, 2)
+						for i, profile := range profiles {
+							spec := CandidateSpec{ProfileID: profile.ID(), ProfileVersion: v, Score: scores[i], Enabled: true,
+								Manufacturer: IdentityStringGateSpec{Expected: "synthetic-maker"}, Model: IdentityStringGateSpec{Expected: "synthetic-family"},
+								Firmware: FirmwareGateSpec{MinimumInclusive: modbusreg.MustParseVersion("1.0.0")},
 							}
-							candidates := make([]Candidate, 2)
-							for i, profile := range profiles {
-								spec := CandidateSpec{ProfileID: profile.ID(), ProfileVersion: v, Score: scores[i], Enabled: true,
-									Manufacturer: IdentityStringGateSpec{Expected: "synthetic-maker"}, Model: IdentityStringGateSpec{Expected: "synthetic-family"},
-									Firmware: FirmwareGateSpec{MinimumInclusive: modbusreg.MustParseVersion("1.0.0"), MaximumExclusive: modbusreg.MustParseVersion("2.0.0")},
-								}
-								if i == identityIndex {
-									if identityGate == "manufacturer" {
-										spec.Manufacturer.Expected = "other-maker"
-									} else {
-										spec.Model.Expected = "other-family"
-									}
+							if i == identityIndex {
+								if identityGate == "manufacturer" {
+									spec.Manufacturer.Expected = "other-maker"
 								} else {
-									if firmwareGate == "minimum" {
-										spec.Firmware.MinimumInclusive = modbusreg.MustParseVersion("1.6.0")
-									} else {
-										spec.Firmware.MaximumExclusive = modbusreg.MustParseVersion("1.5.0")
-									}
+									spec.Model.Expected = "other-family"
 								}
-								candidates[i], err = NewCandidate(spec, limits)
-								if err != nil {
-									t.Fatal(err)
-								}
+							} else {
+								spec.Firmware.MinimumInclusive = modbusreg.MustParseVersion("1.6.0")
 							}
-							if reverse {
-								profiles[0], profiles[1] = profiles[1], profiles[0]
-								candidates[0], candidates[1] = candidates[1], candidates[0]
-							}
-							catalog, err := modbusreg.NewCatalog(profiles...)
+							candidates[i], err = NewCandidate(spec, limits)
 							if err != nil {
 								t.Fatal(err)
 							}
-							detector, err := NewProfileDetector(ProfileDetectorSpec{DetectorVersion: v, Plan: plan, Catalog: catalog, Candidates: candidates, Limits: limits})
-							if err != nil {
-								t.Fatal(err)
-							}
-							decision, err := detector.Detect(context.Background(), precedenceReader{}, Options{})
-							if err != nil {
-								t.Fatal(err)
-							}
-							if decision.Outcome() != NoMatch || decision.Reason() != "identity_mismatch" || decision.SelectedProfileID() != "" || decision.SelectedProfileVersion() != (modbusreg.Version{}) {
-								t.Fatalf("unexpected no-match decision: %+v", decision)
-							}
-							evidence := decision.Evidence()
-							if len(evidence) != 2 {
-								t.Fatalf("evidence=%+v", evidence)
-							}
-							for i, item := range evidence {
-								wantReason := Reason("firmware_mismatch")
-								wantGates := []ProbeIdentityField{ProbeIdentityManufacturer, ProbeIdentityModel}
-								wantIDs := []string{"synthetic-manufacturer", "synthetic-family"}
-								if i == identityIndex {
-									wantReason = "identity_mismatch"
-									wantGates = nil
-									wantIDs = nil
-									if identityGate == "family" {
-										wantGates = []ProbeIdentityField{ProbeIdentityManufacturer}
-										wantIDs = []string{"synthetic-manufacturer"}
-									}
+						}
+						if reverse {
+							profiles[0], profiles[1] = profiles[1], profiles[0]
+							candidates[0], candidates[1] = candidates[1], candidates[0]
+						}
+						catalog, err := modbusreg.NewCatalog(profiles...)
+						if err != nil {
+							t.Fatal(err)
+						}
+						detector, err := NewProfileDetector(ProfileDetectorSpec{DetectorVersion: v, Plan: plan, Catalog: catalog, Candidates: candidates, Limits: limits})
+						if err != nil {
+							t.Fatal(err)
+						}
+						decision, err := detector.Detect(context.Background(), precedenceReader{}, Options{})
+						if err != nil {
+							t.Fatal(err)
+						}
+						if decision.Outcome() != NoMatch || decision.Reason() != "identity_mismatch" || decision.SelectedProfileID() != "" || decision.SelectedProfileVersion() != (modbusreg.Version{}) {
+							t.Fatalf("unexpected no-match decision: %+v", decision)
+						}
+						evidence := decision.Evidence()
+						if len(evidence) != 2 {
+							t.Fatalf("evidence=%+v", evidence)
+						}
+						for i, item := range evidence {
+							wantReason := Reason("firmware_mismatch")
+							wantGates := []ProbeIdentityField{ProbeIdentityManufacturer, ProbeIdentityModel}
+							wantIDs := []string{"synthetic-manufacturer", "synthetic-family"}
+							if i == identityIndex {
+								wantReason = "identity_mismatch"
+								wantGates = nil
+								wantIDs = nil
+								if identityGate == "family" {
+									wantGates = []ProbeIdentityField{ProbeIdentityManufacturer}
+									wantIDs = []string{"synthetic-manufacturer"}
 								}
-								wantID := []string{"synthetic.family.alpha", "synthetic.family.beta"}[i]
-								if item.ProfileID != wantID || item.ProfileVersion != v || item.Score != scores[i] || item.Reason != wantReason || !reflect.DeepEqual(item.MatchedGates, wantGates) || !reflect.DeepEqual(item.ProbeEvidenceIDs, wantIDs) {
-									t.Fatalf("candidate %d evidence=%+v; want profile=%s score=%d reason=%s gates=%v evidence=%v", i, item, wantID, scores[i], wantReason, wantGates, wantIDs)
-								}
 							}
-						})
-					}
+							wantID := []string{"synthetic.family.alpha", "synthetic.family.beta"}[i]
+							if item.ProfileID != wantID || item.ProfileVersion != v || item.Score != scores[i] || item.Reason != wantReason || !reflect.DeepEqual(item.MatchedGates, wantGates) || !reflect.DeepEqual(item.ProbeEvidenceIDs, wantIDs) {
+								t.Fatalf("candidate %d evidence=%+v; want profile=%s score=%d reason=%s gates=%v evidence=%v", i, item, wantID, scores[i], wantReason, wantGates, wantIDs)
+							}
+						}
+					})
 				}
 			}
 		}

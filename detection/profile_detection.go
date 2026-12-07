@@ -16,10 +16,9 @@ type IdentityStringGateSpec struct {
 	Expected string
 }
 
-// FirmwareGateSpec is a half-open semantic firmware interval.
+// FirmwareGateSpec is an inclusive minimum semantic firmware version.
 type FirmwareGateSpec struct {
 	MinimumInclusive modbusreg.Version
-	MaximumExclusive modbusreg.Version
 }
 
 // CandidateSpec binds gates and ranking to one exact catalog profile.
@@ -51,7 +50,7 @@ func validExpectedIdentity(value string, maximum int) bool {
 	return true
 }
 
-// NewCandidate validates exact identity and semantic firmware gates.
+// NewCandidate validates the exact identity gates and minimum semantic firmware version.
 func NewCandidate(
 	spec CandidateSpec,
 	limits Limits,
@@ -63,12 +62,7 @@ func NewCandidate(
 		spec.Score == 0 ||
 		!validExpectedIdentity(spec.Manufacturer.Expected, limits.MaxIdentityBytes) ||
 		!validExpectedIdentity(spec.Model.Expected, limits.MaxIdentityBytes) ||
-		!spec.Firmware.MinimumInclusive.Valid() ||
-		!spec.Firmware.MaximumExclusive.Valid() ||
-		modbusreg.CompareVersions(
-			spec.Firmware.MinimumInclusive,
-			spec.Firmware.MaximumExclusive,
-		) >= 0 {
+		!spec.Firmware.MinimumInclusive.Valid() {
 		return Candidate{}, fmt.Errorf("detection candidate is invalid")
 	}
 	if err := modbusreg.PreflightAggregate(spec); err != nil {
@@ -461,8 +455,7 @@ func evaluateCandidate(
 		evidence.Reason = ReasonInvalidIdentity
 		return evidence
 	}
-	if modbusreg.CompareVersions(firmwareVersion, spec.Firmware.MinimumInclusive) < 0 ||
-		modbusreg.CompareVersions(firmwareVersion, spec.Firmware.MaximumExclusive) >= 0 {
+	if modbusreg.CompareVersions(firmwareVersion, spec.Firmware.MinimumInclusive) < 0 {
 		evidence.Reason = ReasonFirmwareMismatch
 		return evidence
 	}

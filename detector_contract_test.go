@@ -164,7 +164,6 @@ func detectionCandidate(
 		},
 		Firmware: detection.FirmwareGateSpec{
 			MinimumInclusive: version(t, "1.9.0"),
-			MaximumExclusive: version(t, "2.0.0"),
 		},
 	}, detectionLimits())
 	if err != nil {
@@ -317,8 +316,10 @@ func TestDetectorUsesStrictIdentityAndSemanticFirmwareGates(t *testing.T) {
 		{name: "semantic 1.10 exceeds 1.9", field: "firmware-identity", value: "1.10.0"},
 		{name: "manufacturer case differs", field: "manufacturer-identity", value: "Manufacturer-Alpha", wantReason: detection.ReasonIdentityMismatch},
 		{name: "model suffix differs", field: "model-identity", value: "model-series-a-plus", wantReason: detection.ReasonIdentityMismatch},
-		{name: "firmware below range", field: "firmware-identity", value: "1.8.99", wantReason: detection.ReasonFirmwareMismatch},
-		{name: "firmware upper bound excluded", field: "firmware-identity", value: "2.0.0", wantReason: detection.ReasonFirmwareMismatch},
+		{name: "firmware at minimum", field: "firmware-identity", value: "1.9.0"},
+		{name: "firmware below minimum", field: "firmware-identity", value: "1.8.99", wantReason: detection.ReasonFirmwareMismatch},
+		{name: "firmware at former ceiling", field: "firmware-identity", value: "2.0.0"},
+		{name: "firmware far above former ceiling", field: "firmware-identity", value: "999999.0.0"},
 		{name: "firmware is not semantic", field: "firmware-identity", value: "release-1.10", wantReason: detection.ReasonInvalidIdentity},
 	}
 	for _, test := range tests {
@@ -330,8 +331,10 @@ func TestDetectorUsesStrictIdentityAndSemanticFirmwareGates(t *testing.T) {
 				t.Fatalf("Detect: %v", err)
 			}
 			if test.wantReason == "" {
-				if decision.Outcome() != detection.Matched {
-					t.Fatalf("semantic firmware was not matched: %+v", decision)
+				if decision.Outcome() != detection.Matched ||
+					decision.SelectedProfileID() != profile.ID() ||
+					decision.SelectedProfileVersion() != profile.Version() {
+					t.Fatalf("semantic firmware decision=(%q,%q,%q,%v)", decision.Outcome(), decision.Reason(), decision.SelectedProfileID(), decision.SelectedProfileVersion())
 				}
 				return
 			}
@@ -353,8 +356,7 @@ func TestDetectorFirmwareComparisonDoesNotUseMachineIntegers(t *testing.T) {
 	)
 	catalog, _ := reg.NewCatalog(profile)
 	minimum := strings.Repeat("8", 120) + ".0.0"
-	actual := strings.Repeat("9", 120) + ".0.0"
-	maximum := "1" + strings.Repeat("0", 120) + ".0.0"
+	actual := strings.Repeat("9", 121) + ".0.0"
 	candidate, err := detection.NewCandidate(detection.CandidateSpec{
 		ProfileID:      profile.ID(),
 		ProfileVersion: profile.Version(),
@@ -364,7 +366,6 @@ func TestDetectorFirmwareComparisonDoesNotUseMachineIntegers(t *testing.T) {
 		Model:          detection.IdentityStringGateSpec{Expected: "model-series-a"},
 		Firmware: detection.FirmwareGateSpec{
 			MinimumInclusive: version(t, minimum),
-			MaximumExclusive: version(t, maximum),
 		},
 	}, detectionLimits())
 	if err != nil {
@@ -393,8 +394,10 @@ func TestDetectorFirmwareComparisonDoesNotUseMachineIntegers(t *testing.T) {
 		"probe-evidence-large-firmware",
 	)
 	decision, err := detector.Detect(context.Background(), reader, detection.Options{})
-	if err != nil || decision.Outcome() != detection.Matched {
-		t.Fatalf("large numeric firmware decision=(%+v,%v)", decision, err)
+	if err != nil || decision.Outcome() != detection.Matched ||
+		decision.SelectedProfileID() != profile.ID() ||
+		decision.SelectedProfileVersion() != profile.Version() {
+		t.Fatalf("large numeric firmware decision=(%q,%q,%q,%v), err=%v", decision.Outcome(), decision.Reason(), decision.SelectedProfileID(), decision.SelectedProfileVersion(), err)
 	}
 }
 
@@ -719,7 +722,6 @@ func TestDetectionBoundsAndImmutableSerializableEvidence(t *testing.T) {
 		Model: detection.IdentityStringGateSpec{Expected: "model-series-a"},
 		Firmware: detection.FirmwareGateSpec{
 			MinimumInclusive: version(t, "1.0.0"),
-			MaximumExclusive: version(t, "2.0.0"),
 		},
 	}, limits); err == nil {
 		t.Fatal("oversized identity gate was accepted")

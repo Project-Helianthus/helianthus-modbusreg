@@ -172,7 +172,7 @@ func u25Detector(t *testing.T, limits Limits) (*ProfileDetector, modbusreg.Profi
 	candidate, err := NewCandidate(CandidateSpec{
 		ProfileID: profile.ID(), ProfileVersion: v, Score: 1, Enabled: true,
 		Manufacturer: IdentityStringGateSpec{Expected: "AB"}, Model: IdentityStringGateSpec{Expected: "CD"},
-		Firmware: FirmwareGateSpec{MinimumInclusive: v, MaximumExclusive: modbusreg.MustParseVersion("2.0.0")},
+		Firmware: FirmwareGateSpec{MinimumInclusive: v},
 	}, limits)
 	if err != nil {
 		t.Fatal(err)
