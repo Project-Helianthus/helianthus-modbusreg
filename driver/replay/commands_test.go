@@ -695,7 +695,7 @@ func chargerFeedConfig(t *testing.T, path string, node byte) contract.Config {
 }
 
 func serveChargerFeed(ctx context.Context, peer *os.File, exchanges []rtuExchange, position *atomic.Int32) error {
-	// Let the slave switch to raw mode before the station sends its probe.
+	// Let the factory configure the pseudo-terminal in raw mode before the station sends its probe.
 	timer := time.NewTimer(100 * time.Millisecond)
 	defer timer.Stop()
 	select {
