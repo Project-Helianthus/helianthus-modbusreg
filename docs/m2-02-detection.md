@@ -48,12 +48,13 @@ duplicate identity producers, unsupported functions, empty reads, and values
 outside configured limits are invalid.
 
 Each candidate binds one exact catalog profile ID and version to exact
-case-sensitive manufacturer/model gates, a half-open semantic firmware range,
-a positive score, explicit runtime enablement, and an optional fixture-only
-disposition. The plan version and detector version must equal every bound
-profile's detector contract version. Decision evidence retains each bound
+case-sensitive manufacturer/model gates, an inclusive minimum semantic firmware
+version, a positive score, explicit runtime enablement, and an optional
+fixture-only disposition. The plan version and detector version must equal every
+bound profile's detector contract version. Decision evidence retains each bound
 profile's exact detector and qualification versions.
 
+Firmware versions at or above the minimum satisfy the firmware gate.
 Firmware comparison uses numeric semantic-version components without integer
 conversion, so component size cannot overflow a machine integer. Aliases,
 pre-release forms, leading-zero aliases, and non-numeric components are not

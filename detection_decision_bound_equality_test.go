@@ -43,7 +43,7 @@ func TestDetectionDecisionBoundEquality(t *testing.T) {
 				Score: 1, Enabled: true, FixtureOnly: true,
 				Manufacturer: detection.IdentityStringGateSpec{Expected: "synthetic-manufacturer"},
 				Model:        detection.IdentityStringGateSpec{Expected: "synthetic-family"},
-				Firmware:     detection.FirmwareGateSpec{MinimumInclusive: reg.MustParseVersion("1.0.0"), MaximumExclusive: reg.MustParseVersion("2.0.0")},
+				Firmware:     detection.FirmwareGateSpec{MinimumInclusive: reg.MustParseVersion("1.0.0")},
 			}, limits)
 			if err != nil {
 				t.Fatalf("NewDetectionCandidate: %v", err)
