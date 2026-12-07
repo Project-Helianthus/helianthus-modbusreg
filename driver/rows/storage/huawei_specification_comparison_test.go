@@ -13,6 +13,7 @@ import (
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
 
@@ -42,6 +43,7 @@ func TestHuaweiStorageSpecificationComparison(t *testing.T) {
 			continue
 		}
 		matched++
+		resultFile := manifestresult.New(t, sample.Case, manifestresult.Specification)
 		t.Run(sample.Case, func(t *testing.T) {
 			at := RegisterSelector{wire.HoldingRegisters, sample.Selector[0], sample.Selector[1]}
 			row, unit, pack, ok := huaweiBatteryRow(at)
@@ -106,7 +108,7 @@ func TestHuaweiStorageSpecificationComparison(t *testing.T) {
 			for _, word := range replay.Words {
 				fmt.Fprintf(&raw, "%04x", word)
 			}
-			logStorageComparison(t, sample.Case, strings.TrimPrefix(sample.Case, "bb04-"),
+			logStorageComparison(t, resultFile, sample.Case, strings.TrimPrefix(sample.Case, "bb04-"),
 				assertion, raw.String(), input.Template, evaluated.Candidate, fields)
 		})
 	}

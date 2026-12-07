@@ -13,6 +13,7 @@ import (
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	producer "github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/growatt"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
@@ -44,7 +45,8 @@ func TestGrowattReaderWithoutConfiguredUnitDoesNotRead(t *testing.T) {
 	if os.Getenv("MANIFEST_CASE") == caseID {
 		template := candidate("storage.telemetry.synthetic.v1", "100", nil)
 		template.Quality.Qualification = semreg.Qualification("unqualified")
-		logStorageComparison(t, caseID, "growatt-no-selected-unit", "native", "", template, nil, []storageComparisonField{
+		resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
+		logStorageComparison(t, resultFile, caseID, "growatt-no-selected-unit", "native", "", template, nil, []storageComparisonField{
 			{"native.send_count", 0, len(bus.reads)}, {"semantic.absence", "missing-configured-unit", "missing-configured-unit"},
 		})
 	}
@@ -118,7 +120,8 @@ func TestGrowattUsesAcquiredDiagnosticSlicesAndRawStatus(t *testing.T) {
 				{"native.cell_index", wantIndex, cell.Index}, {"native.value", wantMV, result.Native.Raw}, {"native.unit", "mV", result.Native.Unit},
 			}
 			fields = append(fields, comparisonBindingFields(t, result.Candidate, tc.id, fmt.Sprintf("resource:synthetic-cell-%d", wantIndex), tc.si)...)
-			logStorageComparison(t, caseID, "growatt-diagnostic-"+tc.name, "binding", fmt.Sprintf("%04x", result.Native.Raw), a.Template, result.Candidate, fields)
+			resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
+			logStorageComparison(t, resultFile, caseID, "growatt-diagnostic-"+tc.name, "binding", fmt.Sprintf("%04x", result.Native.Raw), a.Template, result.Candidate, fields)
 			t.Logf("observed diagnostic selector=%+v requests=%+v", cell.Selector, bus.reads)
 		}
 	}
@@ -137,8 +140,9 @@ func TestGrowattUsesAcquiredDiagnosticSlicesAndRawStatus(t *testing.T) {
 		t.Fatalf("absent diagnostic yielded an extrema row: %+v", absent)
 	}
 
+	spreadResult := manifestresult.New(t, "bb04-growatt-diagnostic-spread", manifestresult.Specification)
 	t.Run("spread", func(t *testing.T) {
-		assertGrowattSpreadKeepsBothDiagnosticExtrema(t, cells)
+		assertGrowattSpreadKeepsBothDiagnosticExtrema(t, cells, spreadResult)
 	})
 
 	want := []RegisterSelector{}
@@ -155,7 +159,8 @@ func TestGrowattUsesAcquiredDiagnosticSlicesAndRawStatus(t *testing.T) {
 		if err != nil || got.Candidate != nil || got.Reason != roweval.ReasonNoMatch {
 			t.Fatalf("distinct alarm evaluation: %+v %v", got, err)
 		}
-		logStorageComparison(t, "bb04-growatt-no-distinct-alarm", "growatt-no-distinct-alarm", "native", "", a.Template, nil, []storageComparisonField{
+		resultFile := manifestresult.New(t, "bb04-growatt-no-distinct-alarm", manifestresult.Specification)
+		logStorageComparison(t, resultFile, "bb04-growatt-no-distinct-alarm", "growatt-no-distinct-alarm", "native", "", a.Template, nil, []storageComparisonField{
 			{"semantic.absence", "no-independent-alarm-definition", "no-independent-alarm-definition"},
 		})
 	case "bb04-growatt-diagnostic-incomplete":
@@ -169,13 +174,14 @@ func TestGrowattUsesAcquiredDiagnosticSlicesAndRawStatus(t *testing.T) {
 		if err != nil || evalErr != nil || !kept || got.Candidate != nil || got.Native != nil || got.Reason != roweval.ReasonNoMatch {
 			t.Fatalf("incomplete diagnostic kept=%t evaluation=%+v acquisition error=%v evaluation error=%v", kept, got, err, evalErr)
 		}
-		logStorageComparison(t, "bb04-growatt-diagnostic-incomplete", "growatt-diagnostic-incomplete", "native", "", a.Template, nil, []storageComparisonField{
+		resultFile := manifestresult.New(t, "bb04-growatt-diagnostic-incomplete", manifestresult.Specification)
+		logStorageComparison(t, resultFile, "bb04-growatt-diagnostic-incomplete", "growatt-diagnostic-incomplete", "native", "", a.Template, nil, []storageComparisonField{
 			{"native.base_retained", true, kept}, {"semantic.absence", "insufficient-evidence", "insufficient-evidence"},
 		})
 	}
 }
 
-func assertGrowattSpreadKeepsBothDiagnosticExtrema(t *testing.T, cells GrowattCells) {
+func assertGrowattSpreadKeepsBothDiagnosticExtrema(t *testing.T, cells GrowattCells, resultFile *manifestresult.Result) {
 	t.Helper()
 	selector := RegisterSelector{wire.HoldingRegisters, 0x0071, 32}
 	a := storageInput(selector, "pack", "resource:synthetic-pack")
@@ -207,7 +213,7 @@ func assertGrowattSpreadKeepsBothDiagnosticExtrema(t *testing.T, cells GrowattCe
 			{"native.minimum_index", 3, cells.Minimum.Index}, {"native.maximum_index", 30, cells.Maximum.Index},
 		}
 		fields = append(fields, comparisonBindingFields(t, projected.Candidate, spread, "resource:synthetic-pack", "0.361")...)
-		logStorageComparison(t, caseID, "growatt-diagnostic-spread", "binding", fmt.Sprintf("%08x", projected.Native.Raw), observed, projected.Candidate, fields)
+		logStorageComparison(t, resultFile, caseID, "growatt-diagnostic-spread", "binding", fmt.Sprintf("%08x", projected.Native.Raw), observed, projected.Candidate, fields)
 	}
 	unlinked, wrongOrigin := a.Template, a.Template
 	unlinked.Derivation = nil
@@ -258,6 +264,8 @@ func TestGrowattWarningAndProtectionCandidates(t *testing.T) {
 		{"opaque-extension", 0, 0x8000, "clear", "native"},
 		{"opaque-warning", 0xc000, 0, "", "clear"},
 	} {
+		warningResult := manifestresult.New(t, "bb04-growatt-"+tc.name+"-warning", manifestresult.Specification)
+		protectionResult := manifestresult.New(t, "bb04-growatt-"+tc.name+"-protection", manifestresult.Specification)
 		t.Run(tc.name, func(t *testing.T) {
 			reader := growattStatusVectorReader(tc.base, tc.extension)
 			var publisher producer.Publisher
@@ -287,16 +295,16 @@ func TestGrowattWarningAndProtectionCandidates(t *testing.T) {
 				assertGrowattCondition(t, status, row.offset, row.word, row.fact, row.token)
 				switch row.offset {
 				case 0x22:
-					logGrowattCondition(t, tc.name+"-warning", status, row.offset, row.word, 0, row.fact, row.token)
+					logGrowattCondition(t, tc.name+"-warning", status, row.offset, row.word, 0, row.fact, row.token, warningResult)
 				case 0x108:
-					logGrowattCondition(t, tc.name+"-protection", status, row.offset, row.word, 9, row.fact, row.token)
+					logGrowattCondition(t, tc.name+"-protection", status, row.offset, row.word, 9, row.fact, row.token, protectionResult)
 				}
 			}
 		})
 	}
 }
 
-func logGrowattCondition(t *testing.T, name string, status producer.NativeStatus, offset, word uint16, bit uint8, key semreg.DefinitionID, token string) {
+func logGrowattCondition(t *testing.T, name string, status producer.NativeStatus, offset, word uint16, bit uint8, key semreg.DefinitionID, token string, resultFile *manifestresult.Result) {
 	t.Helper()
 	caseID := "bb04-growatt-" + name
 	if os.Getenv("MANIFEST_CASE") != caseID {
@@ -335,7 +343,7 @@ func logGrowattCondition(t *testing.T, name string, status producer.NativeStatus
 		t.Fatalf("unrecognized Growatt condition %q", got.Reason)
 	}
 	t.Logf("observed selector=%+v raw=%04x condition-bit-selector=%d reason=%s", input.Selector, observed, bit, got.Reason)
-	logStorageComparison(t, caseID, "growatt-"+name, assertion, fmt.Sprintf("%04x", observed), input.Template, got.Candidate, fields)
+	logStorageComparison(t, resultFile, caseID, "growatt-"+name, assertion, fmt.Sprintf("%04x", observed), input.Template, got.Candidate, fields)
 }
 
 func TestGrowattStatusCandidatesRequireQualifiedObservation(t *testing.T) {
@@ -349,6 +357,8 @@ func TestGrowattStatusCandidatesRequireQualifiedObservation(t *testing.T) {
 		{"missing extension", "missing-extension", "incomplete", growattStatusVectorReader(0, 0), 0x0108},
 		{"invalid revision", "invalid-revision", "revision-mismatch", reader, 0x0022},
 	} {
+		caseID := "bb04-growatt-" + tc.id
+		resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
 		t.Run(tc.name, func(t *testing.T) {
 			r := tc.reader
 			switch tc.name {
@@ -366,10 +376,9 @@ func TestGrowattStatusCandidatesRequireQualifiedObservation(t *testing.T) {
 			if err != nil || got.Candidate != nil || got.Native != nil || got.Reason != roweval.ReasonNoMatch {
 				t.Fatalf("unqualified status yielded evaluation=%+v error=%v", got, err)
 			}
-			caseID := "bb04-growatt-" + tc.id
 			if os.Getenv("MANIFEST_CASE") == caseID {
 				input.Template.Quality.Qualification = semreg.Qualification(tc.qualifier)
-				logStorageComparison(t, caseID, "growatt-"+tc.id, "native", "", input.Template, nil, []storageComparisonField{
+				logStorageComparison(t, resultFile, caseID, "growatt-"+tc.id, "native", "", input.Template, nil, []storageComparisonField{
 					{"native.value", nil, got.Native}, {"semantic.absence", "insufficient-evidence", "insufficient-evidence"},
 				})
 			}

@@ -11,6 +11,7 @@ import (
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	reg "github.com/Project-Helianthus/helianthus-modbusreg"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	storagepack "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/packs/storage"
@@ -124,13 +125,14 @@ func TestSunSpecPackCycleCountAndSelector(t *testing.T) {
 			t.Fatalf("unexpected cycle-count selector %+v with %d raw words", point.Selector, len(words))
 		}
 		fact := got.Candidate
+		resultFile := manifestresult.New(t, "bb04-sunspec-802-cycle-count", manifestresult.Specification)
 		t.Log("MANIFEST_RESULT case=bb04-sunspec-802-cycle-count row=sunspec-802-cycle-count assertion=binding")
 		t.Logf("MANIFEST_INPUT raw=%04x%04x qualifiers=%s clock=%s state=%s", words[0], words[1], a.Template.Quality.Qualification, a.Template.Times.ReceivedAt.ClockID, a.Template.Quality.Assertion)
-		t.Logf("MANIFEST_META origin=%s quality=%s source=%s timing=%s:%s provenance=%s", fact.Origin.OriginID, fact.Quality.Validity, *fact.Origin.SourceID, fact.Times.EvaluateMonotonic.ClockEpochID, fact.Times.EvaluateMonotonic.Nanoseconds, fact.Evidence[0].Kind)
-		t.Logf("MANIFEST_FIELD field=native.cycle_count expected=73 observed=%d", got.Native.Raw)
-		t.Logf("MANIFEST_FIELD field=binding.key expected=storage.state.cycle_count observed=%s", fact.Key.FactID)
-		t.Logf("MANIFEST_FIELD field=binding.subject expected=resource:synthetic-pack observed=%s", *fact.Key.Dimensions[0].Value.Text)
-		t.Logf("MANIFEST_FIELD field=binding.value expected=73 observed=%s", fact.Value.Quantity.Number.Coefficient)
+		resultFile.Logf(t, "MANIFEST_META origin=%s quality=%s source=%s timing=%s:%s provenance=%s", fact.Origin.OriginID, fact.Quality.Validity, *fact.Origin.SourceID, fact.Times.EvaluateMonotonic.ClockEpochID, fact.Times.EvaluateMonotonic.Nanoseconds, fact.Evidence[0].Kind)
+		resultFile.Logf(t, "MANIFEST_FIELD field=native.cycle_count expected=73 observed=%d", got.Native.Raw)
+		resultFile.Logf(t, "MANIFEST_FIELD field=binding.key expected=storage.state.cycle_count observed=%s", fact.Key.FactID)
+		resultFile.Logf(t, "MANIFEST_FIELD field=binding.subject expected=resource:synthetic-pack observed=%s", *fact.Key.Dimensions[0].Value.Text)
+		resultFile.Logf(t, "MANIFEST_FIELD field=binding.value expected=73 observed=%s", fact.Value.Quantity.Number.Coefficient)
 	}
 
 	t.Run("subject", func(t *testing.T) {
@@ -392,7 +394,8 @@ func TestSunSpecPortsRetainEachNativeMeasurement(t *testing.T) {
 				}
 				caseID := fmt.Sprintf("bb04-sunspec-714-port-%d-dcalrm", n)
 				if tc.name == "DCAlrm" && os.Getenv("MANIFEST_CASE") == caseID {
-					logSunSpecPortAbsence(t, caseID, "sunspec-714-port-alarm", a, point, resolved,
+					resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
+					logSunSpecPortAbsence(t, resultFile, caseID, "sunspec-714-port-alarm", a, point, resolved,
 						[]string{"0000", fmt.Sprintf("%04x", n)}, fmt.Sprint(n), "none", "native-only")
 				}
 			}
@@ -493,13 +496,14 @@ func TestSunSpecUnavailableStoragePortCounterRetainsExactWords(t *testing.T) {
 		t.Fatalf("unavailable port counter: point=%+v evaluation=%+v error=%v", point, got, err)
 	}
 	const caseID = "bb04-sunspec-714-port-counter-unavailable"
+	resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
 	if os.Getenv("MANIFEST_CASE") == caseID {
-		logSunSpecPortAbsence(t, caseID, "sunspec-714-port-counter", a, point, got,
+		logSunSpecPortAbsence(t, resultFile, caseID, "sunspec-714-port-counter", a, point, got,
 			[]string{"ffff", "ffff", "ffff", "ffff"}, nil, "Wh", "not-implemented")
 	}
 }
 
-func logSunSpecPortAbsence(t *testing.T, caseID, row string, a roweval.Acquired[SunSpecSelector], point SunSpecPoint, result roweval.Evaluation, wantWords []string, wantValue any, wantUnit, wantAbsence string) {
+func logSunSpecPortAbsence(t *testing.T, resultFile *manifestresult.Result, caseID, row string, a roweval.Acquired[SunSpecSelector], point SunSpecPoint, result roweval.Evaluation, wantWords []string, wantValue any, wantUnit, wantAbsence string) {
 	t.Helper()
 	if os.Getenv("MANIFEST_ROW") != row || os.Getenv("MANIFEST_ASSERTION") != "native" {
 		t.Fatalf("unexpected Model 714 comparison identity for %s", caseID)
@@ -538,7 +542,7 @@ func logSunSpecPortAbsence(t *testing.T, caseID, row string, a roweval.Acquired[
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("MANIFEST_FIELD %s", payload)
+		resultFile.Logf(t, "MANIFEST_FIELD %s", payload)
 	}
 	t.Logf("observed selector=%+v point=%s index=%d role=%s subject=%s source=%s provenance=%s",
 		point.Selector, point.Point.PointName, point.Index, point.Role, a.Coordinates["storage-port-resource"], *a.Template.Origin.SourceID, result.Native.Evidence[0].Kind)

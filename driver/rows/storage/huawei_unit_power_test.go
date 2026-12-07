@@ -11,6 +11,7 @@ import (
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
@@ -35,6 +36,12 @@ func TestHuaweiBatteryPowerUsesTheExactRegisterSign(t *testing.T) {
 		{"MA-V200", 37765, 1500, 0, 0, false},
 		{"MA-V200", 38233, -1500, 1, 1, false},
 	} {
+		name := fmt.Sprintf("%s-unit-%d-power", strings.ToLower(tc.card), tc.unit)
+		caseID := "bb04-huawei-" + name
+		var resultFile *manifestresult.Result
+		if tc.publish {
+			resultFile = manifestresult.New(t, caseID, manifestresult.Specification)
+		}
 		t.Run(tc.card+"/"+strconv.Itoa(int(tc.offset)), func(t *testing.T) {
 			profile := profiles[slices.IndexFunc(profiles, func(p huawei.CatalogMonitoringProfile) bool { return p.Card() == tc.card })]
 			at := RegisterSelector{wire.HoldingRegisters, tc.offset, 2}
@@ -72,8 +79,6 @@ func TestHuaweiBatteryPowerUsesTheExactRegisterSign(t *testing.T) {
 					continue
 				}
 				assertStorageQuantity(t, result.Candidate, "storage.pack.power", "storage.dimension.pack", semreg.DefinitionID(subject), "unit.watt", strconv.Itoa(int(tc.watts/100)), 2)
-				name := fmt.Sprintf("%s-unit-%d-power", strings.ToLower(tc.card), unit)
-				caseID := "bb04-huawei-" + name
 				if os.Getenv("MANIFEST_CASE") == caseID {
 					direction := string(point.Fact.PowerSign)
 					if direction == "" {
@@ -87,7 +92,7 @@ func TestHuaweiBatteryPowerUsesTheExactRegisterSign(t *testing.T) {
 					t.Logf("observed card=%s selector=%+v subject=%s binding=%s value=%s source=%s provenance=%s",
 						tc.card, at, subject, result.Candidate.Key.FactID, comparisonDecimal(t, result.Candidate.Value.Quantity.Number),
 						*result.Candidate.Origin.SourceID, result.Candidate.Evidence[0].Kind)
-					logStorageComparison(t, caseID, "huawei-"+name, "native", fmt.Sprintf("%08x", result.Native.Raw), a.Template, nil, fields)
+					logStorageComparison(t, resultFile, caseID, "huawei-"+name, "native", fmt.Sprintf("%08x", result.Native.Raw), a.Template, nil, fields)
 				}
 			}
 		})

@@ -10,6 +10,7 @@ import (
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
 
@@ -36,6 +37,7 @@ func TestHuaweiBatteryProfileComparison(t *testing.T) {
 			continue
 		}
 		matched = true
+		resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
 		t.Run(tc.name, func(t *testing.T) {
 			at := RegisterSelector{wire.HoldingRegisters, tc.offset, uint16(len(tc.words))}
 			row, unit, pack, ok := huaweiBatteryRow(at)
@@ -78,7 +80,7 @@ func TestHuaweiBatteryProfileComparison(t *testing.T) {
 			if requested != "" {
 				t.Logf("observed card=%s selector=%+v child-unit=%d identified-generation=%d unit=%d pack=%d group=%+v",
 					tc.card, at, point.ChildUnit, point.IdentifiedGeneration, point.StorageUnit, point.Pack, point.Group)
-				logStorageComparison(t, caseID, "huawei-"+tc.name, assertion, fmt.Sprintf("%0*x", int(at.Count)*4, result.Native.Raw), input.Template, result.Candidate, fields)
+				logStorageComparison(t, resultFile, caseID, "huawei-"+tc.name, assertion, fmt.Sprintf("%0*x", int(at.Count)*4, result.Native.Raw), input.Template, result.Candidate, fields)
 			}
 		})
 	}
@@ -101,8 +103,9 @@ func TestHuaweiBatteryGroupWithoutMapComparison(t *testing.T) {
 		t.Fatalf("group without map: %+v %v", result, err)
 	}
 	const caseID = "bb04-huawei-group-without-map"
+	resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
 	if os.Getenv("MANIFEST_CASE") == caseID {
-		logStorageComparison(t, caseID, "huawei-group-without-map", "native", "", input.Template, nil, []storageComparisonField{
+		logStorageComparison(t, resultFile, caseID, "huawei-group-without-map", "native", "", input.Template, nil, []storageComparisonField{
 			{"native.value", nil, result.Native}, {"native.unit", "none", "none"},
 			{"semantic.absence", "no-admissible-profile", "no-admissible-profile"},
 		})

@@ -14,6 +14,7 @@ import (
 	wire "github.com/Project-Helianthus/helianthus-modbus"
 	producer "github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/growatt"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 )
 
 type growattPriorInput struct {
@@ -51,6 +52,7 @@ func TestGrowattNativePriorComparison(t *testing.T) {
 		names = []string{requested}
 	}
 	for _, name := range names {
+		resultFile := manifestresult.New(t, name, manifestresult.Retained)
 		t.Run(name, func(t *testing.T) {
 			input := cases[name]
 			bus := &diagnosticBus{words: map[uint16][]uint16{}}
@@ -90,7 +92,7 @@ func TestGrowattNativePriorComparison(t *testing.T) {
 			if status.Diagnostic != nil {
 				fields["native.raw_diagnostic_slices"] = status.Diagnostic.Typed.RawSlices()
 			}
-			logGrowattPrior(t, name, input, fields)
+			logGrowattPrior(t, name, input, fields, resultFile)
 		})
 	}
 }
@@ -153,7 +155,7 @@ func TestGrowattNativeMCPPriorSourceComparison(t *testing.T) {
 		t.Fatalf("unexpected typed operating state: state=%s SOC=%d", status.OperatingState, status.SOCPercent)
 	}
 	if os.Getenv("MANIFEST_CASE") == caseID {
-		logGrowattPrior(t, caseID, input, nil)
+		logGrowattPrior(t, caseID, input, nil, nil)
 		typed, err := json.Marshal(status)
 		if err != nil {
 			t.Fatal(err)
@@ -171,7 +173,7 @@ func TestGrowattNativeMCPPriorSourceComparison(t *testing.T) {
 	})
 }
 
-func logGrowattPrior(t *testing.T, caseID string, input any, fields map[string]any) {
+func logGrowattPrior(t *testing.T, caseID string, input any, fields map[string]any, resultFile *manifestresult.Result) {
 	t.Helper()
 	row := strings.TrimPrefix(caseID, "bb04-")
 	if os.Getenv("MANIFEST_ROW") != row || os.Getenv("MANIFEST_ASSERTION") != "native" {
@@ -197,6 +199,6 @@ func logGrowattPrior(t *testing.T, caseID string, input any, fields map[string]a
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("MANIFEST_FIELD %s", payload)
+		resultFile.Logf(t, "MANIFEST_FIELD %s", payload)
 	}
 }
