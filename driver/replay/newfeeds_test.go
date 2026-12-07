@@ -428,7 +428,7 @@ func TestFactoryWithdrawsStorageDirectionOnStandby(t *testing.T) {
 	}()
 	config := contract.Config{Instance: "direction", Enabled: true,
 		Transport: replayJSON(t, map[string]any{"serial_path": serialPath, "baud": 9600, "parity": "none", "stop_bits": 1,
-			"response_timeout": 500 * time.Millisecond, "max_response_delay": 100 * time.Millisecond, "max_quiescence": time.Second}),
+			"response_timeout": 500 * time.Millisecond, "max_response_delay": 100 * time.Millisecond, "max_quiescence": 200 * time.Millisecond}),
 		Options: replayJSON(t, map[string]any{"growatt_bms_rs485": map[string]any{"unit_id": cfg.Unit,
 			"battery": cfg.Battery, "system": cfg.System, "freshness": replayFreshness()}})}
 	session, _ := startReplay(t, ctx, config, cfg.Epoch, cfg.Generation)
