@@ -54,16 +54,18 @@ never resume a stopped qualification or authorize partial inventory success.
 | --- | --- |
 | `planned` | Complete coherent evidence fits a documentary request class. `DefaultDenied()` remains true. |
 | `no-send` | Timeout, stopped qualification, private function, extended MEI at gateway role or unit 100, or a request outside the explicit scope mapping. |
-| `withheld` | Evidence is incomplete, stale, contradictory, mismatched, documentary-only or outside required bounds. |
+| `withheld` | Evidence is incomplete, stale, contradictory, mismatched or outside required bounds. |
 
 Known prohibitions are checked first. Otherwise evaluator rejection and evidence
 validation precede scope classification; missing evidence never produces a
 plan. `Reason` is the route decision reason; `EvaluatorReason` always preserves
-the original evaluator reason, including `matched` on a withheld documentary
-tuple. An offline match cannot become qualification or runtime admission.
-The evaluator's tuple catalog is unchanged. The routing component permits only
-the native contract's offline candidate firmware branch, independently checked
-against the gateway observation; its documentary-only tuple remains withheld.
+the original evaluator reason, including `matched` when the route decision is
+`withheld`. An offline match cannot become qualification or runtime admission.
+The route decision uses the firmware admission from
+`EvaluateHuaweiSDongleOfflineObservation`, which applies the existing catalog's
+documented `V200R022C10` floor to the three S-Dongle models in the routing set.
+A plan can use any admitted build once the rest of the route evidence is
+complete.
 Exact tuple spellings remain native source evidence, not family support claims.
 
 | Role | Request class | Scope |

@@ -208,15 +208,6 @@ func TestSdongleRouteDecisionProhibitionsAndEvaluator(t *testing.T) {
 			}
 		})
 	}
-	p := routePlan()
-	p.Observation.Model = "S-DongleA-05"
-	p.Observation.Firmware = "V200R022C10SPC312"
-	p.Key.Model = p.Observation.Model
-	p.Key.Firmware = p.Observation.Firmware
-	p.Evidence.Key = p.Key
-	if d := DecideSDongleRoute(p); d.Outcome != SDongleWithheld || d.EvaluatorReason != SDongleOfflineMatched {
-		t.Fatalf("documentary tuple: %+v", d)
-	}
 	for _, reason := range []SDongleOfflineReason{SDongleOfflineUnitMismatch, SDongleOfflineModelMismatch, SDongleOfflineFirmwareMismatch, SDongleOfflineProtocolMismatch, SDongleOfflineSearchIncomplete, SDongleOfflineSequenceMismatch, SDongleOfflineCapacityMismatch} {
 		t.Run(string(reason), func(t *testing.T) {
 			p := routePlan()
