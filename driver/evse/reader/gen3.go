@@ -48,7 +48,8 @@ type ChargerReader struct {
 	graph         graphRecords
 	payloads      *payloads
 
-	fenced atomic.Bool
+	fenced          atomic.Bool
+	terminalFailure chan struct{}
 
 	mu        sync.Mutex
 	session   driver.Session
@@ -72,6 +73,16 @@ var _ driver.Instance = (*ChargerReader)(nil)
 // NewChargerReader admits a configured block. An empty block starts nothing and
 // returns no reader; a block missing a value reports it by name.
 func NewChargerReader(cfg ChargerConfig, pub ChargerPublication, deps ChargerDeps) (*ChargerReader, error) {
+	return newChargerReader(cfg, pub, deps, nil)
+}
+
+// NewChargerReaderWithTerminalFailure lets the host take over after a failed
+// lifecycle restart. The reader owns the signal for this generation.
+func NewChargerReaderWithTerminalFailure(cfg ChargerConfig, pub ChargerPublication, deps ChargerDeps) (*ChargerReader, error) {
+	return newChargerReader(cfg, pub, deps, make(chan struct{}))
+}
+
+func newChargerReader(cfg ChargerConfig, pub ChargerPublication, deps ChargerDeps, terminalFailure chan struct{}) (*ChargerReader, error) {
 	if cfg.IsEmpty() {
 		return nil, nil
 	}
@@ -132,13 +143,16 @@ func NewChargerReader(cfg ChargerConfig, pub ChargerPublication, deps ChargerDep
 		now = time.Now
 	}
 	return &ChargerReader{cfg: cfg, pub: pub, acq: acq, feed: NewFeed(), vitals: NewVitalsFeed(), now: now, origin: now(), plan: plan, graph: graph,
-		payloads:  newPayloads(),
+		payloads: newPayloads(), terminalFailure: terminalFailure,
 		published: map[semreg.CandidateID]publishedFact{}, revisions: map[semreg.CandidateID]uint64{}}, nil
 }
 
 // Acquisition is the running native lifecycle: the one endpoint, reservation
 // and generation that the reads and the native setter share.
 func (r *ChargerReader) Acquisition() *tesla.Gen3ReadAcquisition { return r.acq }
+
+// TerminalFailure is the host's retirement signal, or nil for a standalone reader.
+func (r *ChargerReader) TerminalFailure() <-chan struct{} { return r.terminalFailure }
 
 // Graph is the configured graph the reader publishes with its first batch:
 // resources and relations in the order the configuration gives, connectors by
@@ -225,7 +239,7 @@ func (r *ChargerReader) start(ctx context.Context, session driver.Session, setti
 		_ = r.acq.Close()
 		r.fenced.Store(true)
 		cause := fmt.Errorf("charger lifecycle: %w", redactSerial(err))
-		if errors.Is(err, tesla.ErrTeslaGen3ReadAcquisitionUnavailable) || errors.Is(err, tesla.ErrTeslaGen3HSCActivationFailed) {
+		if retryableChargerLifecycleError(err) {
 			return chargerStartError{cause}
 		}
 		return cause
@@ -257,6 +271,10 @@ func (e chargerStartError) Unwrap() error { return e.error }
 
 func (chargerStartError) Retryable() bool { return true }
 
+func retryableChargerLifecycleError(err error) bool {
+	return errors.Is(err, tesla.ErrTeslaGen3ReadAcquisitionUnavailable) || errors.Is(err, tesla.ErrTeslaGen3HSCActivationFailed)
+}
+
 func redactSerial(err error) error {
 	var pathErr *fs.PathError
 	if errors.As(err, &pathErr) {
@@ -280,7 +298,9 @@ func (r *ChargerReader) poll(ctx context.Context, done chan struct{}) {
 		case errors.Is(err, tesla.ErrTeslaGen3ReadAcquisitionClosed):
 			return
 		case errors.Is(err, tesla.ErrTeslaGen3ReadAcquisitionUnavailable):
-			_ = r.acq.Restart(ctx)
+			if r.restartAfterUnavailable(ctx) {
+				return
+			}
 		}
 		r.notePublication(r.refresh(ctx))
 		select {
@@ -289,6 +309,20 @@ func (r *ChargerReader) poll(ctx context.Context, done chan struct{}) {
 		case <-ticker.C:
 		}
 	}
+}
+
+// restartAfterUnavailable reports whether the poll loop should end.
+func (r *ChargerReader) restartAfterUnavailable(ctx context.Context) bool {
+	err := r.acq.Restart(ctx)
+	if errors.Is(err, tesla.ErrTeslaGen3ReadAcquisitionClosed) || r.acq.State() == tesla.Gen3ReadLifecycleClosed ||
+		errors.Is(err, ErrChargerFenced) || ctx.Err() != nil || r.fenced.Load() {
+		return true
+	}
+	if r.terminalFailure != nil && retryableChargerLifecycleError(err) && !errors.Is(err, context.Canceled) {
+		close(r.terminalFailure)
+		return true
+	}
+	return false
 }
 
 // notePublication keeps the latest publication failure of the poll loop, and a

@@ -90,6 +90,8 @@ type gen3Instance struct {
 	writer   atomic.Pointer[write.Writer]
 }
 
+var _ semdriver.TerminalFailureSource = (*gen3Instance)(nil)
+
 func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) error {
 	if i.fenced.Load() || i.reader.Load() != nil {
 		return errors.New("the Gen3 instance has started or been fenced")
@@ -110,7 +112,7 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 			return err
 		}
 	}
-	charger, err := reader.NewChargerReader(options.Charger, reader.ChargerPublication{
+	charger, err := reader.NewChargerReaderWithTerminalFailure(options.Charger, reader.ChargerPublication{
 		Asset: stamp.AssetID, Source: stamp.SourceID, Epoch: stamp.SourceEpochID, Generation: generation, SourceStartedAt: stamp.ObservedAt,
 		ClockEpoch: semreg.ClockEpochID(fmt.Sprintf("clock:tesla-gen3:%x", sha256.Sum256([]byte(stamp.SourceEpochID)))),
 		EVSE:       options.EVSE, Connector: options.Connector, Policy: options.Freshness, Graph: options.Graph, FirstIncarnation: generation == 1,
@@ -146,6 +148,13 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 		return err
 	}
 	return i.registerPersistentCurrent(ctx, session, charger)
+}
+
+func (i *gen3Instance) TerminalFailure() <-chan struct{} {
+	if charger := i.reader.Load(); charger != nil {
+		return charger.TerminalFailure()
+	}
+	return nil
 }
 
 type gen3PrivateAdmission struct {
