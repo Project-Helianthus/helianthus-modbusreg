@@ -143,7 +143,7 @@ func (SDongleRouteDecision) DefaultDenied() bool { return true }
 
 // DecideSDongleRoute evaluates a single offline documentary decision. Known
 // prohibitions take precedence; incomplete or incoherent evidence cannot plan.
-// It neither refreshes evidence nor changes the existing evaluator's tuple set.
+// The observation evaluator determines firmware admission.
 func DecideSDongleRoute(p SDongleRoutePlan) SDongleRouteDecision {
 	evaluated := EvaluateHuaweiSDongleOfflineObservation(p.Observation)
 	d := SDongleRouteDecision{Outcome: SDongleWithheld, Reason: "insufficient_evidence", Key: p.Key, Observation: p.Observation, Evidence: p.Evidence, Bounds: p.Bounds, EvaluatorReason: evaluated.Reason()}
@@ -158,11 +158,6 @@ func DecideSDongleRoute(p SDongleRoutePlan) SDongleRouteDecision {
 	}
 	if !evaluated.Matched() {
 		d.Reason = "offline_observation_rejected"
-		return d
-	}
-	// The evaluator's broader catalog is deliberately not the routing catalog.
-	if trimHuaweiTerminalPadding(p.Observation.Firmware) != "V200R025C00SPC120" {
-		d.Reason = "documentary_tuple"
 		return d
 	}
 	e := p.Evidence
