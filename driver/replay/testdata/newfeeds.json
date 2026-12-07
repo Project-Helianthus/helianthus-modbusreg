@@ -1,0 +1,109 @@
+{
+  "meter_cases": [
+    "integer-meter-with-scale-factors",
+    "float-meter-without-scale-factors"
+  ],
+  "energy_manager": {
+    "meter_case": "energy-manager-site-and-built-in-sensor",
+    "identity": [
+      "SmartHEMS",
+      "EMMA-A01",
+      "V100R025C00SPC102"
+    ],
+    "plant_ac_watts_word": 2500,
+    "plant_lifetime_energy_words": [
+      0,
+      0,
+      0,
+      2500
+    ],
+    "battery_charge_words": [
+      0,
+      0,
+      0,
+      20
+    ],
+    "battery_power_words": [
+      65535,
+      65036
+    ],
+    "battery_soc_word": 6000,
+    "expected": [
+      {
+        "element": "pv.system.active_power",
+        "unit": "unit.watt",
+        "value": "2500"
+      },
+      {
+        "element": "pv.energy.generated",
+        "unit": "unit.joule",
+        "value": "90000000"
+      },
+      {
+        "element": "storage.state.soc",
+        "unit": "unit.ratio",
+        "value": "0.6"
+      }
+    ],
+    "next_battery_charge_words": [
+      0,
+      0,
+      0,
+      21
+    ],
+    "next_grid_import_words": [
+      0,
+      0,
+      0,
+      6010
+    ],
+    "next_expected": [
+      {
+        "element": "storage.pack.power",
+        "unit": "unit.watt",
+        "value": "500"
+      }
+    ]
+  },
+  "rs485_order": [
+    "charging",
+    "standby",
+    "soft_starting",
+    "discharging"
+  ],
+  "legacy": {
+    "initiator": "0001000209044c00000000",
+    "charging": "000200010904b002580000",
+    "other_connector": "000300010504b002580000",
+    "precharge": "000200010504b002580000",
+    "allocated_amps": "12",
+    "actual_amps": "6"
+  },
+  "charger": {
+    "initial_configured_amps": "32",
+    "pause_allocated_amps": "0",
+    "pause_timeout_seconds": 900,
+    "exchanges": [
+      {
+        "name": "initial-provisional",
+        "request_payload_hex": "053203da0100",
+        "response_payload_hex": "0b3209e201060a0208201020"
+      },
+      {
+        "name": "installation-current",
+        "request_payload_hex": "0432022a00",
+        "response_payload_hex": "0a320832060a0208201a00"
+      },
+      {
+        "name": "pause",
+        "request_payload_hex": "0e320cca01090a0708061084071801",
+        "response_payload_hex": "0e320cca01090a0708061084071801"
+      },
+      {
+        "name": "pause-readback",
+        "request_payload_hex": "053203da0100",
+        "response_payload_hex": "10320ee2010b0a07080610840718011020"
+      }
+    ]
+  }
+}
