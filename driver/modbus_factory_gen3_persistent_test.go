@@ -81,10 +81,13 @@ func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
 	}
 	t.Cleanup(func() { instance.Stop(context.Background()) })
 	active := charger.reader.Load()
-	waitChargerCurrent(t, ctx, active)
-	prior, ok := active.View().Fact(reader.ElementConfiguredCurrent)
-	if !ok || prior.Amps != 32 {
-		t.Fatalf("initial t28 configured current = %+v, want 32 A", prior)
+	initial := waitPersistentReplayAllocation(t, ctx, active)
+	if prior, ok := initial.Fact(reader.ElementConfiguredCurrent); ok {
+		t.Fatalf("configured current before settings reply = %+v", prior)
+	}
+	native, ok := active.Feed().LastProvisional()
+	if !ok || !native.Readback.HasConfiguredCurrent || native.Readback.ConfiguredCurrentAmps != 32 {
+		t.Fatalf("initial native 6/28 member 2 = %+v, want 32 A", native)
 	}
 	if session.method == nil {
 		t.Fatal("configured method was not registered")
@@ -117,6 +120,26 @@ func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
 	raw, _ := json.Marshal(persistentCurrentInput{MaxOutputCurrentAmps: &amps, OperationIdentity: "fenced", Deadline: time.Now().Add(time.Second)})
 	if _, err := session.method(ctx, raw); err == nil || replay.requests.Load() != sends {
 		t.Fatalf("fenced invocation = %v, sends = %d", err, replay.requests.Load())
+	}
+}
+
+func waitPersistentReplayAllocation(t *testing.T, ctx context.Context, charger *reader.ChargerReader) reader.View {
+	t.Helper()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		view := charger.View()
+		if allocated, ok := view.Fact(reader.ElementAllocatedCurrent); ok && allocated.Amps == 12 {
+			if err := charger.PublicationError(); err != nil {
+				t.Fatalf("allocated current could not publish: %v", err)
+			}
+			return view
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("no initial 12 A allocation: %+v (%v)", view, charger.PublicationError())
+		case <-tick.C:
+		}
 	}
 }
 

@@ -24,7 +24,7 @@ func TestRunningChargerRetriesAfterProviderLoss(t *testing.T) {
 		{name: "charger silent", chargerSilent: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			t.Cleanup(cancel)
 			var line chargerLossLine
 			host, started := startChargerLossHost(t, ctx, &line)

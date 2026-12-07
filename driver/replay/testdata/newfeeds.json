@@ -80,14 +80,14 @@
     "actual_amps": "6"
   },
   "charger": {
-    "initial_configured_amps": "32",
+    "initial_allocated_amps": "12",
     "pause_allocated_amps": "0",
     "pause_timeout_seconds": 900,
     "exchanges": [
       {
         "name": "initial-provisional",
         "request_payload_hex": "053203da0100",
-        "response_payload_hex": "0b3209e201060a0208201020"
+        "response_payload_hex": "0e320ce201090a05080c1083071020"
       },
       {
         "name": "installation-current",

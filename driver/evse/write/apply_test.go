@@ -1,6 +1,7 @@
 package write
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
@@ -237,4 +238,132 @@ func TestAnAcknowledgementWithoutReadbackIsProtocolAcknowledgement(t *testing.T)
 		t.Fatalf("%s %q", result.Level, result.Reason)
 	}
 	r.wantLog("t27", "t25(16,900,false)", "t27")
+}
+
+func TestDocumentedCurrentLimitReadbackConfirmsAbsentOrFalseInhibit(t *testing.T) {
+	for name, inhibit := range map[string]*bool{"absent": nil, "explicit false": b(false)} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, func(cfg *reader.ChargerConfig) { cfg.Version = "26.34.0" })
+			r.seed(idle(32), 990)
+			pushDocumentedSet(r, device(12, 900, false), scalars{
+				limit: u(12), timeout: u(899), inhibit: inhibit, configured: u(32),
+			})
+			got := r.apply(amperes("12", 0))
+			if got.Level != LevelReadbackConfirmed || !got.Matches || !got.HasPublished || got.Published != 12 || got.Candidate == nil {
+				t.Fatalf("readback level %s, match=%t, publication=%d/%t, error=%v", got.Level, got.Matches, got.Published, got.HasPublished, got.PublicationErr)
+			}
+			if !got.HasReturned || got.Returned.HasInhibit != (inhibit != nil) || got.Returned.InhibitCharging {
+				t.Fatalf("native readback %+v", got.Returned)
+			}
+			if got.HasConfigured || !got.Returned.HasConfiguredCurrent || got.Returned.ConfiguredCurrentAmps != 32 {
+				t.Fatalf("field 2 was interpreted as configured current or lost: %+v", got.Returned)
+			}
+			view := r.reader.View()
+			expiry, ok := view.Fact(reader.ElementAllocatedExpiry)
+			if !ok || !expiry.Time.Equal(unix(1000+899)) || expiry.Receipt.Wall != got.AckAt {
+				t.Fatalf("expiry %+v, want the set acknowledgement plus 899 seconds", expiry)
+			}
+			if _, ok := view.Fact(reader.ElementSupply); ok {
+				t.Fatalf("supply published for a non-inhibited limit: %+v", view)
+			}
+			wantDocumentedFrames(r, "0e320cca01090a07080c1084071800")
+		})
+	}
+}
+
+func TestDocumentedCurrentLimitReadbackComparesTimeExactlyOnFirmware26420(t *testing.T) {
+	for _, seconds := range []uint32{899, 900} {
+		t.Run(fmt.Sprint(seconds), func(t *testing.T) {
+			r := newRig(t, func(cfg *reader.ChargerConfig) { cfg.Version = "26.42.0" })
+			r.seed(idle(32), 990)
+			pushDocumentedSet(r, device(12, 900, false), scalars{limit: u(12), timeout: u(seconds), configured: u(32)})
+			got := r.apply(amperes("12", 0))
+			wantComparison, wantLevel := tesla.CurrentLimitMismatch, LevelProtocolAck
+			if seconds == 900 {
+				wantComparison, wantLevel = tesla.CurrentLimitMatch, LevelReadbackConfirmed
+			}
+			if got.Native.Comparison != wantComparison || got.Level != wantLevel || !got.HasPublished || got.Published != 12 {
+				t.Fatalf("comparison %s, level %s, publication %d/%t", got.Native.Comparison, got.Level, got.Published, got.HasPublished)
+			}
+		})
+	}
+}
+
+func TestDocumentedLimitOnlyReadbackWithdrawsConfirmedAllocation(t *testing.T) {
+	r := newRig(t, func(cfg *reader.ChargerConfig) { cfg.Version = "26.34.0" })
+	r.seed(idle(32), 990)
+	pushDocumentedSet(r, device(12, 900, false), device(12, 900, false))
+	if got := r.apply(amperes("12", 0)); got.Level != LevelReadbackConfirmed {
+		t.Fatalf("initial confirmation %s", got.Level)
+	}
+	r.ep.push(r.readback(idle(32), 1003))
+	record, err := r.reader.Acquisition().Acquire(ctxb(), tesla.FC100OperationWCGetProvisional)
+	if err != nil || record.State != tesla.Gen3ReadEvidenceAck {
+		t.Fatalf("limit-only readback %s, %v", record.State, err)
+	}
+	if err := r.reader.IngestPolled(ctxb(), record); err != nil {
+		t.Fatal(err)
+	}
+	for _, element := range []string{reader.ElementAllocatedCurrent, reader.ElementAllocatedExpiry} {
+		if fact, ok := r.reader.View().Fact(element); ok {
+			t.Fatalf("limit-only readback left %s in the view: %+v", element, fact)
+		}
+		if _, ok := r.session.candidate(element); ok {
+			t.Fatalf("limit-only readback left %s in the snapshot", element)
+		}
+	}
+}
+
+func TestDocumentedPauseReadbackWithOmittedInhibitPublishesNothing(t *testing.T) {
+	r := newRig(t, func(cfg *reader.ChargerConfig) { cfg.Version = "26.34.0" })
+	missing := scalars{limit: u(6), timeout: u(899), configured: u(32)}
+	pushDocumentedSet(r, device(6, 900, true), missing)
+	got := r.apply(amperes("0", 0))
+	if got.Native.Comparison != tesla.CurrentLimitUnknown || got.Level != LevelProtocolAck || got.HasPublished || !got.HasReturned || got.Returned.HasInhibit {
+		t.Fatalf("pause comparison %s, level %s, publication %t, reply %+v", got.Native.Comparison, got.Level, got.HasPublished, got.Returned)
+	}
+	for _, element := range []string{reader.ElementAllocatedCurrent, reader.ElementAllocatedExpiry, reader.ElementSupply, reader.ElementConfiguredCurrent} {
+		if fact, ok := r.reader.View().Fact(element); ok {
+			t.Fatalf("omitted inhibit published %s: %+v", element, fact)
+		}
+	}
+
+	r.ep.push(r.readback(missing, 1010))
+	record, err := r.reader.Acquisition().Acquire(ctxb(), tesla.FC100OperationWCGetProvisional)
+	if err != nil || record.State != tesla.Gen3ReadEvidenceAck {
+		t.Fatalf("polled pause readback %s, %v", record.State, err)
+	}
+	if err := r.reader.IngestPolled(ctxb(), record); err != nil {
+		t.Fatal(err)
+	}
+	if view := r.reader.View(); len(view.Facts) != 0 {
+		t.Fatalf("poll during the acknowledged pause published %+v", view)
+	}
+	last, ok := r.reader.Feed().LastProvisional()
+	if !ok || last.Receipt.RequestID != record.RequestID || last.Readback.HasInhibit || last.Readback.LimitCurrentMaxAmps != 6 {
+		t.Fatalf("the pause reply was not retained: %+v", last)
+	}
+}
+
+func pushDocumentedSet(r *rig, sent, returned scalars) {
+	sent.configured = nil
+	r.ep.push(
+		step{echo: true, terminal: terminal(6, 6, []byte{0x0a, 0x02, 0x08, 0x20, 0x1a, 0x00}), wall: 995},
+		step{terminal: terminal(6, 25, readbackBody(sent)), wall: 1000},
+		r.readback(returned, 1002),
+	)
+}
+
+func wantDocumentedFrames(r *rig, set string) {
+	r.t.Helper()
+	got := r.ep.sent()[r.base:]
+	want := []string{"0432022a00", set, "053203da0100"}
+	if len(got) != len(want) {
+		r.t.Fatalf("sent %d requests, want %d", len(got), len(want))
+	}
+	for i, payload := range got {
+		if hex := fmt.Sprintf("%x", payload); hex != want[i] {
+			r.t.Fatalf("request %d = %s, want %s", i+1, hex, want[i])
+		}
+	}
 }

@@ -603,7 +603,7 @@ func putReplayCommon(image []uint16) {
 }
 
 type chargerFeed struct {
-	Configured string `json:"initial_configured_amps"`
+	Initial    string `json:"initial_allocated_amps"`
 	Allocation string `json:"pause_allocated_amps"`
 	Timeout    int64  `json:"pause_timeout_seconds"`
 	Exchanges  []struct {
@@ -651,8 +651,12 @@ func replayChargerPause(t *testing.T, fixture chargerFeed, generation int) {
 	go func() { done <- serveChargerFeed(ctx, peer, wire, &position) }()
 	session, stop := startCommandReplay(t, ctx, chargerFeedConfig(t, serialPath, node), fmt.Sprintf("epoch:charger-%d", generation), generation, nil)
 	before := session.batch(t, ctx, 0)
-	cfgCurrent := chargerFact(t, before, "evse.limit.configured_current")
-	assertFeedQuantity(t, cfgCurrent, "unit.ampere", fixture.Configured)
+	assertFeedQuantity(t, chargerFact(t, before, "evse.limit.allocated_current"), "unit.ampere", fixture.Initial)
+	for _, fact := range before.FactUpserts {
+		if fact.Key.FactID == "evse.limit.configured_current" {
+			t.Fatalf("the provisional reply published configured current: %+v", fact)
+		}
+	}
 	if session.methods["configure_persistent_current"] != nil {
 		t.Fatal("an unqualified persistent setting registered a native method")
 	}
@@ -750,6 +754,11 @@ func chargerFact(t *testing.T, batch sem.PublicationBatch, element sem.Definitio
 
 func assertChargerPauseFacts(t *testing.T, batch sem.PublicationBatch, seconds int64, generation int) {
 	t.Helper()
+	for _, fact := range batch.FactUpserts {
+		if fact.Key.FactID == "evse.limit.configured_current" {
+			t.Fatalf("the pause reply published configured current: %+v", fact)
+		}
+	}
 	expiry := chargerFact(t, batch, "evse.limit.allocated_current_expiry")
 	supply := chargerFact(t, batch, "evse.status.supply")
 	if batch.DriverGeneration != sem.Uint64(strconv.Itoa(generation)) || supply.Value.Symbol == nil || supply.Value.Symbol.Token != "disabled" {

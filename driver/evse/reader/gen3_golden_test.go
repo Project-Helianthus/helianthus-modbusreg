@@ -72,11 +72,11 @@ type donorSequence struct {
 	cfg                             donorSession
 	persistentFirst, persistentNext donorFrame
 	set, readback                   donorFrame
-	// limit, timeout and configured are the t28 scalars, read from the frame
+	// limit, timeout and field2 are the t28 scalars, read from the frame
 	// bytes by a decoder that does not share code with the reader.
-	limit, timeout, configured uint32
-	inhibit                    bool
-	persistentNextAmps         uint32
+	limit, timeout, field2 uint32
+	inhibit                bool
+	persistentNextAmps     uint32
 }
 
 func readGolden(t *testing.T, name string) []byte {
@@ -158,7 +158,7 @@ func loadDonor(t *testing.T) donorSequence {
 	d.persistentFirst, d.persistentNext, d.persistentNextAmps = persistent[0], persistent[1], amps[1]
 	body := terminalBody(t, d.readback.terminal(t), 28)
 	top, nested := scanFields(t, body)
-	d.configured = uint32(top[2])
+	d.field2 = uint32(top[2])
 	limits, _ := scanFields(t, nested[1])
 	d.limit, d.timeout, d.inhibit = uint32(limits[1]), uint32(limits[2]), limits[3] == 1
 	return d
@@ -188,6 +188,7 @@ func (d donorSequence) payloads(t *testing.T) replayInput {
 type replayCut struct {
 	snapshot semreg.Snapshot
 	batches  []semreg.PublicationBatch
+	readback tesla.ProvisionalCurrentLimitReadback
 	// dispositions holds, per element, the reason of the reader's published
 	// disposition; an element with a value has none.
 	dispositions map[string]string
@@ -288,7 +289,8 @@ func applyToKernel(t *testing.T, asset semreg.AssetID, sources []semreg.SourceDe
 	for _, d := range reader.Dispositions() {
 		dispositions[d.Element] = d.Reason
 	}
-	return replayCut{snapshot: snapshot, batches: batches, dispositions: dispositions}
+	provisional, _ := reader.Feed().LastProvisional()
+	return replayCut{snapshot: snapshot, batches: batches, readback: provisional.Readback, dispositions: dispositions}
 }
 
 func tryApplyToKernel(asset semreg.AssetID, sources []semreg.SourceDescriptor, session *fakeSession) (semreg.Snapshot, []semreg.PublicationBatch, error) {
@@ -365,19 +367,14 @@ func asJSON(v any) string {
 	return string(raw)
 }
 
-// compareCut lists every difference between the reader's cut and the gateway's
-// golden cut, after the differences that the slice states. wantConfigured and
-// configuredReceipt are the t28 configured current and the receipt that takes
-// precedence for it; they are read from the donor frames, never from the
-// reader's output.
+// compareCut compares the semantic cut and the native value of t28 field 2.
+// TEDAPI Specification §§6.4.11 and 7.8 give the configured current to t8.
 type cutExpectation struct {
-	sequence string
-	// configured is the configured current of the cut and its receipt, when it
-	// differs from the golden's t8 candidate.
-	configured        *uint32
-	configuredReceipt *donorFrame
-	allocated         *uint32
-	expiry            *time.Time
+	sequence           string
+	configuredRevision semreg.Uint64
+	nativeField2       uint32
+	allocated          *uint32
+	expiry             *time.Time
 }
 
 func compareCut(t *testing.T, got replayCut, want cutExpectation) []string {
@@ -392,6 +389,9 @@ func compareCut(t *testing.T, got replayCut, want cutExpectation) []string {
 	}
 	var diffs []string
 	report := func(format string, args ...any) { diffs = append(diffs, fmt.Sprintf(format, args...)) }
+	if !got.readback.HasConfiguredCurrent || got.readback.ConfiguredCurrentAmps != want.nativeField2 {
+		report("native t28 field 2: got %d/%t, want %d", got.readback.ConfiguredCurrentAmps, got.readback.HasConfiguredCurrent, want.nativeField2)
+	}
 
 	have := candidateByID(got.snapshot)
 	goldenCandidates := candidateByID(golden)
@@ -451,19 +451,16 @@ func compareCut(t *testing.T, got replayCut, want cutExpectation) []string {
 			continue
 		}
 		element := string(g.Key.FactID)
-		wantValue, wantReceived, wantMono := g.Value, g.Times.ReceivedAt, g.Times.ReceiptMonotonic
-		if element == ElementConfiguredCurrent && want.configured != nil {
-			q := semreg.Value{Kind: semreg.ValueQuantity, Quantity: &semreg.Quantity{Unit: "unit.ampere", Number: semreg.Decimal{Coefficient: strconv.FormatUint(uint64(*want.configured), 10)}}}
-			wantValue = &q
-			wantReceived = semreg.TimePoint{UnixNanoseconds: semreg.Int64(strconv.FormatInt(want.configuredReceipt.ReceiptWall.UnixNano(), 10)), ClockID: g.Times.ReceivedAt.ClockID, UncertaintyNS: g.Times.ReceivedAt.UncertaintyNS}
-			wantMono = semreg.MonotonicPoint{ClockEpochID: g.Times.ReceiptMonotonic.ClockEpochID, Nanoseconds: semreg.Uint64(strconv.FormatInt(want.configuredReceipt.ReceiptMonotonic, 10))}
+		wantRevision := g.Revision
+		if element == ElementConfiguredCurrent {
+			wantRevision = want.configuredRevision
 		}
 		for name, pair := range map[string][2]any{
-			"key": {g.Key, c.Key}, "value": {wantValue, c.Value}, "quality": {g.Quality, c.Quality},
-			"received_at": {wantReceived, c.Times.ReceivedAt}, "receipt_monotonic": {wantMono, c.Times.ReceiptMonotonic},
+			"key": {g.Key, c.Key}, "value": {g.Value, c.Value}, "quality": {g.Quality, c.Quality},
+			"received_at": {g.Times.ReceivedAt, c.Times.ReceivedAt}, "receipt_monotonic": {g.Times.ReceiptMonotonic, c.Times.ReceiptMonotonic},
 			"binding": {g.BindingID, c.BindingID}, "source_epoch": {g.SourceEpochID, c.SourceEpochID},
 			"generation": {g.DriverGeneration, c.DriverGeneration}, "origin": {g.Origin.OriginID, c.Origin.OriginID},
-			"revision": {g.Revision, c.Revision},
+			"revision": {wantRevision, c.Revision},
 		} {
 			if asJSON(pair[0]) != asJSON(pair[1]) {
 				report("%s of %s: got %s, golden %s", name, element, asJSON(pair[1]), asJSON(pair[0]))
@@ -502,12 +499,10 @@ func candidateIDOf(snapshot semreg.Snapshot, element string) semreg.CandidateID 
 }
 
 func expectations(d donorSequence) (cutExpectation, cutExpectation) {
-	configured := d.configured
 	expiry := d.set.ReceiptWall.Add(time.Duration(d.timeout) * time.Second)
 	allocated := d.limit
-	readback := d.readback
-	return cutExpectation{sequence: "sequence2", configured: &configured, configuredReceipt: &readback, allocated: &allocated, expiry: &expiry},
-		cutExpectation{sequence: "sequence3", expiry: &expiry}
+	return cutExpectation{sequence: "sequence2", configuredRevision: "1", nativeField2: d.field2, allocated: &allocated, expiry: &expiry},
+		cutExpectation{sequence: "sequence3", configuredRevision: "2", nativeField2: d.field2, expiry: &expiry}
 }
 
 func TestFirstSequenceReplayedThroughTheRunningReaderEqualsTheGatewayGoldens(t *testing.T) {
@@ -579,7 +574,7 @@ func TestMutatedValuesFailTheGoldenComparison(t *testing.T) {
 		cut   int
 	}{
 		"allocated current 12 A becomes 13 A":        {replayInput{base.persistentFirst, base.ack, mutate(base.readback, []byte{0x08, 0x0c}, []byte{0x08, 0x0d}), base.persistentNext}, 2},
-		"configured current 32 A becomes 33 A":       {replayInput{base.persistentFirst, base.ack, mutate(base.readback, []byte{0x10, 0x20}, []byte{0x10, 0x21}), base.persistentNext}, 2},
+		"native field 2 changes from 32 to 33":       {replayInput{base.persistentFirst, base.ack, mutate(base.readback, []byte{0x10, 0x20}, []byte{0x10, 0x21}), base.persistentNext}, 2},
 		"later persistent current 18 A becomes 17 A": {replayInput{base.persistentFirst, base.ack, base.readback, mutate(base.persistentNext, []byte{0x08, 0x12}, []byte{0x08, 0x11})}, 3},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -251,7 +251,7 @@ func TestTeslaProvisionalCurrentLimitPrerequisiteDeadline(t *testing.T) {
 func TestTeslaProvisionalCurrentLimitCountdownComparison(t *testing.T) {
 	request := ProvisionalCurrentLimitRequest{16, 900, false}
 	reply := ProvisionalCurrentLimitReadback{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 899, HasLimitCurrent: true, HasLimitTimeout: true, HasInhibit: true}
-	if compareTeslaProvisional(request, reply, true) != CurrentLimitMatch || compareTeslaProvisional(request, reply, false) != CurrentLimitMismatch {
+	if compareTeslaProvisional(request, reply, true, true) != CurrentLimitMatch || compareTeslaProvisional(request, reply, true, false) != CurrentLimitMismatch {
 		t.Fatal("remaining time compared as echoed duration")
 	}
 }
