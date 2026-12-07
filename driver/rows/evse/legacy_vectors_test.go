@@ -5,14 +5,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"github.com/Project-Helianthus/helianthus-modbus/session"
-	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
 	"math/big"
 	"os"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/Project-Helianthus/helianthus-modbus/session"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/manifestresult"
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
@@ -412,13 +413,14 @@ func recordLegacyAllocation(t *testing.T, obs reader.LegacyObservation, input ro
 		t.Fatalf("unexpected legacy allocation comparison case %q", os.Getenv("MANIFEST_CASE"))
 	}
 	fact := result.Candidate
+	resultFile := manifestresult.New(t, caseID, manifestresult.Specification)
 	t.Logf("MANIFEST_RESULT case=%s row=%s assertion=binding", caseID, rowID)
 	t.Logf("MANIFEST_INPUT raw=%x qualifiers=%s clock=%s state=%s", obs.Wire, input.Template.Quality.Qualification, input.Template.Times.ReceivedAt.ClockID, input.Template.Quality.Assertion)
-	t.Logf("MANIFEST_META origin=%s quality=%s source=%s timing=%s:%s provenance=%s", fact.Origin.OriginID, fact.Quality.Validity, *fact.Origin.SourceID, fact.Times.EvaluateMonotonic.ClockEpochID, fact.Times.EvaluateMonotonic.Nanoseconds, fact.Evidence[0].Kind)
-	t.Logf("MANIFEST_FIELD field=native.allocated_current_centiamperes expected=1825 observed=%d", result.Native.Raw)
-	t.Logf("MANIFEST_FIELD field=binding.key expected=evse.limit.allocated_current observed=%s", fact.Key.FactID)
-	t.Logf("MANIFEST_FIELD field=binding.subject expected=resource:synthetic-connector observed=%s", *fact.Key.Dimensions[0].Value.Text)
-	t.Logf("MANIFEST_FIELD field=binding.value expected=18.25 observed=%s", rational(fact.Value.Quantity.Number).FloatString(2))
+	resultFile.Logf(t, "MANIFEST_META origin=%s quality=%s source=%s timing=%s:%s provenance=%s", fact.Origin.OriginID, fact.Quality.Validity, *fact.Origin.SourceID, fact.Times.EvaluateMonotonic.ClockEpochID, fact.Times.EvaluateMonotonic.Nanoseconds, fact.Evidence[0].Kind)
+	resultFile.Logf(t, "MANIFEST_FIELD field=native.allocated_current_centiamperes expected=1825 observed=%d", result.Native.Raw)
+	resultFile.Logf(t, "MANIFEST_FIELD field=binding.key expected=evse.limit.allocated_current observed=%s", fact.Key.FactID)
+	resultFile.Logf(t, "MANIFEST_FIELD field=binding.subject expected=resource:synthetic-connector observed=%s", *fact.Key.Dimensions[0].Value.Text)
+	resultFile.Logf(t, "MANIFEST_FIELD field=binding.value expected=18.25 observed=%s", rational(fact.Value.Quantity.Number).FloatString(2))
 }
 
 type heartbeatBus struct {

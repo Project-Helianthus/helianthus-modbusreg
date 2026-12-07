@@ -833,6 +833,70 @@ class CompareTests(Case):
             self.assertEqual(gone.read_bytes(), before_missing)
 
 
+class AcquisitionTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def acquire(self, records):
+        spec = self.root / "acquisition.txt"
+        write(spec, "\n".join(records) + "\n")
+        return subprocess.run(
+            ["bash", str(REPO / "scripts" / "preflight" / "acquire.sh"),
+             "rest", "tool", "donor", str(spec)],
+            cwd=self.root, text=True, capture_output=True, timeout=120,
+            env={**os.environ, "GIT_ALLOW_PROTOCOL": "file",
+                 "GIT_TRACE2_EVENT": str(self.root / "git-trace.jsonl")},
+        )
+
+    def test_acquire_fetches_distinct_pairs_and_checks_out_pinned_donor(self):
+        source = self.root / "source"
+        donor_sha = commit_tree(source, {"donor.txt": "pinned\n"})
+        git(source, "commit", "--allow-empty", "-m", "later")
+        exemplar = commit_tree(self.root / "exemplar", {"exemplar.txt": "exemplar\n"})
+        reference = commit_tree(self.root / "reference", {"reference.txt": "reference\n"})
+        commit_tree(self.root / "tool", {"tool.txt": "tool\n"})
+
+        completed = self.acquire([
+            "donor-url source",
+            f"donor-sha {donor_sha}",
+            "",
+            f"donor-fetch ../exemplar {exemplar}",
+            f"tool-fetch\t../reference\t{reference}",
+            f"donor-fetch\t../exemplar\t{exemplar}",
+        ])
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        donor = self.root / "donor"
+        self.assertEqual(git_sha(donor), donor_sha)
+        git(donor, "cat-file", "-e", exemplar + "^{commit}")
+        git(self.root / "tool", "cat-file", "-e", reference + "^{commit}")
+        events = [json.loads(line) for line in
+                  (self.root / "git-trace.jsonl").read_text(encoding="utf-8").splitlines()]
+        fetches = [event["argv"][-2:] for event in events
+                   if event["event"] == "start" and "fetch" in event["argv"]]
+        self.assertEqual(fetches, [
+            ["origin", donor_sha],
+            ["../exemplar", exemplar],
+            ["../reference", reference],
+        ])
+
+    def test_acquire_rejects_unknown_record_kind(self):
+        completed = self.acquire(["unknown-kind source revision"])
+        self.assertEqual(completed.returncode, 1, completed.stdout + completed.stderr)
+        self.assertIn("unknown acquisition record", completed.stderr)
+
+    def test_acquire_fails_when_a_fetch_fails(self):
+        donor_sha = commit_tree(self.root / "source", {"donor.txt": "pinned\n"})
+        completed = self.acquire([
+            "donor-url source",
+            f"donor-sha {donor_sha}",
+            f"donor-fetch ../missing {donor_sha}",
+        ])
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("Could not read from remote repository", completed.stderr)
+
+
 class ShallowTests(Case):
     def test_exemplar_fetch_is_required(self):
         with tempfile.TemporaryDirectory() as temporary:
