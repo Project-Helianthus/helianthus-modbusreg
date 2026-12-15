@@ -8,6 +8,41 @@ import (
 	modbusreg "github.com/Project-Helianthus/helianthus-modbusreg"
 )
 
+func TestInverterMonitoringProfileOnlyRelaxesUnimplementedPointsWithExpectedUnits(t *testing.T) {
+	registry := mustStandardSunSpecRegistry(t)
+	for _, tt := range []struct {
+		name      string
+		word      []uint16
+		unit      string
+		wantAdmit bool
+	}{
+		{"unimplemented Celsius", []uint16{0x7fc0, 0}, "C", true},
+		{"unimplemented kelvin", []uint16{0x7fc0, 0}, "K", false},
+		{"invalid Celsius", []uint16{0x7f80, 0}, "C", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			occ := inverterOccurrence(t, registry, 113, map[string][]uint16{"TmpCab": tt.word}, 2)
+			model, err := registry.DecodeOccurrence(occ)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const temperature = "inverter.temperature.cabinet"
+			for i := range model.facts {
+				if model.facts[i].FieldID == temperature {
+					model.facts[i].Unit = tt.unit
+				}
+			}
+			facts, admitted := inverterCapabilityFacts(model, temperature)
+			if admitted != tt.wantAdmit {
+				t.Fatalf("admitted = %t, want %t", admitted, tt.wantAdmit)
+			}
+			if _, found := capabilityFactByID(facts, temperature); found {
+				t.Fatal("missing temperature became a monitoring fact")
+			}
+		})
+	}
+}
+
 func TestThreePhaseMonitoringAdmitsExactlyOneCompleteSource(t *testing.T) {
 	registry := mustStandardSunSpecRegistry(t)
 	for _, modelID := range []uint16{103, 113} {

@@ -1,7 +1,10 @@
 package pv
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
 )
 
 func publish(t *testing.T, cfg Config, in Input) Publication {
@@ -12,6 +15,67 @@ func publish(t *testing.T, cfg Config, in Input) Publication {
 		t.Fatal(err)
 	}
 	return pub
+}
+
+func TestFroniusMPPTPublicationSeparatesReportedInputs(t *testing.T) {
+	reg := sunspecfixture.Registry(t)
+	type module struct {
+		id    uint16
+		label string
+		power uint16
+	}
+	mppt := func(modules ...module) []uint16 {
+		n := uint16(len(modules))
+		block := sunspecfixture.ModelWords(t, reg, 160, 8+20*n, map[string][]uint16{"N": {n}})
+		for i, m := range modules {
+			offset := 10 + 20*i
+			block[offset], block[offset+11] = m.id, m.power
+			copy(block[offset+1:offset+9], stringWords(m.label, 8))
+		}
+		return block
+	}
+	snapshot := chain(t, 1, sunspecfixture.CommonWords(t, reg, "Fronius", "Verto", ""),
+		sunspecfixture.InverterWords(t, reg, 113, nil),
+		mppt(module{2, "MPPT 2", 101}, module{3, "MPPT 3", 303},
+			module{4, "StCha 4", 404}, module{5, "StDisCha 5", 505}, module{6, "MPPT 9", 606}),
+		mppt(module{2, "String 2", 202}),
+		sunspecfixture.ModelWords(t, reg, 124, 24, nil))
+	pub := publish(t, testConfig(), Input{SunSpec: []SunSpecUnit{{Unit: 1, Snapshot: snapshot}}})
+	for _, tt := range []struct{ slot, power string }{
+		{"m160.o3.module-1.id-2", "101"},
+		{"m160.o3.module-2.id-3", "303"},
+		{"m160.o4.module-1.id-2", "202"},
+	} {
+		node := pub.node(t, kindInput, tt.slot)
+		requireQuantity(t, pub, "pv.dc.power", string(node.ID), "unit.watt", tt.power)
+	}
+	if got := len(pub.factsOf("pv.dc.power")); got != 3 {
+		t.Fatalf("published %d distinct PV powers, want 3", got)
+	}
+	for _, suffix := range []string{"m160.o3.DCW.3", "m160.o3.DCW.4", "m160.o3.DCW.5"} {
+		found := false
+		for _, member := range pub.Members {
+			found = found || strings.HasSuffix(string(member.Key.Local), suffix)
+		}
+		if !found {
+			t.Fatalf("missing native member %s", suffix)
+		}
+	}
+}
+
+func TestMissingCabinetTemperatureProfileIsFroniusOnly(t *testing.T) {
+	reg := sunspecfixture.Registry(t)
+	inverter := sunspecfixture.InverterWords(t, reg, 113, map[string][]uint16{"TmpCab": {0x7fc0, 0}})
+	for _, manufacturer := range []string{"Fronius", "Other Maker"} {
+		snapshot := chain(t, 1, sunspecfixture.CommonWords(t, reg, manufacturer, "Inverter", ""), inverter)
+		pub := publish(t, testConfig(), Input{SunSpec: []SunSpecUnit{{Unit: 1, Snapshot: snapshot}}})
+		if got := len(pub.factsOf("pv.ac.aggregate_active_power")); (got == 1) != (manufacturer == "Fronius") {
+			t.Fatalf("%s published %d inverter powers", manufacturer, got)
+		}
+		if HasStandardSunSpecPVSource(snapshot) {
+			t.Fatalf("%s changed standard source eligibility", manufacturer)
+		}
+	}
 }
 
 func TestInverterKindsPublishTheElementsOfTheirPhaseSet(t *testing.T) {

@@ -60,25 +60,27 @@ type SunSpecQualificationObservation struct {
 	snapshot   sunspec.ChainSnapshot
 }
 
-// NewSunSpecQualificationObservation retains evidence from an admitted SunSpec observation.
+// NewSunSpecQualificationObservation retains a qualified Fronius monitoring
+// layout and its sample evidence.
 func NewSunSpecQualificationObservation(registry sunspec.DecoderRegistry, input sunspec.ChainSnapshot) (SunSpecQualificationObservation, error) {
-	base, err := sunspec.NewObservation(registry, input)
+	snapshot, identity, err := validateSunSpecQualificationSnapshot(input)
 	if err != nil {
 		return SunSpecQualificationObservation{}, err
 	}
-	identity := base.SampleIdentity()
+	decision := EvaluateSunSpec(registry, snapshot)
+	if !decision.Matched() {
+		return SunSpecQualificationObservation{}, fmt.Errorf("monitoring layout is not qualified for Fronius: %s", decision.Reason())
+	}
 	return SunSpecQualificationObservation{
-		capability: base.Capability(),
-		chain:      base.Chain(),
-		sampleID:   base.SampleID(),
-		identity: SunSpecQualificationSampleIdentity{
-			pollGeneration: identity.PollGeneration(), deadlineIdentity: identity.DeadlineIdentity(),
-		},
-		snapshot: cloneSunSpecQualificationSnapshot(base.Snapshot()),
+		capability: decision.Capability(),
+		chain:      decision.Chain(),
+		sampleID:   fmt.Sprintf("sunspec-%d-%d", identity.pollGeneration, identity.deadlineIdentity),
+		identity:   identity,
+		snapshot:   snapshot,
 	}, nil
 }
 
-// Capability returns a copy of the admitted three-phase monitoring decision.
+// Capability returns a copy of the admitted inverter monitoring decision.
 func (observation SunSpecQualificationObservation) Capability() sunspec.CapabilityDecision {
 	return observation.capability.Clone()
 }
