@@ -115,6 +115,16 @@ func (observation SunSpecQualificationObservation) SourceViews() []modbusreg.Log
 	return observation.snapshot.SourceViews()
 }
 
+// BatteryReadings returns the per-group battery-port interpretation of the
+// retained sample. The same snapshot remains available for standard decoding.
+func (observation SunSpecQualificationObservation) BatteryReadings() []SunSpecBatteryReading {
+	decisions, err := EvaluateSunSpecCapabilities(observation.snapshot)
+	if err != nil {
+		return nil
+	}
+	return SunSpecBatteryReadings(decisions)
+}
+
 // Replay revalidates the retained snapshot and returns a detached copy of it.
 // It returns an error when the retained snapshot is not a valid qualification
 // capture, as for the zero value.
@@ -189,14 +199,16 @@ func (observation SunSpecQualificationObservation) MarshalJSON() ([]byte, error)
 		SampleIdentity: sunSpecQualificationSampleIdentityJSON{
 			PollGeneration: identity.pollGeneration, DeadlineIdentity: identity.deadlineIdentity,
 		},
-		Chain:       append([]sunspec.WireKey(nil), chain...),
-		RawWords:    snapshot.RawWords(),
-		Occurrences: encodedOccurrences,
-		SourceViews: encodedViews,
+		Chain:           append([]sunspec.WireKey(nil), chain...),
+		RawWords:        snapshot.RawWords(),
+		Occurrences:     encodedOccurrences,
+		SourceViews:     encodedViews,
+		BatteryReadings: observation.BatteryReadings(),
 	})
 }
 
 type sunSpecQualificationObservationJSON struct {
+	BatteryReadings  []SunSpecBatteryReading                `json:"battery_readings,omitempty"`
 	Schema           string                                 `json:"schema"`
 	CapabilityID     string                                 `json:"capability_id"`
 	CapabilityReason sunspec.CapabilityReason               `json:"capability_reason"`

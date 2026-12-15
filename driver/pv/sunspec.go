@@ -64,6 +64,7 @@ func (r *run) sunSpec() error {
 }
 
 func (r *run) unit(u SunSpecUnit) error {
+	firstMember := len(r.out.Members)
 	if err := r.members(u); err != nil {
 		return err
 	}
@@ -71,6 +72,23 @@ func (r *run) unit(u SunSpecUnit) error {
 	if err != nil {
 		r.out.Decisions = append(r.out.Decisions, Decision{Unit: u.Unit, Capability: "chain", Reason: "invalid_chain"})
 		return nil
+	}
+	type pointKey struct {
+		ordinal uint32
+		name    string
+	}
+	batteryPoints := make(map[pointKey]fronius.SunSpecBatteryReading)
+	for _, reading := range fronius.SunSpecBatteryReadings(decisions) {
+		batteryPoints[pointKey{reading.Occurrence, fmt.Sprintf("%s.%d", reading.Point, reading.Group)}] = reading
+	}
+	for i := firstMember; i < len(r.out.Members); i++ {
+		point := &r.out.Members[i].Point
+		if reading, ok := batteryPoints[pointKey{point.Ordinal, point.Name}]; ok {
+			point.Reason = reading.Reason
+			if reading.Value != nil {
+				point.State = "qualified"
+			}
+		}
 	}
 	bySegment := map[uint32][]sunspec.CapabilityDecision{}
 	var order []uint32
