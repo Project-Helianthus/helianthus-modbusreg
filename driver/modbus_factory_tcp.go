@@ -3,6 +3,7 @@ package driver
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -232,7 +233,11 @@ func (a *tcpRegisterAccess) WriteMultiple(ctx context.Context, unit byte, addres
 const sunSpecBase uint16 = 40000
 
 func sunSpecAcquisitionPlan(models []uint16) (sunspec.ChainPlan, error) {
-	return sunspec.NewListedChainPlan(models, []uint16{sunSpecBase}, sunspec.ChainLimits{MaxTotalWords: 1024, MaxOccurrences: 32})
+	bounds := sunspec.ChainLimits{MaxTotalWords: 1024, MaxOccurrences: 32}
+	if slices.Contains(models, 701) {
+		bounds.MaxTotalWords = sunspec.MaxSunSpecInverterFamilyChainWords
+	}
+	return sunspec.NewListedChainPlan(models, []uint16{sunSpecBase}, bounds)
 }
 
 func (a *tcpRegisterAccess) sunSpecChain(ctx context.Context, unit byte, cycle uint64) (sunspec.ChainSnapshot, error) {

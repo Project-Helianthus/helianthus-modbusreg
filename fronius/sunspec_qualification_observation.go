@@ -136,7 +136,7 @@ func (observation SunSpecQualificationObservation) Replay() (SunSpecQualificatio
 }
 
 func validateSunSpecQualificationSnapshot(input sunspec.ChainSnapshot) (sunspec.ChainSnapshot, SunSpecQualificationSampleIdentity, error) {
-	snapshot, identity, err := sunspec.ValidateObservationSnapshot(input)
+	snapshot, identity, err := sunspec.ValidateInverterFamilyObservationSnapshot(input)
 	if err != nil {
 		return sunspec.ChainSnapshot{}, SunSpecQualificationSampleIdentity{}, err
 	}
