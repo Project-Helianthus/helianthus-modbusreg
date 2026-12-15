@@ -93,13 +93,6 @@ func TestFroniusSunSpecReasonsAreClosedAndFailClosed(t *testing.T) {
 	registry := sunspecfixture.Registry(t)
 	valid := froniusSnapshotWithoutModel123(t, registry, "Fronius", "Symo GEN24 10.0", "1.41.11-1")
 	wrongManufacturer := froniusSnapshotWithoutModel123(t, registry, "fronius", "Symo GEN24 10.0", "1.41.11-1")
-	wrongModel := froniusSnapshotWithoutModel123(t, registry, "Fronius", "Synthetic", "1.41.11-1")
-	chainOccurrences := valid.Occurrences()
-	chainOccurrences[2], chainOccurrences[3] = chainOccurrences[3], chainOccurrences[2]
-	for index := range chainOccurrences {
-		chainOccurrences[index].Ordinal = uint32(index + 1)
-	}
-	chain := sunspecfixture.Snapshot(t, registry, chainOccurrences...)
 	invalidCapabilityOccurrences := valid.Occurrences()
 	invalidCapabilityOccurrences[1] = sunspecfixture.InverterOccurrence(t, registry, 113, map[string][]uint16{"St": {99}}, 2)
 	invalidCapability := sunspecfixture.Snapshot(t, registry, invalidCapabilityOccurrences...)
@@ -115,8 +108,6 @@ func TestFroniusSunSpecReasonsAreClosedAndFailClosed(t *testing.T) {
 		reason   SunSpecFroniusReason
 	}{
 		"manufacturer": {wrongManufacturer, SunSpecFroniusReasonCommonIdentityMismatch},
-		"model":        {wrongModel, SunSpecFroniusReasonCommonIdentityMismatch},
-		"chain":        {chain, SunSpecFroniusReasonChainMismatch},
 		"capability":   {invalidCapability, SunSpecFroniusReasonCapabilityNotAdmitted},
 		"ambiguous":    {ambiguous, SunSpecFroniusReasonAmbiguousSource},
 	}

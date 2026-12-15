@@ -5,12 +5,14 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
 	references "github.com/Project-Helianthus/helianthus-modbusreg/driverdata/certification"
+	"github.com/Project-Helianthus/helianthus-modbusreg/fronius"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -65,7 +67,7 @@ func (r *run) unit(u SunSpecUnit) error {
 	if err := r.members(u); err != nil {
 		return err
 	}
-	decisions, err := sunspec.EvaluateCapabilities(u.Snapshot)
+	decisions, err := fronius.EvaluateSunSpecCapabilities(u.Snapshot)
 	if err != nil {
 		r.out.Decisions = append(r.out.Decisions, Decision{Unit: u.Unit, Capability: "chain", Reason: "invalid_chain"})
 		return nil
@@ -167,6 +169,21 @@ func sourceModel(d sunspec.CapabilityDecision) uint16 {
 	return src.ModelID()
 }
 
+// HasStandardSunSpecPVSource reports whether the standard monitoring decisions
+// identify a PV device. Vendor read profiles do not affect this result.
+func HasStandardSunSpecPVSource(snapshot sunspec.ChainSnapshot) bool {
+	decisions, err := sunspec.EvaluateCapabilities(snapshot)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(decisions, isSunSpecPVSource)
+}
+
+func isSunSpecPVSource(d sunspec.CapabilityDecision) bool {
+	return d.Admitted() && (d.ProfileID() == sunspec.InverterMonitoringCapabilityID ||
+		(d.ProfileID() == sunspec.DERMeasurementCapabilityID && (sourceModel(d) == 701 || hasPVPort(d))))
+}
+
 func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision) error {
 	common, _ := ds[0].CommonOccurrence()
 	var inverters, ders []sunspec.CapabilityDecision
@@ -175,14 +192,12 @@ func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision) error {
 		if !d.Admitted() {
 			continue
 		}
+		pvDevice = pvDevice || isSunSpecPVSource(d)
 		switch d.ProfileID() {
 		case sunspec.InverterMonitoringCapabilityID:
-			inverters, pvDevice = append(inverters, d), true
+			inverters = append(inverters, d)
 		case sunspec.DERMeasurementCapabilityID:
 			ders = append(ders, d)
-			if sourceModel(d) == 701 || hasPVPort(d) {
-				pvDevice = true
-			}
 		}
 	}
 	if !pvDevice {
@@ -253,7 +268,7 @@ func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision) error {
 	}
 	for _, d := range ds {
 		if d.Admitted() && d.ProfileID() == sunspec.MPPTMonitoringCapabilityID {
-			if err := dev.mppt(d); err != nil {
+			if err := dev.mppt(d, mn == "Fronius"); err != nil {
 				return err
 			}
 		}

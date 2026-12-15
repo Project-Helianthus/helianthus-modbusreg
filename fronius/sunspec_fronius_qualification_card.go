@@ -20,6 +20,19 @@ const (
 	sunSpecFroniusOfflineReplayMatch     = "OFFLINE_REPLAY_MATCH"
 )
 
+// froniusChainWithModel123 is the offline card's replay fixture.
+var froniusChainWithModel123 = []sunspec.WireKey{
+	{ModelID: 1, ModelLength: 65},
+	{ModelID: 113, ModelLength: 60},
+	{ModelID: 120, ModelLength: 26},
+	{ModelID: 121, ModelLength: 30},
+	{ModelID: 122, ModelLength: 44},
+	{ModelID: 123, ModelLength: 24},
+	{ModelID: 160, ModelLength: 88},
+	{ModelID: 124, ModelLength: 24},
+	{ModelID: sunspec.EndModelID, ModelLength: 0},
+}
+
 // SunSpecFroniusQualificationCard defines the bounded read-only replay
 // inputs for the Fronius wire chain that includes model 123.
 type SunSpecFroniusQualificationCard struct{}
@@ -143,12 +156,21 @@ func (card SunSpecFroniusQualificationCard) Qualify(registry sunspec.DecoderRegi
 			return SunSpecQualificationObservation{}, fmt.Errorf("qualification source is outside the read-only card")
 		}
 	}
-	decision := EvaluateSunSpec(registry, snapshot)
-	if !decision.Matched() {
-		return SunSpecQualificationObservation{}, fmt.Errorf("qualification rejected Fronius chain: %s", decision.Reason())
-	}
-	if !reflect.DeepEqual(decision.Chain(), card.ExpectedChain()) {
+	chain, complete := snapshot.WireChain()
+	if !complete || !reflect.DeepEqual(chain, card.ExpectedChain()) {
 		return SunSpecQualificationObservation{}, fmt.Errorf("qualification requires the exact card chain")
+	}
+	common, err := registry.DecodeOccurrence(snapshot.Occurrences()[0])
+	if err != nil {
+		return SunSpecQualificationObservation{}, err
+	}
+	manufacturer, _ := common.TextFact("device.manufacturer")
+	model, _ := common.TextFact("device.model")
+	if manufacturer != card.Manufacturer() || model != card.Model() {
+		return SunSpecQualificationObservation{}, fmt.Errorf("qualification requires the exact card identity")
+	}
+	if !registry.EvaluateThreePhaseMonitoring(snapshot).Admitted() {
+		return SunSpecQualificationObservation{}, fmt.Errorf("qualification requires the card's three-phase monitoring facts")
 	}
 	return NewSunSpecQualificationObservation(registry, snapshot)
 }

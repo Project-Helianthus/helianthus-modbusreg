@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/packs/infrastructure"
@@ -62,6 +63,38 @@ func sunSpecConfig(roles ...SunSpecMeter) Config {
 	cfg.Site = Site{Slot: "site-1", GridConnections: []string{"gc-1", "gc-2"}}
 	cfg.SunSpec = roles
 	return cfg
+}
+
+func TestFroniusMeterPublicationKeepsAddressedUnitAndRole(t *testing.T) {
+	r := registry(t)
+	common := sunspecfixture.CommonWords(t, r, "Fronius", "Meter", "")
+	datamanager := sunspecfixture.ModelWords(t, r, 203, 105, map[string][]uint16{
+		"W": {150}, "TotWhImp": {0, 100}, "TotWhExp": {0, 20},
+	})
+	gen24 := sunspecfixture.ModelWords(t, r, 213, 124, map[string][]uint16{"W": floatWords(-85.5)})
+	cfg := sunSpecConfig(SunSpecMeter{Unit: 240, Position: 2, Role: RoleGridConnection, GridConnection: "gc-1"})
+	pub, err := testPublisher(t, cfg).Publish(Input{Template: template(), SunSpec: []SunSpecUnit{
+		{Unit: 200, Snapshot: chain(t, r, 200, common, gen24)},
+		{Unit: 240, Snapshot: chain(t, r, 240, common, datamanager)},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireNative(t, pub, "unit-240.position-2", "meter.ac.power.active.total", "W", "150")
+	requireNative(t, pub, "unit-200.position-2", "meter.ac.power.active.total", "W", "-85.5")
+	var pccCount int
+	for _, fact := range pub.Facts {
+		if fact.Candidate.Key.FactID == "infrastructure.power.pcc" {
+			pccCount++
+			q := fact.Candidate.Value.Quantity
+			if q == nil || q.Unit != "unit.watt" || q.Number.Coefficient != "15" || q.Number.Exponent10 != 1 {
+				t.Fatalf("PCC power contains data from the wrong addressed meter: %+v", q)
+			}
+		}
+	}
+	if pccCount != 1 {
+		t.Fatalf("published %d PCC powers, want 1", pccCount)
+	}
 }
 
 func TestSunSpecIntegerAndFloatMetersPublishEveryElement(t *testing.T) {

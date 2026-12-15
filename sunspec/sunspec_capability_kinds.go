@@ -2,6 +2,7 @@ package sunspec
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	modbusreg "github.com/Project-Helianthus/helianthus-modbusreg"
@@ -105,6 +106,14 @@ var monitoringCapabilityRules = map[uint16][]capabilityRule{
 // required values or bad model geometry publish no facts for that source;
 // a bad Common model prevents admission of its segment. Evaluation performs no I/O.
 func EvaluateCapabilities(snapshot ChainSnapshot) ([]CapabilityDecision, error) {
+	return EvaluateCapabilitiesWithInverterProfile(snapshot, nil)
+}
+
+// EvaluateCapabilitiesWithInverterProfile applies an inverter monitoring
+// profile to a decoded Common device. A non-nil list from optional selects
+// the profile, requires a unique inverter in the segment, and allows the
+// listed points to be unimplemented. All other capability rules stay standard.
+func EvaluateCapabilitiesWithInverterProfile(snapshot ChainSnapshot, optional func(DecodedModel) []string) ([]CapabilityDecision, error) {
 	if _, ok := snapshot.WireChain(); !ok {
 		return nil, fmt.Errorf("SunSpec capability snapshot is not a verified terminal chain")
 	}
@@ -115,9 +124,9 @@ func EvaluateCapabilities(snapshot ChainSnapshot) ([]CapabilityDecision, error) 
 	}
 	registries := make(capabilityRegistries)
 	var decisions []CapabilityDecision
-	decisions = registries.evaluateSegment(decisions, nil, snapshot.occurrences[:prefix], snapshot.sources)
+	decisions = registries.evaluateSegment(decisions, nil, snapshot.occurrences[:prefix], snapshot.sources, optional)
 	for _, segment := range segments {
-		decisions = registries.evaluateSegment(decisions, &segment.occurrences[0], segment.occurrences[1:], snapshot.sources)
+		decisions = registries.evaluateSegment(decisions, &segment.occurrences[0], segment.occurrences[1:], snapshot.sources, optional)
 	}
 	return decisions, nil
 }
@@ -149,14 +158,22 @@ func (registries capabilityRegistries) decode(source Occurrence) (DecodedModel, 
 	}
 }
 
-func (registries capabilityRegistries) evaluateSegment(decisions []CapabilityDecision, common *Occurrence, sources []Occurrence, views []modbusreg.LogicalViewSnapshot) []CapabilityDecision {
+func (registries capabilityRegistries) evaluateSegment(decisions []CapabilityDecision, common *Occurrence, sources []Occurrence, views []modbusreg.LogicalViewSnapshot, optional func(DecodedModel) []string) []CapabilityDecision {
 	reason := CapabilityReasonAmbiguousSource
+	var allowedMissing []string
+	inverterCount := 0
 	if common != nil {
 		model, admission := registries.decode(*common)
 		reason = CapabilityReasonInvalidChain
 		if admission == CapabilityReasonAdmitted && model.Qualifies() {
 			reason = CapabilityReasonAdmitted
+			if optional != nil {
+				allowedMissing = optional(model)
+			}
 		}
+	}
+	if allowedMissing != nil {
+		inverterCount, reason = inverterProfileSources(sources)
 	}
 	for _, source := range sources {
 		rules := monitoringCapabilityRules[source.ModelID()]
@@ -169,8 +186,19 @@ func (registries capabilityRegistries) evaluateSegment(decisions []CapabilityDec
 		}
 		for _, rule := range rules {
 			decision := CapabilityDecision{profileID: rule.id, common: common, source: &source, reason: sourceReason}
+			if inverterCount > 1 && (rule.id == InverterMonitoringCapabilityID || rule.id == MPPTMonitoringCapabilityID) {
+				decision.reason = CapabilityReasonAmbiguousSource
+				decisions = append(decisions, decision)
+				continue
+			}
 			if sourceReason == CapabilityReasonAdmitted {
-				projection, ok := rule.project(model)
+				var projection capabilityProjection
+				var ok bool
+				if allowedMissing != nil && rule.id == InverterMonitoringCapabilityID {
+					projection.facts, ok = inverterCapabilityFacts(model, allowedMissing...)
+				} else {
+					projection, ok = rule.project(model)
+				}
 				if !ok {
 					decision.reason = CapabilityReasonInvalidRequiredFact
 				} else {
@@ -182,6 +210,21 @@ func (registries capabilityRegistries) evaluateSegment(decisions []CapabilityDec
 		}
 	}
 	return decisions
+}
+
+func inverterProfileSources(sources []Occurrence) (int, CapabilityReason) {
+	inverters := 0
+	for _, source := range sources {
+		if !validRetainedSunSpecGeometry(source) {
+			return 0, CapabilityReasonInvalidChain
+		}
+		if slices.ContainsFunc(monitoringCapabilityRules[source.ModelID()], func(rule capabilityRule) bool {
+			return rule.id == InverterMonitoringCapabilityID
+		}) {
+			inverters++
+		}
+	}
+	return inverters, CapabilityReasonAdmitted
 }
 
 // projectCapabilityPoints uses the decoded catalog's units, types, scale and
@@ -259,7 +302,7 @@ func projectInverterCapability(model DecodedModel) (capabilityProjection, bool) 
 	return capabilityProjection{facts: facts}, ok
 }
 
-func inverterCapabilityFacts(model DecodedModel) ([]CapabilityFact, bool) {
+func inverterCapabilityFacts(model DecodedModel, allowedMissing ...string) ([]CapabilityFact, bool) {
 	byID := make(map[string][]Fact, len(model.facts))
 	for _, f := range model.facts {
 		byID[f.FieldID] = append(byID[f.FieldID], f)
@@ -281,6 +324,9 @@ func inverterCapabilityFacts(model DecodedModel) ([]CapabilityFact, bool) {
 			if len(matches) == 1 && matches[0].Unit == row.sourceUnit && (!fields.required || matches[0].Required) {
 				if fact, ok := projectCapabilityFact(matches[0], row.id, row.unit, "", fields.canonical); ok {
 					facts = append(facts, fact)
+					continue
+				}
+				if matches[0].Value.State() == ValueNotImplemented && slices.Contains(allowedMissing, row.id) {
 					continue
 				}
 			}

@@ -69,7 +69,7 @@ func publishSunSpecPV(ctx context.Context, session *endpointPublicationSession, 
 	}
 	session.rememberGraph(batch)
 	// The native limits owner requires a single Common segment.
-	if len(snapshot.ByModelID(1)) == 1 {
+	if len(snapshot.ByModelID(1)) == 1 && pv.HasStandardSunSpecPVSource(snapshot) {
 		for _, node := range publication.Nodes {
 			if node.Key.Kind == "resource.inverter" {
 				inverter = limits.Inverter{Unit: unit, Base: sunSpecBase, Resource: node.Ref.ID, Binding: tcpBinding("sunspec-pv", stamp.SourceEpochID, stamp.DriverGeneration, node.Ref.ID)}

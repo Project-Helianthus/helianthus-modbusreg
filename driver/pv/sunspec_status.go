@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/fronius"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 )
@@ -167,16 +168,27 @@ func (dev *device) ports(d sunspec.CapabilityDecision) error {
 	return nil
 }
 
-func (dev *device) mppt(d sunspec.CapabilityDecision) error {
+func (dev *device) mppt(d sunspec.CapabilityDecision, froniusDevice bool) error {
 	src, _ := d.SourceOccurrence()
 	for _, f := range d.Facts() {
 		dev.r.withheld(dev.path(d, f.FieldID()), reasonNoElement)
 	}
 	for _, e := range d.RepeatedEntries() {
-		if e.Role == "storage" {
+		slot := fmt.Sprintf("m160.o%d.module-%d", src.Ordinal, e.Index)
+		if froniusDevice {
+			id, role, reported := fronius.SunSpecMPPTIdentity(e)
+			if reported && role != "pv" {
+				dev.r.withheld(dev.slot+"."+slot, "fronius_mppt_role_"+role)
+				continue
+			}
+			// A group without reported identity uses the standard untyped DC input.
+			if reported {
+				slot += ".id-" + id
+			}
+		} else if e.Role == "storage" {
 			continue
 		}
-		if err := dev.input(d, fmt.Sprintf("m160.o%d.module-%d", src.Ordinal, e.Index), e, mpptRows, "mppt.module.dc_energy"); err != nil {
+		if err := dev.input(d, slot, e, mpptRows, "mppt.module.dc_energy"); err != nil {
 			return err
 		}
 	}
