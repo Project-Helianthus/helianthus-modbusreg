@@ -74,6 +74,7 @@ type sunSpecMeterOptions struct {
 }
 
 type sunSpecMeterSegment struct {
+	Unit           *uint8 `json:"unit,omitempty"`
 	Position       uint32 `json:"position"`
 	Role           string `json:"role"`
 	GridConnection string `json:"grid_connection"`

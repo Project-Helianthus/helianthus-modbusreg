@@ -18,7 +18,7 @@ func makeSunSpecMeterPublisher(identity semdriver.ResourceIdentity, unit uint8, 
 	segments := make([]meter.SunSpecMeter, len(options.Meters))
 	for index, segment := range options.Meters {
 		segments[index] = meter.SunSpecMeter{
-			Unit: unit, Position: segment.Position, Role: meter.Role(segment.Role), GridConnection: segment.GridConnection,
+			Unit: segment.addressedUnit(unit), Position: segment.Position, Role: meter.Role(segment.Role), GridConnection: segment.GridConnection,
 		}
 	}
 	return meter.New(meter.Config{
@@ -27,7 +27,7 @@ func makeSunSpecMeterPublisher(identity semdriver.ResourceIdentity, unit uint8, 
 	}, identity)
 }
 
-func publishSunSpecMeter(ctx context.Context, session *endpointPublicationSession, owner *meter.Publisher, unit uint8, snapshot sunspec.ChainSnapshot, receipt storage.Receipt) error {
+func (i *sunSpecInstance) publishSunSpecMeter(ctx context.Context, session *endpointPublicationSession, owner *meter.Publisher, unit uint8, snapshot sunspec.ChainSnapshot, receipt storage.Receipt, revision sunspec.SchemaRevision) error {
 	stamp, err := session.Prepare(nil)
 	if err != nil {
 		return err
@@ -36,6 +36,10 @@ func publishSunSpecMeter(ctx context.Context, session *endpointPublicationSessio
 	template := tcpFactTemplate(stamp, reading, receipt)
 	publication, err := owner.Publish(meter.Input{SunSpec: []meter.SunSpecUnit{{Unit: unit, Snapshot: snapshot}}, Template: template})
 	if err != nil {
+		if unit != i.config.options.Units[0] {
+			// A rejected external meter evaluation leaves its prior receipt in place.
+			return nil
+		}
 		return err
 	}
 	if err := owner.Register(session.Native(), publication); err != nil {
@@ -49,7 +53,7 @@ func publishSunSpecMeter(ctx context.Context, session *endpointPublicationSessio
 		return err
 	}
 	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
-		graph := tcpPublicationGraph{sunSpecRevision: session.sunSpecRevision, family: "meter", profile: "sunspec.meter.monitoring"}
+		graph := tcpPublicationGraph{sunSpecRevision: revision, family: "meter", profile: "sunspec.meter.monitoring"}
 		for _, node := range publication.Nodes {
 			graph.nodes = append(graph.nodes, tcpPublicationNode(node))
 		}
