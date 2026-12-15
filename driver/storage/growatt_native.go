@@ -47,6 +47,17 @@ type NativeStatus struct {
 	Diagnostic *NativeDiagnostic
 }
 
+// ReadOnlyQualification reports the identity of the decoded, receipted base
+// observation. The optional diagnostic does not participate.
+func (s NativeStatus) ReadOnlyQualification() (unit byte, profile string, qualified bool) {
+	unit = s.Status.NativeObservation().UnitID()
+	receipt := s.Receipt
+	if unit == 0 || receipt.ObservationID == "" || receipt.Wall.IsZero() || receipt.Mono < 0 || receipt.ClockEpoch == "" {
+		return 0, "", false
+	}
+	return unit, growattProfile, true
+}
+
 func (r GrowattReader) valid() bool {
 	return r.Session != nil && r.Receipt != nil && r.Unit != 0 && r.Unit <= 247
 }

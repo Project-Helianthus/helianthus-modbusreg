@@ -280,16 +280,25 @@ func (r *growattReader) ReadHolding(ctx context.Context, unit byte, request modb
 	response, evidence, err := r.endpoint.Read(ctx, unit, request)
 	if err == nil {
 		r.receipt = storage.Receipt{
-			ObservationID: fmt.Sprintf("%s:%d:%d", evidence.Endpoint, evidence.Generation, evidence.RequestID),
-			Wall:          evidence.ReceiptWall, Mono: evidence.ReceivedAt, ClockEpoch: evidence.ClockEpoch,
+			Wall: evidence.ReceiptWall, Mono: evidence.ReceivedAt, ClockEpoch: evidence.ClockEpoch,
+		}
+		if evidence.Endpoint != "" && evidence.Generation != 0 && evidence.RequestID != 0 {
+			r.receipt.ObservationID = fmt.Sprintf("%s:%d:%d", evidence.Endpoint, evidence.Generation, evidence.RequestID)
 		}
 	}
 	return response, err
 }
 
-func (i *growattInstance) observe(ctx context.Context, registry semdriver.NativeRegistry, publisher *storage.Publisher) (storage.NativeStatus, error) {
+type growattObservationResult struct {
+	storage.NativeStatus
+	UnitID    byte
+	Profile   string
+	Qualified bool
+}
+
+func (i *growattInstance) observe(ctx context.Context, registry semdriver.NativeRegistry, publisher *storage.Publisher) (growattObservationResult, error) {
 	if err := ctx.Err(); err != nil {
-		return storage.NativeStatus{}, err
+		return growattObservationResult{}, err
 	}
 	native := growattReader{endpoint: i.endpoint}
 	reader := storage.GrowattReader{
@@ -299,25 +308,29 @@ func (i *growattInstance) observe(ctx context.Context, registry semdriver.Native
 	}
 	status, err := publisher.NativeStatus(ctx, reader)
 	if err != nil {
-		return storage.NativeStatus{}, err
+		return growattObservationResult{}, err
 	}
 	if i.fenced.Load() {
-		return storage.NativeStatus{}, errors.New("the Growatt RS-485 instance is fenced")
+		return growattObservationResult{}, errors.New("the Growatt RS-485 instance is fenced")
 	}
 	if err := ctx.Err(); err != nil {
-		return storage.NativeStatus{}, err
+		return growattObservationResult{}, err
+	}
+	unit, profile, qualified := status.ReadOnlyQualification()
+	if !qualified {
+		return growattObservationResult{}, errors.New("the Growatt RS-485 base observation has no valid receipt")
 	}
 	observation := storage.GrowattObservation{Status: status.Status, Receipt: status.Receipt}
 	if status.Diagnostic != nil {
 		observation.Diagnostic = &status.Diagnostic.Typed
 	}
 	if err := publisher.PublishGrowatt(ctx, observation); err != nil {
-		return storage.NativeStatus{}, err
+		return growattObservationResult{}, err
 	}
 	if err := registerStorageMembers(registry, growattStorageKind, publisher); err != nil {
-		return storage.NativeStatus{}, err
+		return growattObservationResult{}, err
 	}
-	return status, nil
+	return growattObservationResult{NativeStatus: status, UnitID: unit, Profile: profile, Qualified: qualified}, nil
 }
 
 func (i *growattInstance) registerGrowattObservation(registry semdriver.NativeRegistry, publisher *storage.Publisher) error {

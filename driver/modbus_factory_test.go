@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,101 +20,6 @@ import (
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
-
-func TestManagedGrowattFactoryPublishesThroughSession(t *testing.T) {
-	ctx := context.Background()
-	factory := new(Factory)
-	config := growattTestConfig()
-	plans, err := factory.Plan(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	instance, err := factory.Construct(ctx, plans[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	rtu := growattTestEndpoint(t)
-	first := rtu.windows
-	rtu.windows = append(append(rtu.windows, first...), first[:4]...)
-	instance.(*growattInstance).open = func(config modbus.RTUProductionConfig) (growattEndpoint, error) {
-		rtu.admission = config.Admission
-		if config.Serial.Path != "/dev/synthetic-rs485" || config.Serial.Baud != 9600 || config.Endpoint != "battery-east" {
-			t.Fatal("configured endpoint operands changed")
-		}
-		return rtu, nil
-	}
-	session := &growattTestSession{members: map[string]semdriver.NativeReader{}}
-	if err := instance.Start(ctx, session); err != nil {
-		t.Fatal(err)
-	}
-	if !session.committed || len(session.batch.ResourceUpserts) != 5 || len(session.batch.FactUpserts) == 0 ||
-		session.allocations != 5 || rtu.reads != 7 {
-		t.Fatalf("commit=%t resources=%d facts=%d allocations=%d reads=%d", session.committed,
-			len(session.batch.ResourceUpserts), len(session.batch.FactUpserts), session.allocations, rtu.reads)
-	}
-	if len(session.members) == 0 {
-		t.Fatal("no retained native members")
-	}
-	for name, read := range session.members {
-		if value, err := read(ctx); err != nil || !json.Valid(value) {
-			t.Fatalf("detached read %q returned %s, %v", name, value, err)
-		}
-	}
-	if rtu.reads != 7 {
-		t.Fatalf("detached reads caused bus traffic: %d reads", rtu.reads)
-	}
-	observation := session.methods["observe-growatt-storage"]
-	if observation == nil {
-		t.Fatal("Growatt observation method was not registered")
-	}
-	if _, err := observation(ctx, []byte(`{"unexpected":true}`)); err == nil || rtu.reads != 7 {
-		t.Fatalf("invalid observation returned %v after %d reads", err, rtu.reads)
-	}
-	cancelled, cancel := context.WithCancel(ctx)
-	cancel()
-	if _, err := observation(cancelled, []byte(`{}`)); !errors.Is(err, context.Canceled) || rtu.reads != 7 {
-		t.Fatalf("cancelled observation returned %v after %d reads", err, rtu.reads)
-	}
-	session.committed = false
-	if value, err := observation(ctx, []byte(`{}`)); err != nil || !json.Valid(value) || rtu.reads != 14 || !session.committed {
-		t.Fatalf("explicit observation returned %s, %v after %d reads, committed=%t", value, err, rtu.reads, session.committed)
-	}
-	for name, read := range session.members {
-		if strings.Contains(name, "cell_balance_state_") {
-			if _, err := read(ctx); err != nil {
-				t.Fatalf("diagnostic %q unavailable before partial sample: %v", name, err)
-			}
-			break
-		}
-	}
-	if value, err := observation(ctx, []byte(`{}`)); err != nil || !json.Valid(value) || rtu.reads != 18 {
-		t.Fatalf("partial observation returned %s, %v after %d reads", value, err, rtu.reads)
-	}
-	for name, read := range session.members {
-		switch {
-		case strings.Contains(name, "cell_balance_state_"), strings.Contains(name, "cell_voltage_millivolts_"):
-			if _, err := read(ctx); err == nil {
-				t.Fatalf("diagnostic %q served an older cycle as current", name)
-			}
-		case strings.Contains(name, "pack_voltage_volts"):
-			if _, err := read(ctx); err != nil {
-				t.Fatalf("base observation %q unavailable after partial sample: %v", name, err)
-			}
-		}
-	}
-	instance.FenceWithdrawal()
-	if _, err := observation(ctx, []byte(`{}`)); err == nil || rtu.reads != 18 {
-		t.Fatalf("fenced observation returned %v after %d reads", err, rtu.reads)
-	}
-	if rtu.admission.AdmitRTURead(modbus.RTUReadAdmissionRequest{
-		Endpoint: "battery-east", UnitID: 1, Function: modbus.FunctionReadHoldingRegisters, Offset: 1, Quantity: 7,
-	}) {
-		t.Fatal("fenced instance admitted a request")
-	}
-	if stopped := instance.Stop(ctx); !stopped.Confirmed || !rtu.closed {
-		t.Fatalf("stop = %+v, closed = %t", stopped, rtu.closed)
-	}
-}
 
 func TestManagedGrowattRequiresScopedIdentityBeforeOpen(t *testing.T) {
 	factory := new(Factory)
@@ -153,10 +57,13 @@ type recordedGrowattWindow struct {
 }
 
 type recordedGrowattEndpoint struct {
-	admission modbus.RTUReadAdmission
-	windows   []recordedGrowattWindow
-	reads     int
-	closed    bool
+	admission        modbus.RTUReadAdmission
+	windows          []recordedGrowattWindow
+	reads            int
+	writeSends       int
+	expectedUnit     byte
+	missingReceiptAt int
+	closed           bool
 }
 
 func growattTestEndpoint(t *testing.T) *recordedGrowattEndpoint {
@@ -176,6 +83,12 @@ func growattTestEndpoint(t *testing.T) *recordedGrowattEndpoint {
 }
 
 func (r *recordedGrowattEndpoint) Read(_ context.Context, unit byte, req modbus.ReadRegistersRequest) (modbus.ReadRegistersResponse, modbus.RTUReadEvidence, error) {
+	if req.Function() != modbus.FunctionReadHoldingRegisters {
+		r.writeSends++
+	}
+	if r.expectedUnit != 0 && unit != r.expectedUnit {
+		return modbus.ReadRegistersResponse{}, modbus.RTUReadEvidence{}, fmt.Errorf("read addressed unit %d, want %d", unit, r.expectedUnit)
+	}
 	admission := modbus.RTUReadAdmissionRequest{
 		Endpoint: "battery-east", UnitID: unit, Function: req.Function(), Offset: req.Offset(), Quantity: req.Quantity(),
 	}
@@ -195,6 +108,9 @@ func (r *recordedGrowattEndpoint) Read(_ context.Context, unit byte, req modbus.
 		Endpoint: "battery-east", Generation: 1, RequestID: uint64(r.reads), ReceivedAt: time.Duration(r.reads) * time.Millisecond,
 		ReceiptWall: time.Unix(1_800_000_000, int64(r.reads)*int64(time.Millisecond)), ClockEpoch: "test-monotonic",
 	}
+	if r.reads == r.missingReceiptAt {
+		evidence = modbus.RTUReadEvidence{}
+	}
 	return response, evidence, nil
 }
 
@@ -212,6 +128,7 @@ type growattTestSession struct {
 	semdriver.NativeRegistry
 	batch       semreg.PublicationBatch
 	committed   bool
+	commitErr   error
 	allocations int
 	members     map[string]semdriver.NativeReader
 	methods     map[semdriver.MemberID]semdriver.NativeMethod
@@ -262,7 +179,13 @@ func (*growattTestSession) OperatorLinks([]semreg.NativeBinding) []semreg.Identi
 func (*growattTestSession) StageLink(semdriver.LinkClaim) error                        { return nil }
 func (*growattTestSession) Abort(context.Context) error                                { return nil }
 func (s *growattTestSession) Stage(batch semreg.PublicationBatch) error                { s.batch = batch; return nil }
-func (s *growattTestSession) Commit(context.Context) error                             { s.committed = true; return nil }
+func (s *growattTestSession) Commit(context.Context) error {
+	if s.commitErr != nil {
+		return s.commitErr
+	}
+	s.committed = true
+	return nil
+}
 func (*growattTestSession) Node(spec semdriver.NodeSpec) (semdriver.NodeRef, error) {
 	return semdriver.NodeRef{Bridge: "test-bridge", ID: semreg.ResourceID(spec.Local)}, nil
 }

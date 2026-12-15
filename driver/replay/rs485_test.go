@@ -257,7 +257,10 @@ func exchangeRTU(peer io.ReadWriter, exchange rtuExchange) (rtuExchange, error) 
 func assertRTUSlices(t *testing.T, step string, raw []byte, exchanges []rtuExchange) {
 	t.Helper()
 	var native struct {
-		Slices []struct {
+		UnitID    byte
+		Profile   string
+		Qualified bool
+		Slices    []struct {
 			Offset uint16
 			Words  []uint16
 		}
@@ -268,6 +271,9 @@ func assertRTUSlices(t *testing.T, step string, raw []byte, exchanges []rtuExcha
 	}
 	for i, exchange := range exchanges {
 		request, response := mustHex(t, exchange.Request), mustHex(t, exchange.Reply)
+		if native.UnitID != response[0] {
+			t.Errorf("%s: UnitID %d differs from base reply %d unit %d", step, native.UnitID, i, response[0])
+		}
 		offset := binary.BigEndian.Uint16(request[2:4])
 		var words []uint16
 		for data := response[3 : len(response)-2]; len(data) >= 2; data = data[2:] {
@@ -276,5 +282,8 @@ func assertRTUSlices(t *testing.T, step string, raw []byte, exchanges []rtuExcha
 		if native.Slices[i].Offset != offset || !slices.Equal(native.Slices[i].Words, words) {
 			t.Fatalf("%s: slice %d: %+v, want offset %d and %v", step, i, native.Slices[i], offset, words)
 		}
+	}
+	if native.Profile != "growatt.bms.rs485.1xsxxp.v2_02.readonly.v1" || !native.Qualified {
+		t.Errorf("%s: Profile = %q, Qualified = %t", step, native.Profile, native.Qualified)
 	}
 }
