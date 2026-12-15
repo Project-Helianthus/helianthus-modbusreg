@@ -230,9 +230,10 @@ func batteryModel(t *testing.T, r sunspec.DecoderRegistry, charge uint16) []uint
 	for i := uint16(1); i <= n; i++ {
 		base := 10 + 20*int(i-1)
 		label := fmt.Sprintf("MPPT %d", i)
-		if i == charge {
+		switch i {
+		case charge:
 			label = fmt.Sprintf("StCha %d", i)
-		} else if i == n {
+		case n:
 			label = fmt.Sprintf("StDisCha %d", i)
 		}
 		mppt[base], mppt[base+10], mppt[base+13] = i, 4000, 150+i
