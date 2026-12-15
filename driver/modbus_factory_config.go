@@ -94,6 +94,7 @@ type sunSpecStorageSegment struct {
 
 type factoryOptions struct {
 	tcpOptions
+	SunSpecRTU *sunSpecRTUOptions `json:"sunspec_rtu"`
 	Growatt    *growattOptions    `json:"growatt_bms_rs485"`
 	TeslaHSC   *gen3Options       `json:"tesla_gen3_hsc"`
 	ProtocolII *protocolIIOptions `json:"protocol_ii"`

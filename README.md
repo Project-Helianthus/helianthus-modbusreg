@@ -188,6 +188,28 @@ The public provider-port documentation is owned by
 This registry owns the implementation. The linked pages describe each
 family-local provider port and its native evidence and admission boundaries.
 
+## Managed SunSpec RTU
+
+On Linux, use `options.sunspec_rtu` with the managed serial `transport`.
+Set `unit_id` to the inverter's configured station (1–247) and supply
+`pv.system` and `pv.freshness`. The serial transport takes `serial_path`,
+`baud`, `parity`, `stop_bits` and the existing RTU response and quiescence
+timing operands.
+
+The driver claims one port and walks one inverter's SunSpec chain using FC03.
+An optional `sunspec_rtu.pacing.cycle`, expressed in nanoseconds, schedules
+refreshes after startup. With the cycle omitted or zero, acquisition runs
+at startup. Freshness follows `pv.freshness` in both cases. A failed walk
+leaves the previous observation at its original receipt. The native
+diagnostic includes the accepted exchange bytes and register words.
+
+The RTU selection is read-only and exclusive with the TCP and other serial
+options. Configure separately addressed TCP-bridged meters with the managed
+TCP selection below. The addressed inverter's Common version represents
+inverter software. The logger bundle and its floor check remain unknown
+without independent interface version evidence. The chain identifies the
+active wire layout and leaves the map edition unknown.
+
 ## Managed SunSpec meters
 
 Set `unit` on an entry in `meter.meters` to read a meter at a separate

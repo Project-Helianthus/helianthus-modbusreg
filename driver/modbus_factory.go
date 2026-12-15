@@ -29,6 +29,7 @@ type factoryPlan struct {
 	enabled    bool
 	growatt    *resolvedGrowatt
 	tcp        *resolvedTCP
+	sunSpecRTU *resolvedSunSpecRTU
 	gen3       *gen3Options
 	protocolII *resolvedProtocolII
 	legacy     *resolvedLegacy
@@ -53,7 +54,7 @@ func (f *Factory) Plan(config semdriver.Config) ([]semdriver.InstancePlan, error
 	var record factoryPlan
 	var err error
 	selection := 0
-	for _, selected := range []bool{options.hasTCP(), options.Growatt != nil, options.TeslaHSC != nil, options.ProtocolII != nil, options.Legacy != nil} {
+	for _, selected := range []bool{options.hasTCP(), options.SunSpecRTU != nil, options.Growatt != nil, options.TeslaHSC != nil, options.ProtocolII != nil, options.Legacy != nil} {
 		if selected {
 			selection++
 		}
@@ -62,6 +63,10 @@ func (f *Factory) Plan(config semdriver.Config) ([]semdriver.InstancePlan, error
 		return nil, errors.New("select one configured Modbus family")
 	}
 	switch {
+	case options.SunSpecRTU != nil:
+		var resolved resolvedSunSpecRTU
+		record.plan, resolved, err = planSunSpecRTU(config, *options.SunSpecRTU)
+		record.sunSpecRTU = &resolved
 	case options.Legacy != nil:
 		var resolved resolvedLegacy
 		record.plan, resolved, err = planLegacy(config, *options.Legacy)
@@ -108,6 +113,9 @@ func (f *Factory) Construct(_ context.Context, plan semdriver.InstancePlan) (sem
 	}
 	if record.legacy != nil {
 		return &legacyInstance{config: *record.legacy}, nil
+	}
+	if record.sunSpecRTU != nil {
+		return newSunSpecRTUInstance(plan.Instance, *record.sunSpecRTU), nil
 	}
 	if record.protocolII != nil {
 		return &protocolIIInstance{instance: plan.Instance, config: *record.protocolII, open: openGrowatt}, nil

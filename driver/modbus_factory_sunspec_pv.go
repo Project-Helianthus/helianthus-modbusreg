@@ -36,9 +36,25 @@ func publishSunSpecPV(ctx context.Context, session *endpointPublicationSession, 
 	if len(publication.Nodes) == 0 {
 		return inverter, nil
 	}
+	if err := stageSunSpecPV(ctx, session, owner, stamp, template, publication); err != nil {
+		return inverter, err
+	}
+	// The native limits owner requires a single Common segment.
+	if len(snapshot.ByModelID(1)) == 1 && pv.HasStandardSunSpecPVSource(snapshot) {
+		for _, node := range publication.Nodes {
+			if node.Key.Kind == "resource.inverter" {
+				inverter = limits.Inverter{Unit: unit, Base: sunSpecBase, Resource: node.Ref.ID, Binding: tcpBinding("sunspec-pv", stamp.SourceEpochID, stamp.DriverGeneration, node.Ref.ID)}
+				break
+			}
+		}
+	}
+	return inverter, nil
+}
+
+func stageSunSpecPV(ctx context.Context, session *endpointPublicationSession, owner *pv.Publisher, stamp semreg.PublicationBatch, template semreg.FactCandidate, publication pv.Publication) error {
 	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
 	if err != nil {
-		return inverter, err
+		return err
 	}
 	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
 		graph := tcpPublicationGraph{sunSpecRevision: session.sunSpecRevision, family: "pv", profile: "sunspec.inverter.monitoring"}
@@ -52,32 +68,26 @@ func publishSunSpecPV(ctx context.Context, session *endpointPublicationSession, 
 		session.updateGraph(batch)
 	})
 	if err != nil {
-		return inverter, err
+		return err
 	}
 	tx, err := session.Publisher().Begin(ctx)
 	if err != nil {
-		return inverter, err
+		return err
 	}
 	if err := certification.StageTakeover(ctx, tx, batch, session.SemanticInput); err != nil {
-		return inverter, errors.Join(err, tx.Abort(ctx))
+		return errors.Join(err, tx.Abort(ctx))
 	}
 	if err := owner.StageSunSpec(ctx, tx, batch, publication); err != nil {
-		return inverter, errors.Join(err, tx.Abort(ctx))
+		return errors.Join(err, tx.Abort(ctx))
+	}
+	if err := ctx.Err(); err != nil {
+		return errors.Join(err, tx.Abort(ctx))
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return inverter, err
+		return err
 	}
 	session.rememberGraph(batch)
-	// The native limits owner requires a single Common segment.
-	if len(snapshot.ByModelID(1)) == 1 && pv.HasStandardSunSpecPVSource(snapshot) {
-		for _, node := range publication.Nodes {
-			if node.Key.Kind == "resource.inverter" {
-				inverter = limits.Inverter{Unit: unit, Base: sunSpecBase, Resource: node.Ref.ID, Binding: tcpBinding("sunspec-pv", stamp.SourceEpochID, stamp.DriverGeneration, node.Ref.ID)}
-				break
-			}
-		}
-	}
-	return inverter, nil
+	return nil
 }
 
 func tcpFactTemplate(stamp semreg.PublicationBatch, reading semreg.EvidenceRef, receipt storage.Receipt) semreg.FactCandidate {
