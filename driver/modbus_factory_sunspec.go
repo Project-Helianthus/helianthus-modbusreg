@@ -205,7 +205,7 @@ func (i *sunSpecInstance) sunSpecSettingsSnapshot(snapshot sunspec.ChainSnapshot
 	if len(i.config.options.SunSpecModels) == 0 {
 		return snapshot, nil
 	}
-	plan, err := sunSpecAcquisitionPlan(nil)
+	plan, err := sunspec.NewListedChainPlan(nil, []uint16{sunSpecBase}, i.config.sunSpecPlan.Limits())
 	if err != nil {
 		return sunspec.ChainSnapshot{}, err
 	}

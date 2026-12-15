@@ -105,7 +105,17 @@ func (observation Observation) Snapshot() ChainSnapshot {
 // sample identity and a terminal chain. It returns detached copies and does
 // not evaluate a capability.
 func ValidateObservationSnapshot(input ChainSnapshot) (ChainSnapshot, ObservationSampleIdentity, error) {
-	if input.RawWordCount() < 4 || input.RawWordCount() > MaxSunSpecPhaseOneChainWords || input.OccurrenceCount() == 0 || input.OccurrenceCount() > MaxSunSpecPhaseOneChainWords/2 || input.SourceViewCount() == 0 || input.SourceViewCount() > MaxSunSpecPhaseOneChainWords {
+	return validateObservationSnapshot(input, MaxSunSpecPhaseOneChainWords)
+}
+
+// ValidateInverterFamilyObservationSnapshot verifies source-backed evidence
+// for inverter family qualification, including longer mixed-revision chains.
+func ValidateInverterFamilyObservationSnapshot(input ChainSnapshot) (ChainSnapshot, ObservationSampleIdentity, error) {
+	return validateObservationSnapshot(input, MaxSunSpecInverterFamilyChainWords)
+}
+
+func validateObservationSnapshot(input ChainSnapshot, maxWords int) (ChainSnapshot, ObservationSampleIdentity, error) {
+	if input.RawWordCount() < 4 || input.RawWordCount() > maxWords || input.OccurrenceCount() == 0 || input.OccurrenceCount() > MaxSunSpecPhaseOneChainWords/2 || input.SourceViewCount() == 0 || input.SourceViewCount() > MaxSunSpecPhaseOneChainWords {
 		return ChainSnapshot{}, ObservationSampleIdentity{}, fmt.Errorf("SunSpec observation bounds are invalid")
 	}
 	inputViews := input.SourceViews()

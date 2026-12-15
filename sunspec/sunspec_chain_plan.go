@@ -10,6 +10,10 @@ import (
 
 const maxSunSpecReadWords uint16 = 125
 
+// MaxSunSpecInverterFamilyChainWords bounds extended inverter family walks.
+// It accommodates a 1901-word mixed legacy and DER image with optional blocks.
+const MaxSunSpecInverterFamilyChainWords = 2048
+
 var sunSpecPlanNonce atomic.Uint64
 var sunSpecChainInstance atomic.Uint64
 
@@ -126,6 +130,10 @@ func (p ChainPlan) Requests() []ReadRequest {
 
 // SchemaRevision returns the revision the plan admits decoder keys under.
 func (p ChainPlan) SchemaRevision() SchemaRevision { return p.revision }
+
+// Limits returns the bounds used by the plan.
+func (p ChainPlan) Limits() ChainLimits { return p.limits }
+
 func (p ChainPlan) structuralCandidate(wireKey WireKey, words []uint16, spans []SourceSpan) *sunSpecStructuralCandidate {
 	if _, enabled := p.structuralCandidateIDs[wireKey.ModelID]; !enabled {
 		return nil

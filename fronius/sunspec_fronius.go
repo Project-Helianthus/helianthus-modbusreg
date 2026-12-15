@@ -95,7 +95,7 @@ func EvaluateSunSpecCapabilities(snapshot sunspec.ChainSnapshot) ([]sunspec.Capa
 // EvaluateSunSpec verifies a single Fronius device and its discovered inverter
 // layout. The returned chain includes undecoded occurrences and the terminator.
 func EvaluateSunSpec(registry sunspec.DecoderRegistry, snapshot sunspec.ChainSnapshot) SunSpecFroniusDecision {
-	capability := registry.EvaluateThreePhaseMonitoring(snapshot)
+	capability := registry.EvaluateThreePhaseMonitoringWithCompanions(snapshot)
 	rejected := func(reason SunSpecFroniusReason) SunSpecFroniusDecision {
 		return SunSpecFroniusDecision{reason: reason, capability: capability}
 	}

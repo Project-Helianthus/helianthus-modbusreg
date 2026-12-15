@@ -436,6 +436,10 @@ func (r DecoderRegistry) DecodeChain(snapshot ChainSnapshot) (DecodedChain, erro
 	return r.decodeOccurrences(snapshot.Occurrences())
 }
 func (r DecoderRegistry) decodeOccurrences(occurrences []Occurrence) (DecodedChain, error) {
+	return decodeSunSpecOccurrences(occurrences, r.DecodeOccurrence)
+}
+
+func decodeSunSpecOccurrences(occurrences []Occurrence, decode func(Occurrence) (DecodedModel, error)) (DecodedChain, error) {
 	if len(occurrences) == 0 || occurrences[0].ModelID() != 1 {
 		return DecodedChain{}, fmt.Errorf("SunSpec Common Model must be first")
 	}
@@ -456,7 +460,7 @@ func (r DecoderRegistry) decodeOccurrences(occurrences []Occurrence) (DecodedCha
 		if occurrence.Disposition != ChainDispositionAdmitted {
 			continue
 		}
-		model, err := r.DecodeOccurrence(occurrence)
+		model, err := decode(occurrence)
 		if err != nil {
 			return DecodedChain{}, err
 		}

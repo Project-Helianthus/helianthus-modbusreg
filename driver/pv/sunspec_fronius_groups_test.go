@@ -51,3 +51,62 @@ func TestFroniusBatteryVoltageAndEnergyStayOffPVInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestFroniusBatteryCounterZeroPublication(t *testing.T) {
+	r := sunspecfixture.Registry(t)
+	mppt := sunspecfixture.ModelWords(t, r, 160, 88, map[string][]uint16{"N": {4}, "DCWH_SF": {0xffff}})
+	for i, label := range []string{"MPPT 1", "MPPT 2", "StCha 3", "StDisCha 4"} {
+		base := 10 + 20*i
+		mppt[base] = uint16(i + 1)
+		copy(mppt[base+1:], stringWords(label, 8))
+	}
+	mppt[62], mppt[63] = 0, 0
+	mppt[82], mppt[83] = 0, 90
+	mppt[22], mppt[23] = 0, 0
+
+	for _, test := range []struct {
+		name      string
+		firmware  string
+		direction uint16
+		value     string
+		state     string
+		reason    string
+	}{
+		{name: "continuous", firmware: "1.31.0-1", direction: 3, value: "0", state: "qualified"},
+		{name: "inactive_direction", firmware: "1.30.9-1", direction: 3, reason: "inactive_direction"},
+		{name: "unknown_software", direction: 3, reason: "unknown_software"},
+		{name: "unknown_direction", firmware: "1.31.0-1", direction: 0, reason: "unknown_direction"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			snapshot := chain(t, 1, sunspecfixture.CommonWords(t, r, "Fronius", "GEN24", test.firmware),
+				sunspecfixture.InverterWords(t, r, 103, nil), mppt,
+				sunspecfixture.ModelWords(t, r, 124, 24, map[string][]uint16{"ChaSt": {test.direction}}))
+			publisher := testPublisher(t, testConfig())
+			pub, err := publisher.Publish(Input{Template: template(), SunSpec: []SunSpecUnit{{Unit: 1, Snapshot: snapshot}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			native := newFakeRegistry()
+			if err := publisher.Register(native, pub); err != nil {
+				t.Fatal(err)
+			}
+			point := readFroniusLayoutPoint(t, native, "m160.o3.DCWH.3")
+			if point.Value != test.value || point.State != test.state || point.Reason != test.reason ||
+				point.Validity != "not_accumulated" || !slices.Equal(point.Raw, []uint16{0, 0}) ||
+				point.Model != 160 || point.Ordinal != 3 || point.Name != "DCWH.3" ||
+				point.Field != "mppt.module.dc_energy" || point.Unit != "Wh" {
+				t.Fatalf("native counter = %+v, want value=%q state=%q reason=%q with original wire evidence", point, test.value, test.state, test.reason)
+			}
+			tracker := readFroniusLayoutPoint(t, native, "m160.o3.DCWH.1")
+			if tracker.Value != "" || tracker.State != "" || tracker.Reason != "" ||
+				tracker.Validity != "not_accumulated" || !slices.Equal(tracker.Raw, []uint16{0, 0}) {
+				t.Fatalf("unrelated tracker counter = %+v, want unqualified wire zero", tracker)
+			}
+			otherDirection := readFroniusLayoutPoint(t, native, "m160.o3.DCWH.4")
+			if otherDirection.Value != "9" || otherDirection.Validity != "valid" ||
+				!slices.Equal(otherDirection.Raw, []uint16{0, 90}) {
+				t.Fatalf("other direction counter = %+v, want original scaled value", otherDirection)
+			}
+		})
+	}
+}

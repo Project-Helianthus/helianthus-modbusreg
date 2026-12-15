@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
@@ -18,6 +19,62 @@ import (
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
+
+func TestManagedSunSpecAcquisitionRetainsWordAndOccurrenceBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		models      []uint16
+		words       int
+		occurrences int
+		wantError   string
+	}{
+		{"default word limit", nil, 1024, 1, ""},
+		{"default over word limit", nil, 1025, 1, "SunSpec total word bound exceeded"},
+		{"storage declaration keeps word limit", []uint16{713}, 1025, 1, "SunSpec total word bound exceeded"},
+		{"DER inverter word limit", []uint16{701}, 2048, 1, ""},
+		{"DER inverter over word limit", []uint16{701}, 2049, 1, "SunSpec total word bound exceeded"},
+		{"DER inverter occurrence limit", []uint16{701}, 100, 32, ""},
+		{"DER inverter over occurrence limit", []uint16{701}, 103, 33, "SunSpec occurrence bound exceeded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := sunSpecAcquisitionPlan(tc.models)
+			if err != nil {
+				t.Fatal(err)
+			}
+			image := []uint16{0x5375, 0x6e53}
+			for index := 1; index < tc.occurrences; index++ {
+				image = append(image, 65000, 1, uint16(index))
+			}
+			image = append(image, managedFroniusBlock(65000, uint16(tc.words-len(image)-4))...)
+			image = append(image, 0xffff, 0)
+			walk := sunspec.NewChain(plan)
+			id := sunspecfixture.FirstLogicalViewID
+			offset := 0
+			for requests := walk.NextRequests(); len(requests) == 1; requests = walk.NextRequests() {
+				request := requests[0]
+				count := int(request.WordCount())
+				if count < 1 || count > 125 || request.Address() != sunSpecBase+uint16(offset) || offset+count > len(image) {
+					t.Fatalf("unexpected request at %d for %d words, image offset %d", request.Address(), count, offset)
+				}
+				snapshot, err := sunspecfixture.AdmitNext(t, walk, &id, image[offset:offset+count])
+				if err != nil {
+					if err.Error() != tc.wantError || len(walk.NextRequests()) != 0 {
+						t.Fatalf("walk error = %v, want %q and no outstanding reads", err, tc.wantError)
+					}
+					return
+				}
+				offset += count
+				if snapshot.RawWordCount() != 0 {
+					if tc.wantError != "" || !slices.Equal(snapshot.RawWords(), image) || snapshot.OccurrenceCount() != tc.occurrences {
+						t.Fatalf("unexpected terminal snapshot, want error %q, %d words, %d occurrences", tc.wantError, tc.words, tc.occurrences)
+					}
+					return
+				}
+			}
+			t.Fatal("walk ended without the expected terminal snapshot or bound error")
+		})
+	}
+}
 
 func TestManagedSunSpecAcquiresDeclaredDERModels(t *testing.T) {
 	image := make([]uint16, 126)

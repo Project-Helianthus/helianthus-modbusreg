@@ -87,6 +87,9 @@ func (r *run) unit(u SunSpecUnit) error {
 			point.Reason = reading.Reason
 			if reading.Value != nil {
 				point.State = "qualified"
+				if reading.Validity == sunspec.ValueNotAccumulated {
+					point.Value = plain(strconv.FormatInt(reading.Value.Coefficient, 10), int(reading.Value.Exponent))
+				}
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 package sunspec
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -240,6 +241,27 @@ func sunSpecCapabilityFieldIDs(fields []sunSpecCapabilityField) []string {
 // failure of a required check yields a rejected decision with its reason. It
 // never returns an error and never reads from a device.
 func (r DecoderRegistry) EvaluateThreePhaseMonitoring(snapshot ChainSnapshot) CapabilityDecision {
+	return r.evaluateThreePhaseMonitoring(snapshot, r.DecodeOccurrence)
+}
+
+// EvaluateThreePhaseMonitoringWithCompanions checks the same monitoring
+// capability in a chain with companion decoder revisions. Common and the
+// three-phase source must still belong to the supplied registry.
+func (r DecoderRegistry) EvaluateThreePhaseMonitoringWithCompanions(snapshot ChainSnapshot) CapabilityDecision {
+	registries := capabilityRegistries{r.revision: r}
+	return r.evaluateThreePhaseMonitoring(snapshot, func(occurrence Occurrence) (DecodedModel, error) {
+		if occurrence.ModelID() == 1 {
+			return r.DecodeOccurrence(occurrence)
+		}
+		model, reason := registries.decode(occurrence)
+		if reason != CapabilityReasonAdmitted {
+			return DecodedModel{}, fmt.Errorf("SunSpec companion source: %s", reason)
+		}
+		return model, nil
+	})
+}
+
+func (r DecoderRegistry) evaluateThreePhaseMonitoring(snapshot ChainSnapshot, decode func(Occurrence) (DecodedModel, error)) CapabilityDecision {
 	rejected := func(reason CapabilityReason) CapabilityDecision {
 		return CapabilityDecision{reason: reason}
 	}
@@ -255,7 +277,7 @@ func (r DecoderRegistry) EvaluateThreePhaseMonitoring(snapshot ChainSnapshot) Ca
 			exactSources = append(exactSources, occurrence)
 		}
 	}
-	decoded, err := r.DecodeChain(snapshot)
+	decoded, err := decodeSunSpecOccurrences(snapshot.Occurrences(), decode)
 	if err != nil {
 		return rejected(CapabilityReasonInvalidChain)
 	}
