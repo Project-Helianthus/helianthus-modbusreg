@@ -13,6 +13,7 @@ type resolvedTCP struct {
 	tcp         tcpOperand
 	options     tcpOptions
 	sunSpecPlan sunspec.ChainPlan
+	meterUnits  []sunspec.AllowlistedUnit
 }
 
 func planModbus(config semdriver.Config, options tcpOptions) (semdriver.InstancePlan, resolvedTCP, error) {
@@ -81,6 +82,10 @@ func planModbus(config semdriver.Config, options tcpOptions) (semdriver.Instance
 			resolved.options.Units = []uint8{1}
 		} else if len(resolved.options.Units) != 1 || resolved.options.Units[0] != 1 {
 			return semdriver.InstancePlan{}, resolvedTCP{}, errors.New("the configured SunSpec endpoint uses unit 1")
+		}
+		resolved.meterUnits, err = planSunSpecMeterUnits(resolved.options.Units[0], options.Meter)
+		if err != nil {
+			return semdriver.InstancePlan{}, resolvedTCP{}, err
 		}
 	case "huawei.sdongle", "huawei.emma":
 	default:

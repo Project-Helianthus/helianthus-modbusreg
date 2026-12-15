@@ -266,7 +266,7 @@ func (i *sunSpecInstance) publishSunSpec(ctx context.Context, session *endpointP
 		}
 	}
 	if meters != nil {
-		if err := publishSunSpecMeter(ctx, session, meters, unit, snapshot, receipt); err != nil {
+		if err := i.publishSunSpecMeter(ctx, session, meters, unit, snapshot, receipt, session.sunSpecRevision); err != nil {
 			return fmt.Errorf("publish SunSpec meter: %w", err)
 		}
 	}
@@ -275,20 +275,19 @@ func (i *sunSpecInstance) publishSunSpec(ctx context.Context, session *endpointP
 		if err != nil {
 			return fmt.Errorf("publish SunSpec PV: %w", err)
 		}
-		if inverter.Resource == "" || i.pvLimits != nil {
-			return nil
-		}
-		inverter.Label = i.config.options.Label
-		settings, err := i.sunSpecSettingsSnapshot(snapshot)
-		if err != nil {
-			return err
-		}
-		i.pvLimits = limits.NewSunSpecPv(limits.Config{Inverters: []limits.Inverter{inverter}, Access: i.access})
-		if err := limits.StartSunSpecFromChain(ctx, session, i.pvLimits, settings); err != nil {
-			return fmt.Errorf("start SunSpec PV limits: %w", err)
+		if inverter.Resource != "" && i.pvLimits == nil {
+			inverter.Label = i.config.options.Label
+			settings, err := i.sunSpecSettingsSnapshot(snapshot)
+			if err != nil {
+				return err
+			}
+			i.pvLimits = limits.NewSunSpecPv(limits.Config{Inverters: []limits.Inverter{inverter}, Access: i.access})
+			if err := limits.StartSunSpecFromChain(ctx, session, i.pvLimits, settings); err != nil {
+				return fmt.Errorf("start SunSpec PV limits: %w", err)
+			}
 		}
 	}
-	return nil
+	return i.publishExternalSunSpecMeters(ctx, session, meters, sourceEpoch)
 }
 
 func (i *sunSpecInstance) startStorageLimits(ctx context.Context, session semdriver.Session, store *storage.Publisher, sourceEpoch string, snapshot sunspec.ChainSnapshot) error {

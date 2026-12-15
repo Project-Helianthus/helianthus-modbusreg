@@ -188,6 +188,31 @@ The public provider-port documentation is owned by
 This registry owns the implementation. The linked pages describe each
 family-local provider port and its native evidence and admission boundaries.
 
+## Managed SunSpec meters
+
+Set `unit` on an entry in `meter.meters` to read a meter at a separate
+Modbus unit on the managed inverter's TCP connection. For example, an entry
+can be `{"unit":240,"position":2,"role":"grid_connection","grid_connection":"grid-east"}`
+when the site's configuration declares that unit and grid connection. The
+valid unit range is 1–247. Omitting `unit` selects the inverter's unit.
+`position` is the one-based occurrence of the meter model in the chain on
+the selected unit. A chain consisting of Common followed by a meter model
+uses position 2. Each unit and position pair can be assigned once, and
+each grid connection can have one configured SunSpec meter. The
+`grid_connection` role requires a declared grid connection on the site.
+The `feeder` role and an omitted role leave the meter unbound to a grid
+connection.
+
+The driver reads each separately configured unit with FC03 at startup and
+on the existing refresh cycle. Units come from configuration. The inverter's
+`units` setting and control paths still use unit 1. External meter chains use
+the standard meter decoder independently of the inverter's `sunspec_models`
+list. Each complete meter chain carries its response unit, model position,
+and its own acquisition evidence and receipt. A failed walk or rejected meter
+observation produces no new reading for that meter. Inverter readings remain
+available, and any prior meter reading retains its original receipt and ages
+under `meter.freshness`.
+
 ## Development
 
 Prerequisites:
