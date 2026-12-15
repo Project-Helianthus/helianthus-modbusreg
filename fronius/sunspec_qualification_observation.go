@@ -69,7 +69,7 @@ func NewSunSpecQualificationObservation(registry sunspec.DecoderRegistry, input 
 	}
 	decision := EvaluateSunSpec(registry, snapshot)
 	if !decision.Matched() {
-		return SunSpecQualificationObservation{}, fmt.Errorf("Fronius monitoring layout is not qualified: %s", decision.Reason())
+		return SunSpecQualificationObservation{}, fmt.Errorf("monitoring layout is not qualified for Fronius: %s", decision.Reason())
 	}
 	return SunSpecQualificationObservation{
 		capability: decision.Capability(),
