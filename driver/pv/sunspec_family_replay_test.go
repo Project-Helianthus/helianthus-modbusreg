@@ -61,7 +61,7 @@ func TestFroniusVertoStoragePublishesThreePVInputsAndKeepsBatteryGroupsNative(t 
 	}
 }
 
-func TestPrimoGEN24PublicationUsesTheObservedDERBlock(t *testing.T) {
+func TestRegionalPublicationRequiresObservedDERMeasurements(t *testing.T) {
 	reg := sunspecfixture.Registry(t)
 	common := sunspecfixture.CommonWords(t, reg, "Fronius", "Primo GEN24", "regional-trial")
 	inverter := inverterBlock(t, 111, floatValues(111, map[string][]uint16{

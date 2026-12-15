@@ -73,7 +73,7 @@ func TestManagedFroniusPublishesLegacyAndVertoLayouts(t *testing.T) {
 	}
 }
 
-func TestManagedPrimoGEN24USPublishesFullDocumentedDERLayout(t *testing.T) {
+func TestManagedUSLayoutPublishesLegacyAndDERPowerAndRetainsOpaqueBlocks(t *testing.T) {
 	reg := sunspecfixture.Registry(t)
 	inverter := managedFroniusBlock(111, 60)
 	for offset, value := range map[int]float32{2: 8.5, 4: 8.5, 16: 229.75, 22: 1869.5, 24: 59.75, 32: 742, 40: 31.25} {

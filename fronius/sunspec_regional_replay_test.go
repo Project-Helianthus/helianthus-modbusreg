@@ -12,7 +12,7 @@ import (
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 )
 
-func TestPrimoGEN24RegionalLayoutsKeepDERMeasurementAndOpaqueBlocksSeparate(t *testing.T) {
+func TestRegionalLayoutsKeepDERMeasurementsAndOpaqueBlocksSeparate(t *testing.T) {
 	for _, model := range []uint16{101, 111} {
 		for _, us := range []bool{false, true} {
 			region := "ROW"
@@ -84,7 +84,7 @@ func TestPrimoGEN24RegionalLayoutsKeepDERMeasurementAndOpaqueBlocksSeparate(t *t
 	}
 }
 
-func TestPrimoGEN24USQualifiesTheMixedRevisionChain(t *testing.T) {
+func TestUSLayoutQualifiesAndReplaysMixedRevisionMeasurements(t *testing.T) {
 	full, blocks := primoRegionalWords(111, true)
 	for _, tc := range []struct {
 		name  string
