@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
 	references "github.com/Project-Helianthus/helianthus-modbusreg/driverdata/certification"
+	"github.com/Project-Helianthus/helianthus-modbusreg/fronius"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -167,6 +169,10 @@ func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 	if pl.identity < 0 {
 		return plan{}, fmt.Errorf("storage: no SunSpec storage segment is configured")
 	}
+	batteryReadings := make(map[uint32][]fronius.SunSpecBatteryReading)
+	for _, reading := range fronius.SunSpecBatteryReadings(obs.Decisions) {
+		batteryReadings[reading.Occurrence] = append(batteryReadings[reading.Occurrence], reading)
+	}
 	// The reference points of the charge and discharge limits come from the segment's own models.
 	for _, d := range obs.Decisions {
 		seg, ok := p.segmentOf(d, segments)
@@ -200,11 +206,44 @@ func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 		if err := p.sunSpecDecision(&pl, seg, d, occ); err != nil {
 			return plan{}, err
 		}
+		if d.ProfileID() == sunspec.MPPTMonitoringCapabilityID {
+			for _, reading := range batteryReadings[occ.Ordinal] {
+				if err := pl.sunSpecBatteryReading(seg.pack, reading); err != nil {
+					return plan{}, err
+				}
+			}
+		}
 	}
 	for _, seg := range segments {
 		p.sunSpecLimits(&pl, seg)
 	}
 	return pl, nil
+}
+
+// Battery-port observations are native members independent of pack facts.
+// The retained member is only replaced by a newly qualified value, with its
+// own receipt and evidence. The wire member describes the current cycle.
+func (pl *plan) sunSpecBatteryReading(pack int, reading fronius.SunSpecBatteryReading) error {
+	local := fmt.Sprintf("model_160.occurrence_%d.group_%d.%s", reading.Occurrence, reading.Group, reading.Field)
+	metadata, err := json.Marshal(struct {
+		fronius.SunSpecBatteryReading
+		Receipt Receipt `json:"receipt"`
+	}{reading, pl.receipt})
+	if err != nil {
+		return err
+	}
+	native := Native{Source: reading.Field, Unit: reading.Unit, Open: reading.Reason, Text: string(metadata)}
+	// Preserve the decoded native number when present, including an inactive DCV
+	// zero. DCWH raw zero retains its standard not_accumulated state.
+	if reading.Native != nil {
+		native.Value = semreg.Decimal{Coefficient: strconv.FormatInt(reading.Native.Coefficient, 10), Exponent10: int32(reading.Native.Exponent)}
+	}
+	if reading.Value != nil {
+		native.Value = semreg.Decimal{Coefficient: strconv.FormatInt(reading.Value.Coefficient, 10), Exponent10: int32(reading.Value.Exponent)}
+		pl.members = append(pl.members, memberDecl{pack, local + ".last_known_good", native})
+	}
+	pl.members = append(pl.members, memberDecl{pack, local, native})
+	return nil
 }
 
 // sunSpecAdmitted is the storage segment's own monitoring profile, plus the
