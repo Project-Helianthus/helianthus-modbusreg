@@ -156,7 +156,7 @@ func TestManagedSunSpecRTULinuxPTY(t *testing.T) {
 				t.Fatal(err)
 			}
 			var trailing [1]byte
-			if n, err := peer.Read(trailing[:]); n != 0 || !(errors.Is(err, syscall.EIO) || errors.Is(err, io.EOF)) {
+			if n, err := peer.Read(trailing[:]); n != 0 || (!errors.Is(err, syscall.EIO) && !errors.Is(err, io.EOF)) {
 				t.Fatalf("expected closed serial peer without trailing requests, got %d bytes and %v", n, err)
 			}
 		})
