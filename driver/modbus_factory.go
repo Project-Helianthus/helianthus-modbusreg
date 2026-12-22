@@ -64,6 +64,9 @@ func (f *Factory) Plan(config semdriver.Config) ([]semdriver.InstancePlan, error
 	if selection > 1 {
 		return nil, errors.New("select one configured Modbus family")
 	}
+	if err := validateHeldFreshness(config.Options); err != nil {
+		return nil, err
+	}
 	switch {
 	case options.SunSpecRTU != nil:
 		var resolved resolvedSunSpecRTU

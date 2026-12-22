@@ -1,6 +1,8 @@
 package driver
 
 import (
+	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
@@ -43,6 +45,35 @@ func withDefaultBatteryFreshness(policy semreg.FreshnessPolicy) semreg.Freshness
 		return defaultPolicy("policy:gateway-storage-native-receipt", "60000000000", "300000000000")
 	}
 	return policy
+}
+
+// validateHeldFreshness refuses an incomplete policy that the options hold,
+// the empty object included. The decoded blocks cannot tell an empty policy
+// from an absent one, and only an absent one takes the default.
+func validateHeldFreshness(options json.RawMessage) error {
+	type block struct {
+		Freshness *semreg.FreshnessPolicy `json:"freshness"`
+	}
+	var held struct {
+		PV            block `json:"pv"`
+		Storage       block `json:"storage"`
+		HuaweiStorage block `json:"huawei_storage"`
+		Growatt       block `json:"growatt_bms_rs485"`
+		SunSpecRTU    struct {
+			PV block `json:"pv"`
+		} `json:"sunspec_rtu"`
+	}
+	if err := json.Unmarshal(options, &held); err != nil {
+		return errors.New("invalid Modbus configuration object")
+	}
+	for _, operand := range []block{held.PV, held.Storage, held.HuaweiStorage, held.Growatt, held.SunSpecRTU.PV} {
+		if operand.Freshness != nil {
+			if err := operand.Freshness.Validate(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (o tcpOptions) withDefaults() tcpOptions {
@@ -91,17 +122,21 @@ func (o pvOptions) configure(family, label string, config pv.Config) pv.Config {
 	return config
 }
 
-// settingNodes returns the PV nodes under the child slots the setting owners
-// look up, which name the instance key. The resource references are unchanged.
+// settingNodes returns the PV nodes under the plant and child slots the setting
+// owners look up, which name the instance key. The resource references are
+// unchanged.
 func (i *huaweiInstance) settingNodes(nodes []pv.Node) []pv.Node {
-	child := i.config.options.PV.configure(i.config.options.Family, i.config.options.Label, pv.Config{}).ChildSlot
-	if child == "" {
+	config := i.config.options.PV.configure(i.config.options.Family, i.config.options.Label, pv.Config{Instance: i.plan.Instance})
+	if config.ChildSlot == "" {
 		return nodes
 	}
 	named := append([]pv.Node(nil), nodes...)
 	for index := range named {
-		if unit, ok := strings.CutPrefix(named[index].Key.Anchor.Slot, child+"/"); ok {
-			named[index].Key.Anchor.Slot = string(i.plan.Instance) + "/" + unit
+		slot := &named[index].Key.Anchor.Slot
+		if *slot == config.PlantSlot() {
+			*slot = string(i.plan.Instance)
+		} else if unit, ok := strings.CutPrefix(*slot, config.ChildSlot+"/"); ok {
+			*slot = string(i.plan.Instance) + "/" + unit
 		}
 	}
 	return named

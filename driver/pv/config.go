@@ -1,6 +1,9 @@
 package pv
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
@@ -75,6 +78,23 @@ type Config struct {
 	Freshness    semreg.FreshnessPolicy
 
 	FreshnessByKind FreshnessByKind
+}
+
+// PlantSlot is the slot of the PV system that carries the plant values of a
+// Huawei gateway: the configured system, or the instance key. An instance key
+// that is also a possible child slot takes a suffix, so that a plant total and
+// a child total keep separate subjects.
+func (c Config) PlantSlot() string {
+	if c.System != "" {
+		return c.System
+	}
+	slot := string(c.Instance)
+	if unit, ok := strings.CutPrefix(slot, c.ChildSlot+"/"); ok && c.ChildSlot != "" {
+		if number, err := strconv.ParseUint(unit, 10, 8); err == nil && strconv.FormatUint(number, 10) == unit {
+			return slot + "/plant"
+		}
+	}
+	return slot
 }
 
 // FreshnessByKind holds one policy for each kind of PV value: energy counters,

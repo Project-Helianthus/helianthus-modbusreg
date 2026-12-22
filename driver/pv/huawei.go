@@ -47,11 +47,7 @@ func (r *run) huawei() error {
 }
 
 func (r *run) plantSystem() (driver.NodeRef, error) {
-	slot := r.p.cfg.System
-	if slot == "" {
-		slot = string(r.p.cfg.Instance)
-	}
-	node, err := r.node(kindSystem, slot, nil)
+	node, err := r.node(kindSystem, r.p.cfg.PlantSlot(), nil)
 	delete(r.out.huaweiChildUnits, node.ID)
 	return node, err
 }

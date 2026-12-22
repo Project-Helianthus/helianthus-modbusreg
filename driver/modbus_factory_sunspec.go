@@ -180,7 +180,7 @@ func (i *sunSpecInstance) startSunSpec(ctx context.Context, session *endpointPub
 		return err
 	}
 	receipt := sunSpecReceipt(snapshot, sourceEpoch, time.Now(), i.access.connectedAt)
-	settings, err := i.sunSpecSettingsSnapshot(snapshot)
+	settings, err := i.nativeSettingsSnapshot(snapshot)
 	if err != nil {
 		return err
 	}
@@ -205,7 +205,23 @@ func (i *sunSpecInstance) sunSpecSettingsSnapshot(snapshot sunspec.ChainSnapshot
 	if len(i.config.options.SunSpecModels) == 0 {
 		return snapshot, nil
 	}
-	plan, err := sunspec.NewListedChainPlan(nil, []uint16{sunSpecBase}, i.config.sunSpecPlan.Limits())
+	return i.replaySunSpecSettings(snapshot, nil)
+}
+
+// nativeSettingsSnapshot returns the chain the native settings owner starts
+// from. That owner walks the chain again for battery models qualified by
+// another revision. A PV block the options did not hold adds no walk: the reads
+// are replayed under the models the owner lists.
+func (i *sunSpecInstance) nativeSettingsSnapshot(snapshot sunspec.ChainSnapshot) (sunspec.ChainSnapshot, error) {
+	options := i.config.options
+	if options.PV == nil || !options.PV.formed || options.Storage != nil || options.Meter != nil {
+		return i.sunSpecSettingsSnapshot(snapshot)
+	}
+	return i.replaySunSpecSettings(snapshot, []uint16{123, 124, 802, 803, 804})
+}
+
+func (i *sunSpecInstance) replaySunSpecSettings(snapshot sunspec.ChainSnapshot, models []uint16) (sunspec.ChainSnapshot, error) {
+	plan, err := sunspec.NewListedChainPlan(models, []uint16{sunSpecBase}, i.config.sunSpecPlan.Limits())
 	if err != nil {
 		return sunspec.ChainSnapshot{}, err
 	}

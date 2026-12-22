@@ -221,12 +221,19 @@ func startDefaultSunSpec(t *testing.T, options, manufacturer, model, serial stri
 	setSunSpecText(image, 4, 16, manufacturer)
 	setSunSpecText(image, 20, 16, model)
 	setSunSpecText(image, 52, 16, serial)
-	transport := serveDefaultPeer(t, func(peer net.Conn) { serveSunSpecRegisters(peer, image, new(atomic.Int32)) })
+	session, _ := startSunSpecImage(t, options, image)
+	return session
+}
+
+func startSunSpecImage(t *testing.T, options string, image []uint16) (*gatewaySession, *atomic.Int32) {
+	t.Helper()
+	requests := new(atomic.Int32)
+	transport := serveDefaultPeer(t, func(peer net.Conn) { serveSunSpecRegisters(peer, image, requests) })
 	session := newGatewaySession(t, "solar-east")
 	startDefaultInstance(t, constructDefault(t, new(Factory), semdriver.Config{
 		Instance: "solar-east", Enabled: true, Transport: transport, Options: json.RawMessage(options),
 	}), session)
-	return session
+	return session, requests
 }
 
 func gatewayOperatorSlot(manufacturer, model, serial string) string {
@@ -274,6 +281,36 @@ func TestSunSpecDefaultsKeepTheGatewayPublication(t *testing.T) {
 				t.Fatalf("a PV block the options did not hold declared %d setting routes", len(session.routes))
 			}
 		})
+	}
+}
+
+func TestSunSpecDefaultsWalkABatteryChainOnce(t *testing.T) {
+	image := sunSpecStorageTestImage(t)
+	image = append(image[:len(image)-2], make([]uint16, 64+60+64+2)...)
+	const base, bank, str = 312, 376, 436
+	image[base], image[base+1], image[base+56] = 802, 62, 0xffff
+	image[bank], image[bank+1], image[bank+2] = 803, 58, 1
+	image[str], image[str+1], image[str+2], image[str+3] = 804, 62, 9, 1
+	image[len(image)-2] = 0xffff
+	const chainRequests = 20 // signature, nine model header/payload pairs and end marker
+	owned, _ := startSunSpecImage(t, `{"label":"east","family":"sunspec","units":[1],"pv":{}}`, image)
+	for _, models := range []string{"", `,"sunspec_models":[1,103,802,803,804]`} {
+		session, requests := startSunSpecImage(t, `{"label":"east","family":"sunspec","units":[1]`+models+`}`, image)
+		if got := requests.Load(); got != chainRequests {
+			t.Errorf("startup with models %q sent %d requests, want one %d-request chain", models, got, chainRequests)
+		}
+		if len(session.facts()) == 0 {
+			t.Errorf("startup with models %q published no PV value", models)
+		}
+		// An explicit block lets the settings owner walk the chain itself.
+		for method := range owned.methods {
+			if session.methods[method] == nil {
+				t.Errorf("startup with models %q omitted %s", models, method)
+			}
+		}
+		if session.methods["east.m804.o9.SetCon"] == nil || len(session.methods) != len(owned.methods) {
+			t.Errorf("startup with models %q registered %d methods, want %d", models, len(session.methods), len(owned.methods))
+		}
 	}
 }
 
@@ -449,6 +486,42 @@ func TestHuaweiExplicitOperandsWinOverTheDefaults(t *testing.T) {
 				t.Fatalf("none of %d setting routes names the child inverter %s", len(session.routes), inverter)
 			}
 		})
+	}
+}
+
+func TestHuaweiPlantAndChildTotalsKeepSeparateSubjects(t *testing.T) {
+	const instanceKey = "east/1"
+	instance := constructDefault(t, new(Factory), semdriver.Config{
+		Instance: instanceKey, Enabled: true, Transport: json.RawMessage(`{"endpoint":"tcp://synthetic","dial_timeout":1}`),
+		Options: json.RawMessage(`{"label":"east","family":"huawei.smartlogger","units":[1]}`),
+	}).(*huaweiInstance)
+	session := newGatewaySession(t, instanceKey)
+	publishers, err := instance.makePublishers(session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cycle := huaweiDefaultsCycle(t, familySmartLogger, huawei.SUN2000M1MonitoringProfileID, 1)
+	cycle.StartedAt, cycle.CompletedAt = time.Now(), time.Now()
+	cycle.Plant = []huawei.ProviderPlantGroup{{Facts: []huawei.ProviderPlantFact{{
+		Key: "plant_total_energy", Offset: 40560, Unit: "kWh", Availability: huawei.FactValue, Value: huawei.Decimal{Coefficient: 5000},
+	}}}}
+	nodes, err := publishHuaweiPV(context.Background(), publishers.session, publishers.pv, familySmartLogger, cycle,
+		storage.Receipt{ObservationID: "synthetic", Wall: cycle.CompletedAt, Mono: time.Second, ClockEpoch: "clock:synthetic", Evidence: []string{"synthetic"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := session.anchors.must(t, "resource.pv_system", "", "east/1")
+	plant := session.anchors.must(t, "resource.pv_system", "", "east/1/plant")
+	assertGatewayFacts(t, session, []gatewayFact{
+		{"pv.energy.generated", "pv.dimension.system", child, "44424", 3, "unit.joule", gatewayHuawei},
+		{"pv.energy.generated", "pv.dimension.system", plant, "18", 9, "unit.joule", gatewayHuawei},
+	})
+	slots := map[semreg.ResourceID]string{}
+	for _, node := range instance.settingNodes(nodes) {
+		slots[node.Ref.ID] = node.Key.Anchor.Slot
+	}
+	if slots[plant] != instanceKey || slots[child] != instanceKey+"/1" {
+		t.Fatalf("setting owners see the plant as %q and the child as %q", slots[plant], slots[child])
 	}
 }
 
@@ -632,6 +705,7 @@ func TestExplicitOperandsAreStillValidated(t *testing.T) {
 	}{
 		"SunSpec PV":      {tcp, `{"label":"east","family":"sunspec","pv":` + partial + `}`},
 		"SmartLogger PV":  {tcp, `{"label":"east","family":"huawei.smartlogger","pv":` + partial + `}`},
+		"S-Dongle PV":     {tcp, `{"label":"east","family":"huawei.sdongle","pv":` + partial + `}`},
 		"SunSpec battery": {tcp, `{"label":"east","family":"sunspec","storage":` + partial + `}`},
 		"Huawei battery":  {tcp, `{"label":"east","family":"huawei.sdongle","huawei_storage":` + partial + `}`},
 		"EMMA PV":         {tcp, `{"label":"east","family":"huawei.emma","pv":{}}`},
@@ -639,9 +713,11 @@ func TestExplicitOperandsAreStillValidated(t *testing.T) {
 		"RTU PV":          {sunSpecRTUTestConfig("/dev/synthetic").Transport, `{"sunspec_rtu":{"unit_id":7,"pv":` + partial + `}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := new(Factory).Plan(semdriver.Config{Instance: "instance-key", Enabled: true, Transport: tc.transport, Options: json.RawMessage(tc.options)})
-			if err == nil || strings.Contains(err.Error(), "configuration object") {
-				t.Fatalf("plan error = %v, want a freshness refusal", err)
+			for _, options := range []string{tc.options, strings.Replace(tc.options, partial[1:len(partial)-1], `"freshness":{}`, 1)} {
+				_, err := new(Factory).Plan(semdriver.Config{Instance: "instance-key", Enabled: true, Transport: tc.transport, Options: json.RawMessage(options)})
+				if err == nil || strings.Contains(err.Error(), "configuration object") {
+					t.Errorf("plan error for %s = %v, want a freshness refusal", options, err)
+				}
 			}
 		})
 	}
