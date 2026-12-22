@@ -128,8 +128,7 @@ func TestRunningChargerKeepsGenerationAfterLocalRecovery(t *testing.T) {
 		{name: "local restart succeeds", expectedOpens: 2, expectedMisses: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-			t.Cleanup(cancel)
+			ctx := managedStepContext(t)
 			var line chargerLossLine
 			host := startChargerHost(t, ctx, chargerLossOptions(t), line.open)
 			awaitChargerStartState(t, ctx, host, life.ObservedRunning)

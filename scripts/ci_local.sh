@@ -49,11 +49,38 @@ echo "==> go build"
 go build ./...
 
 echo "==> go test (race)"
+# Package driver is built once and runs in three parts beside the other packages.
+driver_package="$(go list ./driver)"
+other_packages="$(go list ./... | grep -Fxv "$driver_package")"
+race_dir="$(mktemp -d)"
+trap 'rm -rf "$race_dir"' EXIT
+go test -c -race -o "$race_dir/driver.test" ./driver
+# The list also names examples and fuzz targets, which run their seeds. Like a
+# plain go test, the parts run no benchmark.
+(cd driver && "$race_dir/driver.test" -test.list '.*') |
+  grep -E '^(Test|Example|Fuzz)' >"$race_dir/list"
+part_pids=()
+for part in 0 1 2; do
+  names="$(awk -v part="$part" 'NR % 3 == part' "$race_dir/list" | paste -sd '|' -)"
+  (cd driver && exec "$race_dir/driver.test" -test.run "^($names)\$" \
+    -test.timeout=0 -test.paniconexit0) >"$race_dir/part$part" 2>&1 &
+  part_pids+=("$!")
+done
+race_status=0
 # The hosted job applies its own deadline to the complete suite.
 if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-  go test -timeout=0 -race -count=1 ./...
+  go test -timeout=0 -race -count=1 $other_packages || race_status=1
 else
-  go test -race -count=1 ./...
+  go test -race -count=1 $other_packages || race_status=1
+fi
+for part in 0 1 2; do
+  wait "${part_pids[$part]}" || race_status=1
+  echo "--- $driver_package, part $((part + 1)) of 3"
+  cat "$race_dir/part$part"
+done
+if [[ "$race_status" != 0 ]]; then
+  echo "go test failed."
+  exit 1
 fi
 
 if command -v golangci-lint >/dev/null 2>&1; then
