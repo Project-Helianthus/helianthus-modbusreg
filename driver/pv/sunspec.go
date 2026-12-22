@@ -233,6 +233,7 @@ func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision) error {
 	if err != nil {
 		return err
 	}
+	r.out.placed = append(r.out.placed, placedInverter{node: inv, slot: slot, unit: unit, position: common.Ordinal})
 	decoded, err := r.decode(common)
 	if err == nil && mn != "" && md != "" {
 		firmware, _ := decoded.TextFact("device.version")

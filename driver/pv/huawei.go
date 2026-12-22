@@ -111,6 +111,7 @@ func (r *run) childFacts(c hw.ProviderCycle, unit uint8, facts []hw.SUN2000Fact,
 	if err != nil {
 		return err
 	}
+	r.out.placed = append(r.out.placed, placedInverter{node: inv, slot: slot + "#1", unit: unit, dongle: true})
 	for _, identity := range identities {
 		r.out.dongleAccuracy = append(r.out.dongleAccuracy, certification.Target{Subject: inv, Producer: inv, Domain: certification.PV, Device: identity})
 	}

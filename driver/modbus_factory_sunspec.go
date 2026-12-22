@@ -284,9 +284,14 @@ func (i *sunSpecInstance) acquireSunSpec(ctx context.Context) (sunspec.ChainSnap
 
 func (i *sunSpecInstance) publishSunSpec(ctx context.Context, session *endpointPublicationSession, store *storage.Publisher, solar *pv.Publisher, meters *meter.Publisher, sourceEpoch string, snapshot sunspec.ChainSnapshot, receipt storage.Receipt) error {
 	unit := i.config.options.Units[0]
+	var attached []pv.Attachment
 	if store != nil {
 		if err := publishSunSpecStorage(ctx, session.Native(), store, snapshot, receipt); err != nil {
 			return fmt.Errorf("publish SunSpec storage: %w", err)
+		}
+		var err error
+		if attached, err = sunSpecAttachments(store, unit, snapshot, receipt); err != nil {
+			return fmt.Errorf("place SunSpec storage: %w", err)
 		}
 		if i.storageLimits == nil {
 			if err := i.startStorageLimits(ctx, session, store, sourceEpoch, snapshot); err != nil {
@@ -300,7 +305,7 @@ func (i *sunSpecInstance) publishSunSpec(ctx context.Context, session *endpointP
 		}
 	}
 	if solar != nil {
-		inverter, err := publishSunSpecPV(ctx, session, solar, unit, snapshot, receipt)
+		inverter, err := publishSunSpecPV(ctx, session, solar, unit, snapshot, receipt, attached...)
 		if err != nil {
 			return fmt.Errorf("publish SunSpec PV: %w", err)
 		}
@@ -367,6 +372,15 @@ func publishSunSpecStorage(ctx context.Context, registry semdriver.NativeRegistr
 		return err
 	}
 	return registerStorageMembers(registry, "native.sunspec.storage.observation", publisher)
+}
+
+func sunSpecAttachments(publisher *storage.Publisher, unit uint8, snapshot sunspec.ChainSnapshot, receipt storage.Receipt) ([]pv.Attachment, error) {
+	decisions, err := sunspec.EvaluateCapabilities(snapshot)
+	if err != nil {
+		return nil, err
+	}
+	stored, err := publisher.SunSpecAttachments(unit, storage.SunSpecObservation{Decisions: decisions, Receipt: receipt})
+	return pvAttachments(stored), err
 }
 
 func (i *sunSpecInstance) FenceWithdrawal() {
