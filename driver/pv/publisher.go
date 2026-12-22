@@ -138,6 +138,7 @@ type Publication struct {
 	Unclaimed       []Unclaimed
 	Members         []Member
 
+	placed           []placedInverter
 	huaweiChildUnits map[semreg.ResourceID]uint8
 }
 

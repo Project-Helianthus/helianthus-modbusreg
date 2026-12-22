@@ -18,7 +18,7 @@ import (
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
-func publishSunSpecPV(ctx context.Context, session *endpointPublicationSession, owner *pv.Publisher, unit uint8, snapshot sunspec.ChainSnapshot, receipt storage.Receipt) (limits.Inverter, error) {
+func publishSunSpecPV(ctx context.Context, session *endpointPublicationSession, owner *pv.Publisher, unit uint8, snapshot sunspec.ChainSnapshot, receipt storage.Receipt, attached ...pv.Attachment) (limits.Inverter, error) {
 	var inverter limits.Inverter
 	stamp, err := session.Prepare(nil)
 	if err != nil {
@@ -36,7 +36,7 @@ func publishSunSpecPV(ctx context.Context, session *endpointPublicationSession, 
 	if len(publication.Nodes) == 0 {
 		return inverter, nil
 	}
-	if err := stageSunSpecPV(ctx, session, owner, stamp, template, publication); err != nil {
+	if err := stageSunSpecPV(ctx, session, owner, stamp, template, publication, attached...); err != nil {
 		return inverter, err
 	}
 	// The native limits owner requires a single Common segment.
@@ -51,7 +51,10 @@ func publishSunSpecPV(ctx context.Context, session *endpointPublicationSession, 
 	return inverter, nil
 }
 
-func stageSunSpecPV(ctx context.Context, session *endpointPublicationSession, owner *pv.Publisher, stamp semreg.PublicationBatch, template semreg.FactCandidate, publication pv.Publication) error {
+func stageSunSpecPV(ctx context.Context, session *endpointPublicationSession, owner *pv.Publisher, stamp semreg.PublicationBatch, template semreg.FactCandidate, publication pv.Publication, attached ...pv.Attachment) error {
+	if err := owner.Attach(&publication, attached...); err != nil {
+		return err
+	}
 	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
 	if err != nil {
 		return err
@@ -66,6 +69,7 @@ func stageSunSpecPV(ctx context.Context, session *endpointPublicationSession, ow
 		}
 		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
 		session.updateGraph(batch)
+		updateRelations(batch, cut, graph.relations(stamp, publication), nil)
 	})
 	if err != nil {
 		return err
@@ -213,7 +217,7 @@ func (g tcpPublicationGraph) fillFacts(batch *semreg.PublicationBatch, stamp sem
 func tcpResource(namespace string, node tcpPublicationNode, origin semreg.OriginRef, generation semreg.Uint64) semreg.Resource {
 	anchor := semreg.ResourceAnchor{Class: semreg.AnchorEquipment, Basis: semreg.AnchorNativeSlot, Slot: &node.Key.Anchor.Slot, Evidence: origin.Evidence}
 	switch node.Key.Kind {
-	case "resource.pv_system", "resource.site", "resource.grid_connection", "resource.load":
+	case "resource.pv_system", "resource.pv_array", "resource.site", "resource.grid_connection", "resource.load":
 		anchor.Class = semreg.AnchorFunction
 	case "resource.phase", "resource.line_pair", "resource.dc_input":
 		anchor.Class, anchor.Parent = semreg.AnchorComponent, &node.Key.Anchor.Parent
@@ -221,7 +225,8 @@ func tcpResource(namespace string, node tcpPublicationNode, origin semreg.Origin
 	bound := tcpBinding(namespace, *origin.SourceEpochID, generation, node.Ref.ID)
 	origin.BindingID = &bound
 	origin.OriginID = semreg.OriginID(fmt.Sprintf("origin:%s:%x", namespace, sha256.Sum256([]byte(node.Ref.ID))))
-	if node.Key.Kind == "resource.site" || node.Key.Kind == "resource.grid_connection" {
+	switch node.Key.Kind {
+	case "resource.site", "resource.grid_connection", "resource.pv_array":
 		evidence := sunSpecEvidence("evidence.operator.configuration", string(node.Key.Anchor.Parent)+"\x00"+node.Key.Anchor.Slot)
 		origin = semreg.OriginRef{OriginID: origin.OriginID, Kind: semreg.OriginOperator, Evidence: []semreg.EvidenceRef{evidence}}
 		anchor.Basis, anchor.Evidence = semreg.AnchorOperatorSlot, origin.Evidence
@@ -299,4 +304,61 @@ func (s *endpointPublicationSession) rememberGraph(batch semreg.PublicationBatch
 		s.facts[fact.CandidateID] = fact.Revision
 	}
 	s.rememberServices(batch)
+}
+
+func pvAttachments(stored []storage.Attachment) []pv.Attachment {
+	out := make([]pv.Attachment, len(stored))
+	for index, attachment := range stored {
+		out[index] = pv.Attachment(attachment)
+	}
+	return out
+}
+
+func (g tcpPublicationGraph) relations(stamp semreg.PublicationBatch, publication pv.Publication) []semreg.RelationInstance {
+	return publication.Relations(stamp.SourceID, stamp.SourceEpochID, func(resource semreg.ResourceID) semreg.NativeBindingID {
+		return g.binding(stamp.SourceEpochID, stamp.DriverGeneration, resource)
+	})
+}
+
+func relationKey(relation semreg.RelationInstance) semreg.RelationKey {
+	return semreg.RelationKey{Definition: relation.Definition, From: relation.From, To: relation.To}
+}
+
+// updateRelations adds each stated inverter relation the graph does not hold.
+// It withdraws the relations of a withdrawn inverter, and the array relation of
+// a newly bound inverter that the configuration no longer states. A coupling of
+// an earlier source epoch ended with its binding when the storage published.
+func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance, withdrawn map[semreg.ResourceID]bool) {
+	bound := make(map[semreg.ResourceID]bool)
+	for _, link := range batch.IdentityLinkUpserts {
+		if link.Resource != nil && link.State == semreg.LinkQualified {
+			bound[*link.Resource] = true
+		}
+	}
+	held := make(map[semreg.RelationKey]bool)
+	for _, snapshot := range cut.Snapshots {
+		for _, relation := range snapshot.Relations {
+			held[relationKey(relation)] = true
+		}
+	}
+	current := make(map[semreg.RelationKey]bool)
+	for _, relation := range stated {
+		key := relationKey(relation)
+		current[key] = true
+		if !held[key] {
+			batch.RelationUpserts = append(batch.RelationUpserts, relation)
+		}
+	}
+	for key := range held {
+		if current[key] {
+			continue
+		}
+		array := key.Definition.ID == "pv.relation.inverter_array"
+		if array && bound[key.From] || (array || key.Definition.ID == "relation.storage_coupling") && withdrawn[key.From] {
+			batch.RelationWithdrawals = append(batch.RelationWithdrawals, key)
+		}
+	}
+	slices.SortFunc(batch.RelationWithdrawals, func(a, b semreg.RelationKey) int {
+		return strings.Compare(string(a.Definition.ID)+"\x00"+string(a.From)+"\x00"+string(a.To), string(b.Definition.ID)+"\x00"+string(b.From)+"\x00"+string(b.To))
+	})
 }

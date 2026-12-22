@@ -293,10 +293,17 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 		Wall:          cycle.CompletedAt, Mono: cycle.CompletedAt.Sub(i.access.connectedAt), Evidence: evidence,
 		ClockEpoch: fmt.Sprintf("clock:huawei:%x", sha256.Sum256([]byte(stamp.SourceEpochID))),
 	}
+	var attached []pv.Attachment
 	if out.storage != nil {
-		if err := out.storage.PublishHuawei(ctx, storage.HuaweiFromCycle(cycle, receipt)); err != nil {
+		observation := storage.HuaweiFromCycle(cycle, receipt)
+		if err := out.storage.PublishHuawei(ctx, observation); err != nil {
 			return err
 		}
+		stored, err := out.storage.HuaweiAttachments(observation)
+		if err != nil {
+			return err
+		}
+		attached = pvAttachments(stored)
 		if err := registerStorageMembers(out.session.Native(), "native.huawei.storage.observation", out.storage); err != nil {
 			return err
 		}
@@ -310,7 +317,7 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 		}
 	}
 	if out.pv != nil {
-		nodes, err := publishHuaweiPV(ctx, out.session, out.pv, i.config.options.Family, cycle, receipt)
+		nodes, err := publishHuaweiPV(ctx, out.session, out.pv, i.config.options.Family, cycle, receipt, attached...)
 		if err != nil {
 			return fmt.Errorf("publish Huawei PV: %w", err)
 		}
@@ -324,7 +331,7 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 	return settingErr
 }
 
-func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, owner *pv.Publisher, family string, cycle huawei.ProviderCycle, receipt storage.Receipt) ([]pv.Node, error) {
+func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, owner *pv.Publisher, family string, cycle huawei.ProviderCycle, receipt storage.Receipt, attached ...pv.Attachment) ([]pv.Node, error) {
 	stamp, err := session.Prepare(nil)
 	if err != nil {
 		return nil, err
@@ -337,6 +344,9 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 		return nil, err
 	}
 	if err := owner.Register(session.Native(), publication); err != nil {
+		return nil, err
+	}
+	if err := owner.Attach(&publication, attached...); err != nil {
 		return nil, err
 	}
 	units := make(map[semreg.ResourceID]uint8)
@@ -358,6 +368,9 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 	if err != nil {
 		return nil, err
 	}
+	publication.DongleLinks = slices.DeleteFunc(publication.DongleLinks, func(link semdriver.LinkClaim) bool {
+		return children.withheld[link.Key.From.ID] || children.withheld[link.Key.To.ID]
+	})
 	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
 		registry := sunSpecEvidence("registry.huawei.readonly-provider", cycle.ProviderID)
 		registry.Contract = "modbus.huawei/v1"
@@ -379,6 +392,11 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 		session.updateGraph(batch)
 		session.suspendServices(batch, children.withdraw)
 		children.updateBatch(batch)
+		withdrawn := make(map[semreg.ResourceID]bool, len(children.withdraw))
+		for _, child := range children.withdraw {
+			withdrawn[child.inverter] = true
+		}
+		updateRelations(batch, cut, graph.relations(stamp, publication), withdrawn)
 	})
 	if err != nil {
 		return nil, err
@@ -387,9 +405,6 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 	if err != nil {
 		return nil, err
 	}
-	publication.DongleLinks = slices.DeleteFunc(publication.DongleLinks, func(link semdriver.LinkClaim) bool {
-		return children.withheld[link.Key.From.ID] || children.withheld[link.Key.To.ID]
-	})
 	if err := certification.StageTakeover(ctx, tx, batch, session.SemanticInput); err != nil {
 		return nil, errors.Join(err, tx.Abort(ctx))
 	}

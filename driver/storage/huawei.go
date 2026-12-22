@@ -120,6 +120,24 @@ func (p *Publisher) PublishHuawei(ctx context.Context, obs HuaweiObservation) er
 	return p.publish(ctx, func(st stamp) (plan, error) { return p.huaweiPlan(obs) })
 }
 
+// HuaweiAttachments returns the batteries configured on each child unit of the
+// observation, with their interfaces. A unit that shows no battery has none.
+func (p *Publisher) HuaweiAttachments(obs HuaweiObservation) ([]Attachment, error) {
+	var out []Attachment
+	for _, child := range obs.Children {
+		pl, err := p.huaweiPlan(HuaweiObservation{Children: []HuaweiChild{child}, Receipt: obs.Receipt})
+		if err != nil {
+			return nil, err
+		}
+		nodes, err := p.allocate(stamp{}, pl)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, attachmentsOf(nodes, Attachment{Unit: child.Unit}, "")...)
+	}
+	return out, nil
+}
+
 func decimalOfHuawei(d hw.Decimal) *big.Rat {
 	r := new(big.Rat).SetInt64(d.Coefficient)
 	switch {
