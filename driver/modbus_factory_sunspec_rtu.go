@@ -37,10 +37,7 @@ func planSunSpecRTU(config semdriver.Config, options sunSpecRTUOptions) (semdriv
 	if options.UnitID < 1 || options.UnitID > 247 {
 		return semdriver.InstancePlan{}, resolvedSunSpecRTU{}, errors.New("SunSpec RTU requires a configured inverter unit from 1 through 247")
 	}
-	if err := (semdriver.AnchorKey{Slot: options.PV.System}).Validate(); err != nil {
-		return semdriver.InstancePlan{}, resolvedSunSpecRTU{}, fmt.Errorf("SunSpec RTU PV system: %w", err)
-	}
-	if err := options.PV.Freshness.Validate(); err != nil {
+	if err := options.PV.validateFreshness(familySunSpec); err != nil {
 		return semdriver.InstancePlan{}, resolvedSunSpecRTU{}, err
 	}
 	if options.Pacing.Cycle < 0 {
@@ -126,10 +123,10 @@ func (i *sunSpecRTUInstance) Start(ctx context.Context, session semdriver.Sessio
 		Session: newRetainedNativeSession(session), source: sunSpecSource(stamp, revision), sunSpecRevision: revision,
 	}
 	scope := identity.Scope()
-	solar, err := pv.New(pv.Config{
+	solar, err := pv.New(i.config.options.PV.configure(familySunSpec, "", pv.Config{
 		Installation: scope.Installation, Driver: scope.Driver, Instance: scope.Instance, Bridge: scope.Bridge,
-		System: i.config.options.PV.System, Endpoint: string(i.instance), Freshness: i.config.options.PV.Freshness,
-	}, identity)
+		Endpoint: string(i.instance),
+	}), identity)
 	if err != nil {
 		return err
 	}

@@ -5,6 +5,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
+	"sync"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	modbussession "github.com/Project-Helianthus/helianthus-modbus/session"
@@ -149,4 +152,109 @@ func huaweiReadError(err error) error {
 		return errors.Join(context.DeadlineExceeded, err)
 	}
 	return err
+}
+
+type huaweiTransportKey struct {
+	family   string
+	function modbus.FunctionCode
+	outcome  modbus.TCPTransportEventKind
+}
+
+// huaweiTransportCounts holds the counters of the running Huawei instances.
+type huaweiTransportCounts struct {
+	mu      sync.Mutex
+	running map[*huaweiTransportCounter]struct{}
+}
+
+// huaweiTransportCounter counts the transport events of one instance.
+type huaweiTransportCounter struct {
+	owner  *huaweiTransportCounts
+	family string
+	totals map[huaweiTransportKey]uint64
+}
+
+var _ modbus.TCPTransportEventSink = (*huaweiTransportCounter)(nil)
+
+func (c *huaweiTransportCounts) counter(family string) *huaweiTransportCounter {
+	return &huaweiTransportCounter{owner: c, family: family, totals: make(map[huaweiTransportKey]uint64)}
+}
+
+func (c *huaweiTransportCounter) start() {
+	if c == nil {
+		return
+	}
+	c.owner.mu.Lock()
+	defer c.owner.mu.Unlock()
+	if c.owner.running == nil {
+		c.owner.running = make(map[*huaweiTransportCounter]struct{})
+	}
+	c.owner.running[c] = struct{}{}
+}
+
+func (c *huaweiTransportCounter) stop() {
+	if c == nil {
+		return
+	}
+	c.owner.mu.Lock()
+	defer c.owner.mu.Unlock()
+	delete(c.owner.running, c)
+}
+
+// RecordTCPTransportEvent counts the read exchanges of the logger and dongle
+// families by closed categories: no endpoint, label, unit or raw bytes.
+func (c *huaweiTransportCounter) RecordTCPTransportEvent(event modbus.TCPTransportEvent) {
+	if c.family != familySmartLogger && c.family != familySDongle {
+		return
+	}
+	if event.RequestedFunction != modbus.FunctionReadHoldingRegisters && event.RequestedFunction != modbus.FunctionEncapsulatedInterface {
+		return
+	}
+	switch event.Kind {
+	case modbus.TCPEventWriteInvocation, modbus.TCPEventResponseReceive, modbus.TCPEventResponseTimerFire, modbus.TCPEventCallerCancellation:
+	default:
+		return
+	}
+	c.owner.mu.Lock()
+	defer c.owner.mu.Unlock()
+	addCount(c.totals, huaweiTransportKey{c.family, event.RequestedFunction, event.Kind}, 1)
+}
+
+func addCount(totals map[huaweiTransportKey]uint64, key huaweiTransportKey, count uint64) {
+	if totals[key] > ^uint64(0)-count {
+		totals[key] = ^uint64(0)
+		return
+	}
+	totals[key] += count
+}
+
+// TransportMetrics returns the native transport event counts of the running
+// Huawei SmartLogger and S-Dongle instances in Prometheus text format, summed
+// over the instances of a family. It returns an empty string while nothing has
+// been counted.
+func (f *Factory) TransportMetrics() string {
+	return f.huaweiTransport.text()
+}
+
+func (c *huaweiTransportCounts) text() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	totals := make(map[huaweiTransportKey]uint64)
+	for counter := range c.running {
+		for key, count := range counter.totals {
+			addCount(totals, key, count)
+		}
+	}
+	if len(totals) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(totals))
+	for key, total := range totals {
+		function := "fc03"
+		if key.function == modbus.FunctionEncapsulatedInterface {
+			function = "fc2b_mei0e"
+		}
+		lines = append(lines, fmt.Sprintf("helianthus_huawei_transport_events_total{family=%q,function=%q,outcome=%q} %d\n", key.family, function, key.outcome, total))
+	}
+	sort.Strings(lines)
+	return "# HELP helianthus_huawei_transport_events_total Read-only Huawei native transport events.\n# TYPE helianthus_huawei_transport_events_total counter\n" + strings.Join(lines, "")
 }

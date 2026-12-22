@@ -60,7 +60,6 @@ func TestManagedSunSpecRTURefusesInvalidPlans(t *testing.T) {
 		{name: "missing unit", from: `"unit_id":7,`},
 		{name: "broadcast", from: `"unit_id":7`, to: `"unit_id":0`},
 		{name: "reserved", from: `"unit_id":7`, to: `"unit_id":248`},
-		{name: "missing PV slot", from: `"system":"solar-array",`},
 		{name: "missing freshness period", from: `"fresh_for_ns":"60000000000",`},
 		{name: "TCP selection", from: `{"sunspec_rtu":`, to: `{"family":"sunspec","sunspec_rtu":`},
 		{name: "Growatt BMS selection", from: `{"sunspec_rtu":`, to: `{"growatt_bms_rs485":{},"sunspec_rtu":`},

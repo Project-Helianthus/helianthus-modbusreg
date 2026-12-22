@@ -131,10 +131,10 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 		}
 		if options := i.config.options.PV; options != nil {
 			scope := identity.Scope()
-			pvPublisher, err = pv.New(pv.Config{
+			pvPublisher, err = pv.New(options.configure(familySunSpec, i.config.options.Label, pv.Config{
 				Installation: scope.Installation, Driver: scope.Driver, Instance: scope.Instance, Bridge: scope.Bridge,
-				System: options.System, Endpoint: i.config.options.Label, Freshness: options.Freshness,
-			}, identity)
+				Endpoint: i.config.options.Label,
+			}), identity)
 			if err != nil {
 				return err
 			}
@@ -275,7 +275,7 @@ func (i *sunSpecInstance) publishSunSpec(ctx context.Context, session *endpointP
 		if err != nil {
 			return fmt.Errorf("publish SunSpec PV: %w", err)
 		}
-		if inverter.Resource != "" && i.pvLimits == nil {
+		if inverter.Resource != "" && i.pvLimits == nil && !i.config.options.PV.formed {
 			inverter.Label = i.config.options.Label
 			settings, err := i.sunSpecSettingsSnapshot(snapshot)
 			if err != nil {

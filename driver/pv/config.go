@@ -60,8 +60,9 @@ func coreDef(id semreg.DefinitionID) semreg.DefinitionRef {
 // every device of a SunSpec chain; empty, the relation stays unknown.
 // LoggerSlot is the immutable link node slot of the logger that owns the link
 // equipment, reserved before any exchange; empty, the logger relation stays
-// unknown. The Huawei children are anchored on the instance label and the
-// routed unit.
+// unknown. The Huawei children are anchored on ChildSlot and the routed unit;
+// empty, on the instance key. Freshness applies to every value; when it is the
+// zero policy, each value takes the policy of its kind from FreshnessByKind.
 type Config struct {
 	Installation string
 	Driver       driver.DriverKind
@@ -70,7 +71,42 @@ type Config struct {
 	System       string
 	Endpoint     string
 	LoggerSlot   string
+	ChildSlot    string
 	Freshness    semreg.FreshnessPolicy
+
+	FreshnessByKind FreshnessByKind
+}
+
+// FreshnessByKind holds one policy for each kind of PV value: energy counters,
+// status symbols, and every other reading.
+type FreshnessByKind struct {
+	Telemetry   semreg.FreshnessPolicy
+	Accumulator semreg.FreshnessPolicy
+	Status      semreg.FreshnessPolicy
+}
+
+func (c Config) validateFreshness() error {
+	if c.Freshness != (semreg.FreshnessPolicy{}) {
+		return c.Freshness.Validate()
+	}
+	for _, policy := range []semreg.FreshnessPolicy{c.FreshnessByKind.Telemetry, c.FreshnessByKind.Accumulator, c.FreshnessByKind.Status} {
+		if err := policy.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c Config) freshnessOf(el element) semreg.FreshnessPolicy {
+	switch {
+	case c.Freshness != (semreg.FreshnessPolicy{}):
+		return c.Freshness
+	case el.unit == unitJoule:
+		return c.FreshnessByKind.Accumulator
+	case el == operatingEl || el == deratingEl || el == faultEl:
+		return c.FreshnessByKind.Status
+	}
+	return c.FreshnessByKind.Telemetry
 }
 
 // Allocator turns a node key into its resource id.

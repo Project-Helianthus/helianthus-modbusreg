@@ -64,6 +64,10 @@ type huaweiGridPointOption struct {
 type pvOptions struct {
 	System    string                 `json:"system"`
 	Freshness semreg.FreshnessPolicy `json:"freshness"`
+
+	// formed marks a block the options did not hold. It publishes PV values
+	// and starts no setting owner.
+	formed bool
 }
 
 type sunSpecMeterOptions struct {
@@ -205,6 +209,9 @@ func (c resolvedTCP) endpointConfig() (modbus.TCPEndpointConfig, error) {
 		MaxResponseDeadline:      10 * time.Second,
 		Clock:                    clock,
 		RuntimeAcquisitionSource: source,
+	}
+	if c.events != nil {
+		config.EventSink = c.events
 	}
 	switch c.options.Family {
 	case "huawei.sdongle", "huawei.smartlogger", "huawei.emma":

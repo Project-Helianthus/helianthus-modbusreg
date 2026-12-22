@@ -22,6 +22,8 @@ import (
 type Factory struct {
 	mu      sync.Mutex
 	planned map[semdriver.InstanceKey]factoryPlan
+
+	huaweiTransport huaweiTransportCounts
 }
 
 type factoryPlan struct {
@@ -80,7 +82,7 @@ func (f *Factory) Plan(config semdriver.Config) ([]semdriver.InstancePlan, error
 		record.gen3 = options.TeslaHSC
 	case options.Growatt != nil:
 		var resolved resolvedGrowatt
-		record.plan, resolved, err = planGrowatt(config, *options.Growatt)
+		record.plan, resolved, err = planGrowatt(config, options.Growatt.withDefaults())
 		record.growatt = &resolved
 	default:
 		var resolved resolvedTCP
@@ -130,7 +132,9 @@ func (f *Factory) Construct(_ context.Context, plan semdriver.InstancePlan) (sem
 	case "sunspec":
 		return &sunSpecInstance{instance: plan.Instance, config: *record.tcp}, nil
 	case "huawei.smartlogger", "huawei.sdongle", "huawei.emma":
-		return newHuaweiInstance(plan, *record.tcp)
+		config := *record.tcp
+		config.events = f.huaweiTransport.counter(config.options.Family)
+		return newHuaweiInstance(plan, config)
 	}
 	return nil, errors.New("the configured Modbus TCP family has no managed composition")
 }

@@ -100,6 +100,7 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 	}
 	access.instanceFence = &i.fenced
 	i.access = access
+	i.config.events.start()
 	read := newHuaweiProviderSession(access)
 	if err := i.provider.Start(read); err != nil {
 		return errors.Join(err, i.close(ctx))
@@ -185,10 +186,10 @@ func (i *huaweiInstance) makePublishers(session semdriver.Session) (huaweiPublis
 	publishers.session = &endpointPublicationSession{Session: session, source: source}
 	scope := identity.Scope()
 	if options.PV != nil {
-		publishers.pv, err = pv.New(pv.Config{
+		publishers.pv, err = pv.New(options.PV.configure(options.Family, options.Label, pv.Config{
 			Installation: scope.Installation, Driver: scope.Driver, Instance: scope.Instance, Bridge: scope.Bridge,
-			System: options.PV.System, LoggerSlot: i.plan.Transports[0].LinkNodeSlot, Freshness: options.PV.Freshness,
-		}, identity)
+			LoggerSlot: i.plan.Transports[0].LinkNodeSlot,
+		}), identity)
 		if err != nil {
 			return publishers, err
 		}
@@ -234,6 +235,7 @@ func (i *huaweiInstance) close(ctx context.Context) error {
 		}
 		i.storageLimits = nil
 		i.closeErr = errors.Join(i.closeErr, i.provider.Close(), i.access.endpoint.Close())
+		i.config.events.stop()
 		i.access = nil
 	}
 	return i.closeErr
@@ -280,7 +282,10 @@ func (i *huaweiInstance) publishCycle(ctx context.Context, out huaweiPublishers,
 		if err != nil {
 			return fmt.Errorf("publish Huawei PV: %w", err)
 		}
-		if err := i.startHuaweiLimits(ctx, out.session, cycle, nodes); err != nil {
+		if i.config.options.PV.formed {
+			return settingErr
+		}
+		if err := i.startHuaweiLimits(ctx, out.session, cycle, i.settingNodes(nodes)); err != nil {
 			settingErr = errors.Join(settingErr, fmt.Errorf("start Huawei setting owners: %w", err))
 		}
 	}

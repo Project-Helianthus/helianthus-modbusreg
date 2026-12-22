@@ -152,7 +152,7 @@ type Publisher struct {
 
 // New returns a publisher for one configured instance.
 func New(cfg Config, alloc Allocator) (*Publisher, error) {
-	if err := cfg.Freshness.Validate(); err != nil {
+	if err := cfg.validateFreshness(); err != nil {
 		return nil, err
 	}
 	if err := (driver.InstancePlan{Driver: cfg.Driver, Instance: cfg.Instance}).Validate(); err != nil {

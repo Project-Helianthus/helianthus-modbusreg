@@ -54,7 +54,7 @@ func (r *run) emit(node driver.NodeRef, el element, dimText string, value semreg
 	key := semreg.FactKey{PackID: el.pack, PackVersion: packVer, FactID: el.id, Dimensions: []semreg.Dimension{{ID: el.dim, Value: text(dimText)}}}
 	c := r.in.Template
 	c.CandidateID, c.Key, c.Value = candidateID(node, key, src.path), key, &value
-	c.FreshnessPolicy = r.p.cfg.Freshness
+	c.FreshnessPolicy = r.p.cfg.freshnessOf(el)
 	native := evidence("evidence.native", src.path, src.native.Unit, src.native.Value.Coefficient, fmt.Sprint(src.native.Value.Exponent10))
 	c.Evidence = withEvidence(c.Evidence, native)
 	c.Quality.Reasons = []semreg.DefinitionID{}

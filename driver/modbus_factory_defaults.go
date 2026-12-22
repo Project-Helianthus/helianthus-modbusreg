@@ -1,0 +1,108 @@
+package driver
+
+import (
+	"strings"
+
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
+)
+
+const (
+	familySunSpec     = "sunspec"
+	familySmartLogger = "huawei.smartlogger"
+	familySDongle     = "huawei.sdongle"
+)
+
+func defaultPolicy(id semreg.PolicyID, fresh, retain semreg.Uint64) semreg.FreshnessPolicy {
+	return semreg.FreshnessPolicy{PolicyID: id, Version: "1.0.0", FreshForNS: fresh, RetainForNS: retain, MaxWallUncertaintyNS: "0"}
+}
+
+// defaultPVFreshness returns the policies helianthus-gateway publishes for the
+// PV values of a family. It holds SunSpec values to a policy per value kind and
+// every Huawei value to one telemetry policy. A family it does not publish has
+// no default.
+func defaultPVFreshness(family string) (pv.FreshnessByKind, bool) {
+	switch family {
+	case familySunSpec:
+		return pv.FreshnessByKind{
+			Telemetry:   defaultPolicy("pv.telemetry.fast.v1", "30000000000", "300000000000"),
+			Accumulator: defaultPolicy("pv.accumulator.v1", "900000000000", "86400000000000"),
+			Status:      defaultPolicy("pv.status.v1", "60000000000", "600000000000"),
+		}, true
+	case familySmartLogger, familySDongle:
+		telemetry := defaultPolicy("pv.telemetry.fast.v1", "60000000000", "300000000000")
+		return pv.FreshnessByKind{Telemetry: telemetry, Accumulator: telemetry, Status: telemetry}, true
+	}
+	return pv.FreshnessByKind{}, false
+}
+
+// withDefaultBatteryFreshness fills an absent policy with the one
+// helianthus-gateway publishes battery values under.
+func withDefaultBatteryFreshness(policy semreg.FreshnessPolicy) semreg.FreshnessPolicy {
+	if policy == (semreg.FreshnessPolicy{}) {
+		return defaultPolicy("policy:gateway-storage-native-receipt", "60000000000", "300000000000")
+	}
+	return policy
+}
+
+func (o tcpOptions) withDefaults() tcpOptions {
+	if _, publishes := defaultPVFreshness(o.Family); publishes && o.PV == nil {
+		o.PV = &pvOptions{formed: true}
+	}
+	if o.Storage != nil {
+		block := *o.Storage
+		block.Freshness = withDefaultBatteryFreshness(block.Freshness)
+		o.Storage = &block
+	}
+	if o.HuaweiStorage != nil {
+		block := *o.HuaweiStorage
+		block.Freshness = withDefaultBatteryFreshness(block.Freshness)
+		o.HuaweiStorage = &block
+	}
+	return o
+}
+
+// withDefaults leaves an absent battery and system absent: helianthus-gateway
+// publishes the RS-485 pack alone.
+func (o growattOptions) withDefaults() growattOptions {
+	o.Freshness = withDefaultBatteryFreshness(o.Freshness)
+	return o
+}
+
+func (o pvOptions) validateFreshness(family string) error {
+	if _, publishes := defaultPVFreshness(family); publishes && o.Freshness == (semreg.FreshnessPolicy{}) {
+		return nil
+	}
+	return o.Freshness.Validate()
+}
+
+// configure completes a producer configuration with the PV operands. Without a
+// system operand the resources take the slots helianthus-gateway anchors them
+// on, so an installation keeps their identifiers: a SunSpec system shares the
+// slot of its inverter's Common identity, and a Huawei child is anchored on the
+// endpoint label and its unit.
+func (o pvOptions) configure(family, label string, config pv.Config) pv.Config {
+	config.System, config.Freshness = o.System, o.Freshness
+	defaults, publishes := defaultPVFreshness(family)
+	config.FreshnessByKind = defaults
+	if publishes && family != familySunSpec && o.System == "" {
+		config.ChildSlot = label
+	}
+	return config
+}
+
+// settingNodes returns the PV nodes under the child slots the setting owners
+// look up, which name the instance key. The resource references are unchanged.
+func (i *huaweiInstance) settingNodes(nodes []pv.Node) []pv.Node {
+	child := i.config.options.PV.configure(i.config.options.Family, i.config.options.Label, pv.Config{}).ChildSlot
+	if child == "" {
+		return nodes
+	}
+	named := append([]pv.Node(nil), nodes...)
+	for index := range named {
+		if unit, ok := strings.CutPrefix(named[index].Key.Anchor.Slot, child+"/"); ok {
+			named[index].Key.Anchor.Slot = string(i.plan.Instance) + "/" + unit
+		}
+	}
+	return named
+}

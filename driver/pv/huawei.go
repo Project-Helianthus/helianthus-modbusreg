@@ -102,7 +102,11 @@ func (r *run) child(c hw.ProviderCycle, child hw.ProviderChildObservation, logge
 
 // childFacts publishes the typed readings of one admitted child.
 func (r *run) childFacts(c hw.ProviderCycle, unit uint8, facts []hw.SUN2000Fact, logger *driver.NodeRef, identities ...references.Query) error {
-	slot := string(r.p.cfg.Instance) + "/" + strconv.Itoa(int(unit))
+	base := r.p.cfg.ChildSlot
+	if base == "" {
+		base = string(r.p.cfg.Instance)
+	}
+	slot := base + "/" + strconv.Itoa(int(unit))
 	system, err := r.node(kindSystem, slot, nil)
 	if err != nil {
 		return err

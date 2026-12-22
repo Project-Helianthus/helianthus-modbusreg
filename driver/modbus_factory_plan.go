@@ -14,9 +14,11 @@ type resolvedTCP struct {
 	options     tcpOptions
 	sunSpecPlan sunspec.ChainPlan
 	meterUnits  []sunspec.AllowlistedUnit
+	events      *huaweiTransportCounter
 }
 
 func planModbus(config semdriver.Config, options tcpOptions) (semdriver.InstancePlan, resolvedTCP, error) {
+	options = options.withDefaults()
 	resolved := resolvedTCP{options: options}
 	if err := decodeOperand(config.Transport, &resolved.tcp); err != nil {
 		return semdriver.InstancePlan{}, resolvedTCP{}, err
@@ -36,7 +38,7 @@ func planModbus(config semdriver.Config, options tcpOptions) (semdriver.Instance
 		}
 	}
 	if options.PV != nil {
-		if err := options.PV.Freshness.Validate(); err != nil {
+		if err := options.PV.validateFreshness(options.Family); err != nil {
 			return semdriver.InstancePlan{}, resolvedTCP{}, err
 		}
 	}
