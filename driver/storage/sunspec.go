@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -61,6 +62,74 @@ func (p *Publisher) SunSpecInterfaces() []SunSpecInterface {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]SunSpecInterface(nil), p.sunSpecInterfaces...)
+}
+
+// Attachment is a battery or storage interface of an observation with the place
+// it is read at: the routed unit and, on a SunSpec chain, the native position of
+// the segment's Common model.
+type Attachment struct {
+	Unit     uint8
+	Position uint32
+	Node     driver.NodeRef
+}
+
+// SunSpecAttachments returns the configured battery and the interface of each
+// segment in which the observation has an admitted storage model. Model 120
+// rates every inverter, so alone it shows no storage.
+func (p *Publisher) SunSpecAttachments(unit uint8, obs SunSpecObservation) ([]Attachment, error) {
+	pl, err := p.sunSpecPlan(obs)
+	if err != nil {
+		return nil, err
+	}
+	nodes, err := p.allocate(stamp{}, pl)
+	if err != nil {
+		return nil, err
+	}
+	var out []Attachment
+	for _, cfg := range p.cfg.SunSpec {
+		if storageObserved(obs.Decisions, cfg.Position) {
+			out = append(out, attachmentsOf(nodes, Attachment{Unit: unit, Position: cfg.Position}, cfg.Pack)...)
+		}
+	}
+	return out, nil
+}
+
+func storageObserved(decisions []sunspec.CapabilityDecision, position uint32) bool {
+	for _, d := range decisions {
+		common, placed := d.CommonOccurrence()
+		source, read := d.SourceOccurrence()
+		if placed && read && common.Ordinal == position && d.Admitted() && d.ProfileID() == sunspec.StorageMonitoringCapabilityID && source.ModelID() != 120 {
+			return true
+		}
+	}
+	return false
+}
+
+// attachmentsOf places the battery and the interfaces of the named pack, or of
+// every pack when none is named. A pack without a configured battery has its
+// interfaces only.
+func attachmentsOf(nodes []allocated, at Attachment, pack string) []Attachment {
+	var out []Attachment
+	add := func(node allocated) {
+		at.Node = node.ref
+		if !slices.Contains(out, at) {
+			out = append(out, at)
+		}
+	}
+	for index, node := range nodes {
+		if node.decl.kind != kindPack || (pack != "" && node.decl.slot != pack) {
+			continue
+		}
+		if node.decl.parent >= 0 {
+			add(nodes[node.decl.parent])
+		}
+		for _, child := range nodes {
+			if child.decl.kind == kindInterface && child.decl.parent == index {
+				add(child)
+			}
+		}
+	}
+	return out
 }
 
 // PublishSunSpecReadback updates the interface observation using a setting's
