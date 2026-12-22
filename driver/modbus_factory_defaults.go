@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
+	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 )
 
@@ -91,6 +92,25 @@ func (o tcpOptions) withDefaults() tcpOptions {
 		o.HuaweiStorage = &block
 	}
 	return o
+}
+
+// connectionOnlySunSpec reports a SunSpec endpoint whose options hold no PV,
+// storage or meter block.
+func (o tcpOptions) connectionOnlySunSpec() bool {
+	return o.Family == familySunSpec && o.PV != nil && o.PV.formed && o.Storage == nil && o.Meter == nil
+}
+
+// sunSpecAcquisitionPlan returns the plan of the endpoint's chain walk. A
+// connection-only endpoint starts its native settings from the same walk, so
+// the walk takes the word bound of the native settings owner.
+func (o tcpOptions) sunSpecAcquisitionPlan() (sunspec.ChainPlan, error) {
+	plan, err := sunSpecAcquisitionPlan(o.SunSpecModels)
+	if err != nil || !o.connectionOnlySunSpec() {
+		return plan, err
+	}
+	bounds := plan.Limits()
+	bounds.MaxTotalWords = 4096
+	return sunspec.NewListedChainPlan(o.SunSpecModels, []uint16{sunSpecBase}, bounds)
 }
 
 // withDefaults leaves an absent battery and system absent: helianthus-gateway

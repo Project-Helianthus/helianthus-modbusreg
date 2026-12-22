@@ -75,7 +75,7 @@ func planModbus(config semdriver.Config, options tcpOptions) (semdriver.Instance
 		claim.LinkNodeSlot = resolved.options.Label
 	case "sunspec":
 		var err error
-		resolved.sunSpecPlan, err = sunSpecAcquisitionPlan(options.SunSpecModels)
+		resolved.sunSpecPlan, err = options.sunSpecAcquisitionPlan()
 		if err != nil {
 			return semdriver.InstancePlan{}, resolvedTCP{}, err
 		}

@@ -213,8 +213,7 @@ func (i *sunSpecInstance) sunSpecSettingsSnapshot(snapshot sunspec.ChainSnapshot
 // another revision. A PV block the options did not hold adds no walk: the reads
 // are replayed under the models the owner lists.
 func (i *sunSpecInstance) nativeSettingsSnapshot(snapshot sunspec.ChainSnapshot) (sunspec.ChainSnapshot, error) {
-	options := i.config.options
-	if options.PV == nil || !options.PV.formed || options.Storage != nil || options.Meter != nil {
+	if !i.config.options.connectionOnlySunSpec() {
 		return i.sunSpecSettingsSnapshot(snapshot)
 	}
 	return i.replaySunSpecSettings(snapshot, []uint16{123, 124, 802, 803, 804})

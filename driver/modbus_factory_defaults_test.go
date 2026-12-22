@@ -282,6 +282,41 @@ func TestSunSpecDefaultsKeepTheGatewayPublication(t *testing.T) {
 			}
 		})
 	}
+
+	// A connection-only endpoint starts on every chain the native settings owner
+	// reads, which holds up to 4096 words.
+	short := sunSpecStorageTestImage(t)
+	setSunSpecText(short, 52, 16, "synthetic-a")
+	want := gatewaySunSpecFacts(t, gatewayOperatorSlot("Synthetic maker", "Storage family", "synthetic-a"))
+	reference, _ := startSunSpecImage(t, options, short)
+	if len(reference.methods) == 0 {
+		t.Fatal("the short chain registered no native setting")
+	}
+	for _, words := range []int{1025, 2049, 4096} {
+		end := len(short) - 2
+		image := append(append([]uint16(nil), short[:end]...), make([]uint16, words-end)...)
+		image[end], image[end+1], image[words-2] = 64999, uint16(words-end-4), 0xffff
+		for _, models := range []string{"", `,"sunspec_models":[1,103]`, `,"sunspec_models":[1,103,701]`} {
+			t.Logf("chain of %d words with models %q", words, models)
+			session, _ := startSunSpecImage(t, `{"label":"east","family":"sunspec","units":[1]`+models+`}`, image)
+			assertGatewayFacts(t, session, want)
+			for method := range reference.methods {
+				if session.methods[method] == nil {
+					t.Errorf("startup omitted %s", method)
+				}
+			}
+		}
+	}
+	for _, block := range []string{`"pv":{}`, `"storage":{}`} {
+		configured := planDefaultOptions(t, `{"label":"east","family":"sunspec","units":[1],`+block+`}`)
+		plan, err := configured.sunSpecAcquisitionPlan()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := plan.Limits().MaxTotalWords; got != 1024 {
+			t.Errorf("%s walks up to %d words, want 1024", block, got)
+		}
+	}
 }
 
 func TestSunSpecDefaultsWalkABatteryChainOnce(t *testing.T) {
