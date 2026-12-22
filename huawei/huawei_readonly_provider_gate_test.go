@@ -506,7 +506,9 @@ func runSDongleProviderCycle(t *testing.T, unit uint8) ProviderCycle {
 		if page := script[index].answer.page; page != nil && unit != 1 {
 			routed := page.clone()
 			for object := range routed.Objects {
+				before := len(routed.Objects[object].Value)
 				routed.Objects[object].Value = bytes.ReplaceAll(routed.Objects[object].Value, []byte(";5=1;"), []byte(";5="+strconv.Itoa(int(unit))+";"))
+				routed.ResponseBytes += len(routed.Objects[object].Value) - before
 			}
 			script[index].answer.page = &routed
 		}
@@ -521,7 +523,8 @@ func runSDongleProviderCycle(t *testing.T, unit uint8) ProviderCycle {
 }
 
 func TestSDongleProviderServesTheConfiguredChildUnit(t *testing.T) {
-	for _, unit := range []uint8{1, 7} {
+	for _, unit := range []uint8{1, 2, 7, 247} {
+		t.Logf("child unit %d", unit)
 		out := runSDongleProviderCycle(t, unit)
 		if out.Outcome != ProviderCycleComplete || len(out.Children) != 1 || out.Children[0].UnitID != unit {
 			t.Fatalf("unit %d: %s %s %+v", unit, out.Outcome, out.Reason, h06ChildSummary(out))

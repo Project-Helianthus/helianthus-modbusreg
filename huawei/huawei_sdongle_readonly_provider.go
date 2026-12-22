@@ -236,7 +236,7 @@ func (r *huaweiCycleRun) identifySDongle(before []uint16) {
 		return
 	}
 
-	reason := admitSDongleRoutes(card, input.Gateway, r.core.allowed, routes)
+	reason := admitSDongleRoutes(card, input.Gateway, r.core.allowed, routes, r.core.enablement.Profiles)
 	if len(routes) == 0 {
 		// A gateway mismatch withholds the instance.
 		s.identified, s.reidentify, s.gatewayFenced = false, true, true
@@ -250,8 +250,15 @@ func (r *huaweiCycleRun) identifySDongle(before []uint16) {
 	s.identified, s.identityGeneration, s.reidentify, s.gatewayFenced = true, r.generation, false, false
 	s.guard = append([]uint16(nil), input.Gateway.SearchAfter...)
 	s.sdongle = routes
+	childModel := card.ChildModel()
+	for _, unit := range r.core.allowed {
+		if route := routes[unit]; route != nil {
+			childModel, _, _ = parseHuaweiSDongleObservedModelBlock(route.Child.ModelBlock)
+			break
+		}
+	}
 	s.gateway = ProviderGatewayIdentity{
-		CardID: card.ID(), Class: card.CandidateClass(), UnitID: gateway, ChildModel: card.ChildModel(),
+		CardID: card.ID(), Class: card.CandidateClass(), UnitID: gateway, ChildModel: childModel,
 		State: ProviderGatewayIdentified, CardReason: reason, Generation: r.generation, IdentifiedAt: r.link.lastEnd,
 	}
 	for _, unit := range r.core.allowed {
@@ -268,13 +275,23 @@ func (r *huaweiCycleRun) identifySDongle(before []uint16) {
 }
 
 // admitSDongleRoutes retains the routes qualified under this exact gateway
-// evidence. The first matching route supplies the gateway's disposition.
-func admitSDongleRoutes(card SDongleObservedQualificationCard, gateway SDongleObservedGatewayReads, units []uint8, routes map[uint8]*SDongleObservedQualificationInput) QualificationReason {
+// evidence. A route that reads the model of a declared hand profile is
+// evaluated for that model. The first matching route supplies the gateway's
+// disposition.
+func admitSDongleRoutes(card SDongleObservedQualificationCard, gateway SDongleObservedGatewayReads, units []uint8, routes map[uint8]*SDongleObservedQualificationInput, declared []string) QualificationReason {
 	var reason QualificationReason
 	for _, unit := range units {
 		route := routes[unit]
 		route.Gateway = gateway
-		decision := card.ForChildUnit(unit).Evaluate(*route)
+		bound := card.ForChildUnit(unit)
+		if model, _, ok := parseHuaweiSDongleObservedModelBlock(route.Child.ModelBlock); ok {
+			for _, profile := range SUN2000MonitoringProfiles() {
+				if profile.model == model && slices.Contains(declared, profile.id) {
+					bound = bound.forChildModel(model)
+				}
+			}
+		}
+		decision := bound.Evaluate(*route)
 		if reason != QualificationMatchedIdentityInventory {
 			reason = decision.Reason()
 		}
@@ -322,7 +339,8 @@ func (r *huaweiCycleRun) admitSDongleChild(child *huaweiChildState) bool {
 	if !ok {
 		return false
 	}
-	selection := SelectHuaweiSUN2000MonitoringProfile(SUN2000CapabilityInput{SDongle: r.state.sdongle[child.unit], UnitID: child.unit, Identity: identity})
+	input := SUN2000CapabilityInput{SDongle: r.state.sdongle[child.unit], UnitID: child.unit, Identity: identity}
+	selection := selectDeclaredHuaweiProfile(input, r.core.enablement.Profiles)
 	return r.bindChildSelection(child, selection)
 }
 

@@ -446,7 +446,7 @@ func catalogPutAlarm(alarms map[string]map[uint16]map[int]string, card string, o
 }
 
 func catalogBuild(file catalogRegisterFile, states map[uint16]string, alarms map[uint16]map[int]string) CatalogMonitoringProfile {
-	fields := catalogFields(file.Rows, alarms)
+	fields := catalogFields(file.Card, file.Rows, alarms)
 	if (file.Card == "MC" || file.Card == "MA-C00") && !catalogHasOffset(fields, 32108) {
 		fields = append(fields, catalogField{name: "energy_dc_input", offset: 32108, width: 2, exponent: -2, unit: "kWh", kind: catalogEnergy})
 	}
@@ -507,11 +507,11 @@ func catalogHasOffset(fields []catalogField, offset uint16) bool {
 	return false
 }
 
-func catalogFields(rows []catalogRegisterRow, alarms map[uint16]map[int]string) []catalogField {
+func catalogFields(card string, rows []catalogRegisterRow, alarms map[uint16]map[int]string) []catalogField {
 	var fields []catalogField
 	seen := map[int]int{}
 	for _, row := range rows {
-		field, ok := catalogClassify(row, alarms)
+		field, ok := catalogClassify(card, row, alarms)
 		if !ok || row.Offset == nil {
 			continue
 		}
@@ -527,7 +527,7 @@ func catalogFields(rows []catalogRegisterRow, alarms map[uint16]map[int]string) 
 	return kept
 }
 
-func catalogClassify(row catalogRegisterRow, alarms map[uint16]map[int]string) (catalogField, bool) {
+func catalogClassify(card string, row catalogRegisterRow, alarms map[uint16]map[int]string) (catalogField, bool) {
 	if row.Offset == nil || row.Endpoint != "inverter" || row.Access == "WO" {
 		return catalogField{}, false
 	}
@@ -545,6 +545,7 @@ func catalogClassify(row catalogRegisterRow, alarms map[uint16]map[int]string) (
 	field := catalogField{offset: uint16(*row.Offset), width: uint16(width), signed: signed, unit: catalogPhysicalUnit(unit)}
 	exponent, scaled := catalogScale(gain)
 	field.exponent = exponent
+	relocated, isRelocated := catalogRelocatedName(card, *row.Offset)
 	switch {
 	case catalogStringClass(row.FunctionalClass) && width == 1 && (unit == "V" || unit == "A") && scaled:
 		number, ok := catalogChannel(row.Key, *row.Offset)
@@ -558,15 +559,17 @@ func catalogClassify(row catalogRegisterRow, alarms map[uint16]map[int]string) (
 			field.name = "pv_string_current"
 		}
 	case catalogTrackerClass(row.FunctionalClass) && *row.Offset < 40000 && !strings.Contains(strings.ToLower(row.Key), "predict") && scaled && (unit == "kW" || unit == "kWh"):
-		number, ok := catalogNumber(catalogTrackerNumber, row.Key)
-		if !ok {
-			return catalogField{}, false
-		}
-		field.kind, field.index = catalogTracker, number
+		field.kind = catalogTracker
 		if unit == "kW" {
 			field.name = "mppt_power"
 		} else {
 			field.name = "mppt_energy"
+		}
+		if number, ok := catalogNumber(catalogTrackerNumber, row.Key); ok {
+			field.index = number
+		} else {
+			// The row states no tracker number, so its address names it.
+			field.name += "_" + strconv.Itoa(*row.Offset)
 		}
 	case catalogRatingOffset(*row.Offset) && catalogRatingUnit(unit) && scaled:
 		name, ok := catalogKnownName(*row.Offset)
@@ -574,7 +577,7 @@ func catalogClassify(row catalogRegisterRow, alarms map[uint16]map[int]string) (
 			return catalogField{}, false
 		}
 		field.kind, field.name = catalogRating, name
-	case catalogEnergyClass(row.FunctionalClass) && unit == "kWh" && *row.Offset < 37000 && scaled:
+	case (catalogEnergyClass(row.FunctionalClass) || *row.Offset == 32108) && unit == "kWh" && *row.Offset < 37000 && scaled:
 		field.kind = catalogEnergy
 		if name, ok := catalogKnownName(*row.Offset); ok {
 			field.name = name
@@ -592,10 +595,29 @@ func catalogClassify(row catalogRegisterRow, alarms map[uint16]map[int]string) (
 		} else {
 			field.name = "register_" + strconv.Itoa(*row.Offset)
 		}
+	case isRelocated && row.FunctionalClass == "inverter.measurement" && scaled:
+		field.kind, field.name = catalogPower, relocated
 	default:
 		return catalogField{}, false
 	}
 	return field, true
+}
+
+// catalogRelocatedName names the inverter measurements of a card that states
+// them outside the block at 32064.
+func catalogRelocatedName(card string, offset int) (string, bool) {
+	if card != "SUN-C81" {
+		return "", false
+	}
+	name, ok := map[int]string{
+		32274: "line_voltage_ab", 32275: "line_voltage_bc", 32276: "line_voltage_ca",
+		32277: "phase_voltage_a", 32278: "phase_voltage_b", 32279: "phase_voltage_c",
+		32280: "phase_current_a", 32281: "phase_current_b", 32282: "phase_current_c",
+		32283: "frequency", 32284: "power_factor", 32285: "efficiency", 32286: "internal_temperature",
+		32288: "peak_active_power", 32290: "active_power", 32292: "reactive_power", 32294: "input_power",
+		32323: "insulation_resistance",
+	}[offset]
+	return name, ok
 }
 
 func catalogStringClass(class string) bool {

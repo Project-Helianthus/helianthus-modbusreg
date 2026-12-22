@@ -582,3 +582,36 @@ func TestTripLVStaysWithoutDecoderKey(t *testing.T) {
 		rejectDecoderKey(t, registry, 707, 7)
 	}
 }
+
+// The test varies the model, the point-count word and the curve-count word of
+// an empty trip model. It catches an unavailable count accepted as an empty
+// curve, and a zero count refused.
+func TestGridSupportEmptyTripCurveNeedsAvailableCounts(t *testing.T) {
+	registry := mustSunSpecRegistry(t, ModelsRevisionV2)
+	for _, id := range []uint16{708, 709} {
+		for _, tc := range []struct {
+			points, curves uint16
+			valid          bool
+		}{{0, 0, true}, {5, 0, true}, {0xffff, 0, false}, {0, 0xffff, false}} {
+			words := modelBlock(id, 7)
+			words[5], words[6] = tc.points, tc.curves
+			decoded := decodeRegisteredChain(t, registry, modelBlock(1, 66), words)
+			t.Logf("model %d NPt=%#x NCrvSet=%#x", id, tc.points, tc.curves)
+			if !tc.valid {
+				requireInactiveGeometry(t, decoded, id, 7, ModelsRevisionV2)
+			} else if model := requireDecodedModel(t, decoded, id, 7, ModelsRevisionV2); len(model.Facts()) == 0 {
+				t.Fatalf("model %d NPt=%#x: no facts", id, tc.points)
+			}
+		}
+	}
+}
+
+func TestGridSupportTripCurvesHaveNoTopology(t *testing.T) {
+	registry := mustSunSpecRegistry(t, ModelsRevisionV2)
+	decoded := decodeRegisteredChain(t, registry, modelBlock(1, 66), modelBlock(708, 7), modelBlock(709, 7))
+	for _, id := range []uint16{708, 709} {
+		if got := requireDecodedModel(t, decoded, id, 7, ModelsRevisionV2).Topology(); got != TopologyNone {
+			t.Fatalf("model %d topology %q", id, got)
+		}
+	}
+}
