@@ -120,7 +120,13 @@ func (p *scriptedPeer) answer(unit byte, frame []byte) ([]byte, bool, error) {
 			if p.mode == "conflict" && i == 0 && qty == 5 {
 				word = 0
 			}
+			if p.mode == "enable-ignored" && addr+i == enaAddress {
+				word = cells[enaAddress]
+			}
 			cells[addr+i] = word
+		}
+		if p.mode == "rating-after-write" {
+			cells[model121At+2] = 5000
 		}
 		body := []byte{16}
 		body = binary.BigEndian.AppendUint16(body, addr)

@@ -64,6 +64,8 @@ type storageOwner struct {
 	argument  semreg.DefinitionID
 	rateField string
 	bit       uint16
+	local     driver.SettingRoute
+	replaced  int
 }
 
 type storagePrepared struct {
@@ -77,6 +79,7 @@ type storageBounds struct {
 	ordinal     uint32
 	charge      sunspec.Decimal
 	discharge   sunspec.Decimal
+	rate        powerGrid
 	separate    bool
 	mode        uint16
 	modeKnown   bool
@@ -100,6 +103,8 @@ type SunSpecStorage struct {
 	reg     sunspec.DecoderRegistry
 	ready   bool
 	seq     uint64
+	// observed is the chain of the latest device read.
+	observed *sunspec.ChainSnapshot
 }
 
 // NewSunSpecStorage constructs the family on the configured register access.
@@ -167,33 +172,44 @@ func (f *SunSpecStorage) collect(ctx context.Context, session driver.Session, sn
 		if err != nil {
 			return nil, err
 		}
-		bounds, ok := f.bounds(snap, battery)
-		if !ok {
-			continue
+		items, err := f.prepare(snap, battery, root)
+		if err != nil {
+			return nil, err
 		}
-		batteryID, iface := storageBatteryID(battery.Label), storageInterfaceID(battery.Label)
-		binding, service := storageBinding(battery.Label), storageService(battery.Label)
-		label := battery.Label
-		if battery.Interface != "" || battery.Binding != "" || battery.Service != "" {
-			if err := errors.Join(battery.Interface.Validate(), battery.Binding.Validate(), battery.Service.Validate()); err != nil {
-				return nil, err
-			}
-			iface, binding, service = battery.Interface, string(battery.Binding), string(battery.Service)
-			label = managedLimitSlot(battery.Binding)
+		ready = append(ready, items...)
+	}
+	return ready, nil
+}
+
+// prepare returns the limits the chain offers, none when it offers no limit.
+func (f *SunSpecStorage) prepare(snap sunspec.ChainSnapshot, battery Battery, root driver.NodeRef) ([]storagePrepared, error) {
+	bounds, ok := f.bounds(snap, battery)
+	if !ok {
+		return nil, nil
+	}
+	batteryID, iface := storageBatteryID(battery.Label), storageInterfaceID(battery.Label)
+	binding, service := storageBinding(battery.Label), storageService(battery.Label)
+	label := battery.Label
+	if battery.Interface != "" || battery.Binding != "" || battery.Service != "" {
+		if err := errors.Join(battery.Interface.Validate(), battery.Binding.Validate(), battery.Service.Validate()); err != nil {
+			return nil, err
 		}
-		for _, op := range storageOps(bounds) {
-			element := driver.Element{Subject: root, Key: storageFactKey(op.argument, string(iface))}
-			route := driver.SettingRoute{
-				For: element, Operation: definition(op.id),
-				Owner:  driver.SourceRef{For: element, Producer: root, PathKey: op.path + battery.Label},
-				Route:  operation.Route{CapabilityInstance: semreg.CapabilityInstanceID(op.capability + label), ServiceInstance: semreg.ServiceInstanceID(service), BindingID: semreg.NativeBindingID(binding), SourceID: "source:local", SourceEpochID: "epoch:local", DriverGeneration: "1"},
-				Limits: storageLimits(nativeDecimal(op.bound)),
-			}
-			ready = append(ready, storagePrepared{
-				owner: storageOwner{battery: battery, iface: iface, direction: op.direction, argument: op.argument, rateField: op.rate, bit: op.bit},
-				local: route, constraint: storageConstraint(op, bounds), batteryID: batteryID,
-			})
+		iface, binding, service = battery.Interface, string(battery.Binding), string(battery.Service)
+		label = managedLimitSlot(battery.Binding)
+	}
+	var ready []storagePrepared
+	for _, op := range storageOps(bounds) {
+		element := driver.Element{Subject: root, Key: storageFactKey(op.argument, string(iface))}
+		route := driver.SettingRoute{
+			For: element, Operation: definition(op.id),
+			Owner:  driver.SourceRef{For: element, Producer: root, PathKey: op.path + battery.Label},
+			Route:  operation.Route{CapabilityInstance: semreg.CapabilityInstanceID(op.capability + label), ServiceInstance: semreg.ServiceInstanceID(service), BindingID: semreg.NativeBindingID(binding), SourceID: "source:local", SourceEpochID: "epoch:local", DriverGeneration: "1"},
+			Limits: bounds.grid(op.direction).limits("storage-bound"),
 		}
+		ready = append(ready, storagePrepared{
+			owner: storageOwner{battery: battery, iface: iface, direction: op.direction, argument: op.argument, rateField: op.rate, bit: op.bit},
+			local: route, constraint: storageConstraint(op, bounds), batteryID: batteryID,
+		})
 	}
 	return ready, nil
 }
@@ -222,7 +238,9 @@ func storageOps(b storageBounds) []storageOpSpec {
 
 func storageConstraint(op storageOpSpec, b storageBounds) semreg.Decimal {
 	if b.modeKnown && b.mode&op.bit != 0 && op.pctOK {
-		return canonical(wattsProduct(op.pct, op.bound))
+		if applied, ok := wattsProduct(op.pct, op.bound); ok {
+			return applied
+		}
 	}
 	return nativeDecimal(op.bound)
 }
@@ -273,7 +291,7 @@ func (f *SunSpecStorage) commit(ctx context.Context, session driver.Session, rea
 		if !ok {
 			return errors.New("sunspec storage route was not committed")
 		}
-		item.owner.route = found
+		item.owner.route, item.owner.local = found, item.local
 		held, heldOK := assetHolding(cut, found.Route.CapabilityInstance)
 		if !heldOK {
 			return errors.New("sunspec storage capability was not captured")
@@ -334,22 +352,25 @@ func fillStorage(b *semreg.PublicationBatch, ready []storagePrepared, stamp batc
 		})
 	}
 	for _, item := range ready {
-		label := item.owner.battery.Label
-		binding, service := item.local.Route.BindingID, item.local.Route.ServiceInstance
-		anchor := ordered(Evidence(semreg.ContractKernelV1, kindRequest, "anchor:"+label))
-		cap := capChargeLimit
-		if item.owner.direction == sunspec.StorageDischarge {
-			cap = capDischargeLimit
-		}
-		constraints := []semreg.TypedField{{ID: item.owner.argument, Value: wattsValue(item.constraint)}}
-		if item.owner.battery.Interface != "" {
-			constraints = []semreg.TypedField{}
-		}
-		b.CapabilityUpserts = append(b.CapabilityUpserts, semreg.CapabilityInstance{
-			InstanceID: item.local.Route.CapabilityInstance, AssetID: stamp.asset, ServiceInstance: service, Definition: definition(cap), BindingID: binding,
-			SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
-			Constraints: constraints, ActivationEvidence: anchor, Revision: "1",
-		})
+		anchor := ordered(Evidence(semreg.ContractKernelV1, kindRequest, "anchor:"+item.owner.battery.Label))
+		b.CapabilityUpserts = append(b.CapabilityUpserts, storageLimitCapability(item, stamp, anchor))
+	}
+}
+
+func storageLimitCapability(item storagePrepared, stamp batchStamp, evidence []semreg.EvidenceRef) semreg.CapabilityInstance {
+	cap := capChargeLimit
+	if item.owner.direction == sunspec.StorageDischarge {
+		cap = capDischargeLimit
+	}
+	constraints := []semreg.TypedField{{ID: item.owner.argument, Value: wattsValue(item.constraint)}}
+	if item.owner.battery.Interface != "" {
+		constraints = []semreg.TypedField{}
+	}
+	route := item.local.Route
+	return semreg.CapabilityInstance{
+		InstanceID: route.CapabilityInstance, AssetID: stamp.asset, ServiceInstance: route.ServiceInstance, Definition: definition(cap), BindingID: route.BindingID,
+		SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
+		Constraints: constraints, ActivationEvidence: evidence, Revision: "1",
 	}
 }
 
@@ -375,11 +396,6 @@ func storageHashID(prefix, material string) semreg.ResourceID {
 	return semreg.ResourceID(prefix + hex.EncodeToString(sum[:4]))
 }
 
-func storageLimits(max semreg.Decimal) *driver.ValueLimits {
-	min, top := wattsQuantity(semreg.Decimal{Coefficient: "0"}), wattsQuantity(max)
-	return &driver.ValueLimits{Min: &min, Max: &top, Origin: driver.LimitDeviceQuery, Evidence: ordered(Evidence(semreg.ContractKernelV1, kindRequest, "storage-bound"))}
-}
-
 // Execute is the setting-owner callback for one charge or discharge limit.
 func (f *SunSpecStorage) Execute(ctx context.Context, d driver.Dispatch) (driver.Completion, error) {
 	f.mu.Lock()
@@ -396,7 +412,10 @@ func (f *SunSpecStorage) Execute(ctx context.Context, d driver.Dispatch) (driver
 	if reason != "" {
 		return storageRefused(f.attempt(), f.tick(d), point, reason), nil
 	}
-	return f.dispatch(ctx, d, own, watts)
+	f.observed = nil
+	done, err := f.dispatch(ctx, d, own, watts)
+	f.restate(ctx, own.battery)
+	return done, err
 }
 
 func (f *SunSpecStorage) precheck(ctx context.Context, d driver.Dispatch, found bool) string {
@@ -433,6 +452,9 @@ func (f *SunSpecStorage) dispatch(ctx context.Context, d driver.Dispatch, own st
 	plan, err := f.encode(snap, bounds, own, watts)
 	if err != nil {
 		return storageRefused(f.attempt(), f.tick(d), own.rateField, mapReason(err)), nil
+	}
+	if !bounds.grid(own.direction).holds(watts) {
+		return storageRefused(f.attempt(), f.tick(d), own.rateField, reasonOffStep), nil
 	}
 	started, attempt := f.tick(d), f.attempt()
 	rate := plan.Steps[0]
@@ -738,6 +760,16 @@ func (b storageBounds) allows(direction sunspec.StorageDirection) bool {
 	return b.discharge.Coefficient > 0
 }
 
+// grid is the watts the rate register of one direction can hold.
+func (b storageBounds) grid(direction sunspec.StorageDirection) powerGrid {
+	grid := b.rate
+	grid.bound = b.charge
+	if direction == sunspec.StorageDischarge {
+		grid.bound = b.discharge
+	}
+	return grid
+}
+
 func (f *SunSpecStorage) bounds(snap sunspec.ChainSnapshot, battery Battery) (storageBounds, bool) {
 	if battery.Interface != "" && (len(snap.ByModelID(1)) != 1 || len(snap.ByModelID(124)) != 1) {
 		return storageBounds{}, false
@@ -762,6 +794,7 @@ func (f *SunSpecStorage) bounds(snap sunspec.ChainSnapshot, battery Battery) (st
 			if bits, ok := modeBits(decoded); ok {
 				b.mode, b.modeKnown = bits, true
 			}
+			b.rate = gridOf(decoded, fieldStorScale, sunspec.Decimal{})
 			b.chargePct, b.chargePctOK = scaledRate(decoded, fieldStorCharge)
 			b.disPct, b.disPctOK = scaledRate(decoded, fieldStorDischarge)
 		}
@@ -802,7 +835,7 @@ func appliedStorageWatts(decoded sunspec.DecodedModel, field string, bound sunsp
 	if !ok || bound.Coefficient <= 0 {
 		return semreg.Decimal{}, false
 	}
-	return canonical(wattsProduct(percent, bound)), true
+	return wattsProduct(percent, bound)
 }
 
 func (f *SunSpecStorage) decode(occ sunspec.Occurrence) (sunspec.DecodedModel, error) {
@@ -851,6 +884,7 @@ func (f *SunSpecStorage) readChain(ctx context.Context, battery Battery) (sunspe
 			return sunspec.ChainSnapshot{}, err
 		}
 		if len(snap.RawWords()) != 0 {
+			f.observed = &snap
 			return snap, nil
 		}
 	}

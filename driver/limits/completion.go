@@ -247,7 +247,7 @@ func fillPublication(b *semreg.PublicationBatch, ready []prepared, stamp batchSt
 		RegistryEvidence: ev, StartedAt: b.ObservedAt, State: semreg.SourceCurrent, Revision: "1",
 	}}
 	for _, item := range ready {
-		binding, service, capability := item.local.Route.BindingID, item.local.Route.ServiceInstance, item.local.Route.CapabilityInstance
+		binding, service := item.local.Route.BindingID, item.local.Route.ServiceInstance
 		slot, resource := item.owner.inv.Label, item.owner.resource
 		anchor := ordered(Evidence(semreg.ContractKernelV1, kindRequest, "anchor:"+slot))
 		if item.owner.inv.Resource == "" {
@@ -268,17 +268,17 @@ func fillPublication(b *semreg.PublicationBatch, ready []prepared, stamp batchSt
 			InstanceID: semreg.ServiceInstanceID(service), AssetID: stamp.asset, Definition: pvDefinition(serviceDef), BindingID: semreg.NativeBindingID(binding),
 			SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable, Revision: "1", Resource: &resource,
 		})
-		b.CapabilityUpserts = append(b.CapabilityUpserts, semreg.CapabilityInstance{
-			InstanceID: semreg.CapabilityInstanceID(capability), AssetID: stamp.asset, ServiceInstance: semreg.ServiceInstanceID(service), Definition: pvDefinition(capDef), BindingID: semreg.NativeBindingID(binding),
-			SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
-			Constraints: pvSettingConstraints(item.owner.inv.Resource, argID, item.constraint), ActivationEvidence: anchor, Revision: "1",
-		})
+		b.CapabilityUpserts = append(b.CapabilityUpserts, pvLimitCapability(item, stamp, anchor))
 	}
 }
 
-func wattsLimits(max semreg.Decimal) *driver.ValueLimits {
-	min, top := wattsQuantity(semreg.Decimal{Coefficient: "0", Exponent10: 0}), wattsQuantity(max)
-	return &driver.ValueLimits{Min: &min, Max: &top, Origin: driver.LimitDeviceQuery, Evidence: ordered(Evidence(semreg.ContractKernelV1, kindRequest, "wmax"))}
+func pvLimitCapability(item prepared, stamp batchStamp, evidence []semreg.EvidenceRef) semreg.CapabilityInstance {
+	route := item.local.Route
+	return semreg.CapabilityInstance{
+		InstanceID: route.CapabilityInstance, AssetID: stamp.asset, ServiceInstance: route.ServiceInstance, Definition: pvDefinition(capDef), BindingID: route.BindingID,
+		SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
+		Constraints: pvSettingConstraints(item.owner.inv.Resource, argID, item.constraint), ActivationEvidence: evidence, Revision: "1",
+	}
 }
 
 func pvDefinition(id semreg.DefinitionID) semreg.DefinitionRef {
@@ -400,7 +400,7 @@ func modelWatts(decoded sunspec.DecodedModel, wmax sunspec.Decimal) (semreg.Deci
 	if !ok {
 		percent = sunspec.Decimal{}
 	}
-	return canonical(wattsProduct(percent, wmax)), true
+	return wattsProduct(percent, wmax)
 }
 
 func zeroDecimal(decoded sunspec.DecodedModel, id string) bool {
@@ -412,20 +412,24 @@ func zeroDecimal(decoded sunspec.DecodedModel, id string) bool {
 	return ok && value.Coefficient == 0
 }
 
-func wattsProduct(percent, wmax sunspec.Decimal) *big.Int {
-	value := sunRat(percent)
-	value.Mul(value, sunRat(wmax))
-	value.Quo(value, big.NewRat(100, 1))
-	return new(big.Int).Quo(value.Num(), value.Denom())
+// wattsProduct is the exact watts of a percent of bound. It is false when a
+// SemReg decimal cannot hold them.
+func wattsProduct(percent, bound sunspec.Decimal) (semreg.Decimal, bool) {
+	coefficient := new(big.Int).Mul(big.NewInt(percent.Coefficient), big.NewInt(bound.Coefficient))
+	watts := scaledDecimal(coefficient, int32(percent.Exponent)+int32(bound.Exponent)-2)
+	if watts.Validate() != nil {
+		return semreg.Decimal{}, false
+	}
+	return watts, true
 }
 
-func sunRat(d sunspec.Decimal) *big.Rat {
-	r := new(big.Rat).SetInt64(d.Coefficient)
-	factor := new(big.Int).Exp(big.NewInt(10), big.NewInt(absInt(int64(d.Exponent))), nil)
-	if d.Exponent >= 0 {
-		return r.Mul(r, new(big.Rat).SetInt(factor))
+func scaledRat(n *big.Int, exponent int64) *big.Rat {
+	r := new(big.Rat).SetInt(n)
+	factor := new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(absInt(exponent)), nil))
+	if exponent >= 0 {
+		return r.Mul(r, factor)
 	}
-	return r.Quo(r, new(big.Rat).SetInt(factor))
+	return r.Quo(r, factor)
 }
 
 func absInt(v int64) int64 {
@@ -435,23 +439,34 @@ func absInt(v int64) int64 {
 	return v
 }
 
-func canonical(n *big.Int) semreg.Decimal {
+func canonical(n *big.Int) semreg.Decimal { return scaledDecimal(n, 0) }
+
+// scaledDecimal is n x 10^exponent without trailing zeros in the coefficient.
+func scaledDecimal(n *big.Int, exponent int32) semreg.Decimal {
 	if n == nil || n.Sign() == 0 {
 		return semreg.Decimal{Coefficient: "0", Exponent10: 0}
 	}
-	text, exp := n.String(), int32(0)
+	text := n.String()
 	for len(text) > 1 && text[len(text)-1] == '0' {
-		text, exp = text[:len(text)-1], exp+1
+		text, exponent = text[:len(text)-1], exponent+1
 	}
-	return semreg.Decimal{Coefficient: text, Exponent10: exp}
+	return semreg.Decimal{Coefficient: text, Exponent10: exponent}
 }
 
 func nativeDecimal(d sunspec.Decimal) semreg.Decimal {
-	r := sunRat(d)
-	return canonical(new(big.Int).Quo(r.Num(), r.Denom()))
+	return scaledDecimal(big.NewInt(d.Coefficient), int32(d.Exponent))
 }
 
-func sameDecimal(a, b semreg.Decimal) bool { return intOf(a).Cmp(intOf(b)) == 0 }
+func sameDecimal(a, b semreg.Decimal) bool { return wattsRat(a).Cmp(wattsRat(b)) == 0 }
+
+// wattsRat is the exact value of d. Like intOf, it reads an empty decimal as zero.
+func wattsRat(d semreg.Decimal) *big.Rat {
+	n, ok := new(big.Int).SetString(d.Coefficient, 10)
+	if !ok {
+		return new(big.Rat)
+	}
+	return scaledRat(n, int64(d.Exponent10))
+}
 
 func intOf(d semreg.Decimal) *big.Int {
 	n, ok := new(big.Int).SetString(d.Coefficient, 10)

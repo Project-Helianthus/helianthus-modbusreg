@@ -3,7 +3,9 @@ package limits
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -56,6 +58,8 @@ type owner struct {
 	resource semreg.ResourceID
 	route    driver.SettingRoute
 	asset    semreg.AssetID
+	local    driver.SettingRoute
+	replaced int
 }
 
 // SunSpecPv is the setting owner of pv.operation.set_active_power_limit while it runs.
@@ -72,6 +76,8 @@ type SunSpecPv struct {
 	reg     sunspec.DecoderRegistry
 	ready   bool
 	seq     uint64
+	// observed is the chain of the latest device read.
+	observed *sunspec.ChainSnapshot
 }
 
 type prepared struct {
@@ -145,33 +151,44 @@ func (f *SunSpecPv) collect(ctx context.Context, session driver.Session, snapsho
 		if err != nil {
 			return nil, err
 		}
-		_, _, wmax, applied, ok := f.eligibility(snap, inv)
-		if !ok {
-			continue
+		item, ok, err := f.prepare(snap, inv, root)
+		if err != nil {
+			return nil, err
 		}
-		resource := resourceID(inv.Label)
-		binding, service, capability := localIDs(inv.Label)
-		if inv.Resource != "" || inv.Binding != "" {
-			if err := errors.Join(inv.Resource.Validate(), inv.Binding.Validate()); err != nil {
-				return nil, err
-			}
-			resource, binding = inv.Resource, string(inv.Binding)
-			_, service, capability = localIDs(managedLimitSlot(inv.Binding))
+		if ok {
+			ready = append(ready, item)
 		}
-		element := driver.Element{Subject: root, Key: factKey(string(resource))}
-		route := driver.SettingRoute{
-			For: element, Operation: pvDefinition(opID),
-			Owner:  driver.SourceRef{For: element, Producer: root, PathKey: pathKey(inv.Label)},
-			Route:  operation.Route{CapabilityInstance: semreg.CapabilityInstanceID(capability), ServiceInstance: semreg.ServiceInstanceID(service), BindingID: semreg.NativeBindingID(binding), SourceID: "source:local", SourceEpochID: "epoch:local", DriverGeneration: "1"},
-			Limits: wattsLimits(nativeDecimal(wmax)),
-		}
-		constraint := nativeDecimal(wmax)
-		if applied.Coefficient != "" {
-			constraint = applied
-		}
-		ready = append(ready, prepared{owner: owner{inv: inv, resource: resource}, local: route, constraint: constraint})
 	}
 	return ready, nil
+}
+
+// prepare is false when the chain offers no active power limit.
+func (f *SunSpecPv) prepare(snap sunspec.ChainSnapshot, inv Inverter, root driver.NodeRef) (prepared, bool, error) {
+	_, _, grid, applied, ok := f.eligibility(snap, inv)
+	if !ok {
+		return prepared{}, false, nil
+	}
+	resource := resourceID(inv.Label)
+	binding, service, capability := localIDs(inv.Label)
+	if inv.Resource != "" || inv.Binding != "" {
+		if err := errors.Join(inv.Resource.Validate(), inv.Binding.Validate()); err != nil {
+			return prepared{}, false, err
+		}
+		resource, binding = inv.Resource, string(inv.Binding)
+		_, service, capability = localIDs(managedLimitSlot(inv.Binding))
+	}
+	element := driver.Element{Subject: root, Key: factKey(string(resource))}
+	route := driver.SettingRoute{
+		For: element, Operation: pvDefinition(opID),
+		Owner:  driver.SourceRef{For: element, Producer: root, PathKey: pathKey(inv.Label)},
+		Route:  operation.Route{CapabilityInstance: semreg.CapabilityInstanceID(capability), ServiceInstance: semreg.ServiceInstanceID(service), BindingID: semreg.NativeBindingID(binding), SourceID: "source:local", SourceEpochID: "epoch:local", DriverGeneration: "1"},
+		Limits: grid.limits("wmax"),
+	}
+	constraint := nativeDecimal(grid.bound)
+	if applied.Coefficient != "" {
+		constraint = applied
+	}
+	return prepared{owner: owner{inv: inv, resource: resource}, local: route, constraint: constraint}, true, nil
 }
 
 func (f *SunSpecPv) commit(ctx context.Context, session driver.Session, ready []prepared) error {
@@ -220,7 +237,7 @@ func (f *SunSpecPv) commit(ctx context.Context, session driver.Session, ready []
 		if !ok {
 			return errors.New("sunspec limit route was not committed")
 		}
-		item.owner.route = found
+		item.owner.route, item.owner.local = found, item.local
 		held, heldOK := assetHolding(cut, found.Route.CapabilityInstance)
 		if !heldOK {
 			return errors.New("sunspec limit capability was not captured")
@@ -257,7 +274,10 @@ func (f *SunSpecPv) Execute(ctx context.Context, d driver.Dispatch) (driver.Comp
 		return NotSent(f.attempt(), f.tick(d), point, reason), nil
 	}
 	own, _ := f.ownerFor(d)
-	return f.dispatch(ctx, d, own, release, watts, point)
+	f.observed = nil
+	done, err := f.dispatch(ctx, d, own, release, watts, point)
+	f.restate(ctx, own)
+	return done, err
 }
 
 func (f *SunSpecPv) precheck(ctx context.Context, d driver.Dispatch) string {
@@ -282,7 +302,7 @@ func (f *SunSpecPv) dispatch(ctx context.Context, d driver.Dispatch, own owner, 
 	if err != nil {
 		return NotSent(f.attempt(), f.tick(d), point, "model_absent"), nil
 	}
-	settings, controls, _, _, ok := f.eligibility(snap, own.inv)
+	settings, controls, grid, _, ok := f.eligibility(snap, own.inv)
 	if !ok {
 		return NotSent(f.attempt(), f.tick(d), point, "model_absent"), nil
 	}
@@ -293,6 +313,9 @@ func (f *SunSpecPv) dispatch(ctx context.Context, d driver.Dispatch, own owner, 
 	step, err := f.encode(reg, snap, settings, controls, release, watts)
 	if err != nil {
 		return NotSent(f.attempt(), f.tick(d), point, mapReason(err)), nil
+	}
+	if !release && !grid.holds(watts) {
+		return NotSent(f.attempt(), f.tick(d), point, reasonOffStep), nil
 	}
 	if reason := f.beforeSend(ctx, d, own); reason != "" {
 		return NotSent(f.attempt(), f.tick(d), point, reason), nil
@@ -364,7 +387,7 @@ func (f *SunSpecPv) confirm(ctx context.Context, d driver.Dispatch, own owner, s
 	if err != nil {
 		return completed, nil
 	}
-	_, controls, wmax, _, ok := f.eligibility(snap, own.inv)
+	_, controls, grid, _, ok := f.eligibility(snap, own.inv)
 	if !ok {
 		return completed, nil
 	}
@@ -373,20 +396,32 @@ func (f *SunSpecPv) confirm(ctx context.Context, d driver.Dispatch, own owner, s
 		return completed, nil
 	}
 	words, ok := spanWords(occ, step.Request.Address, step.Request.WordCount)
-	if !ok || step.CompareReadback(words) == sunspec.ReadbackUnknown {
+	if !ok {
+		return completed, nil
+	}
+	state := step.CompareReadback(words)
+	if state == sunspec.ReadbackUnknown {
 		return completed, nil
 	}
 	decoded, err := f.decode(occ)
 	if err != nil {
 		return completed, nil
 	}
-	got, ok := modelWatts(decoded, wmax)
+	got, ok := modelWatts(decoded, grid.bound)
 	if !ok {
 		return completed, nil
 	}
-	relation := operation.ReadbackContradicts
-	if sameDecimal(got, watts) {
+	var relation operation.ReadbackRelation
+	switch same := sameDecimal(got, watts); {
+	case state == sunspec.ReadbackMatch && same:
 		relation = operation.ReadbackConfirms
+	case state == sunspec.ReadbackMismatch && !same:
+		relation = operation.ReadbackContradicts
+	default:
+		// Either the rating changed after the write, or a point other than the
+		// percent differs. Neither the confirmation nor a contradicting limit
+		// is established.
+		return completed, nil
 	}
 	label := own.inv.Label
 	if own.inv.Binding != "" {
@@ -425,7 +460,14 @@ func (f *SunSpecPv) publishFact(ctx context.Context, own owner, id string, watts
 		Origin:   semreg.OriginRef{OriginID: semreg.OriginID("origin:sunspec-limit:" + own.inv.Label), Kind: semreg.OriginNativeObservation, SourceID: &source, SourceEpochID: &epoch, BindingID: &bound, Evidence: ordered(ev)},
 		Evidence: ordered(ev),
 	}
-	batch, err := f.session.Prepare(func(b *semreg.PublicationBatch) { b.FactUpserts = []semreg.FactCandidate{fact} })
+	cut, err := f.session.SemanticInput().Capture(ctx, driver.Filter{Assets: []semreg.AssetID{own.asset}})
+	if err != nil {
+		return err
+	}
+	batch, err := f.session.Prepare(func(b *semreg.PublicationBatch) {
+		b.FactUpserts = []semreg.FactCandidate{fact}
+		b.FactWithdrawals = append(b.FactWithdrawals, earlierReadings(cut, own)...)
+	})
 	if err != nil {
 		return err
 	}
@@ -439,12 +481,38 @@ func (f *SunSpecPv) publishFact(ctx context.Context, own owner, id string, watts
 	return tx.Commit(ctx)
 }
 
-func (f *SunSpecPv) eligibility(snap sunspec.ChainSnapshot, inv Inverter) (settings, controls uint32, wmax sunspec.Decimal, applied semreg.Decimal, ok bool) {
+// earlierReadings are this source's readings of the limit that a new read of
+// the same register replaces. A reading of another value would otherwise open
+// a conflict on the fact, and the host confirms no readback in conflict.
+func earlierReadings(cut driver.SemanticCut, own owner) []semreg.CandidateID {
+	// The host adds one suffix to every identifier of this source epoch, and
+	// adds it again to the identifiers of a batch.
+	suffix := strings.TrimPrefix(string(own.route.Route.CapabilityInstance), string(own.local.Route.CapabilityInstance))
+	var earlier []semreg.CandidateID
+	for _, snap := range cut.Snapshots {
+		for _, envelope := range snap.Facts {
+			if !sameKey(envelope.Key, own.route.For.Key) {
+				continue
+			}
+			for _, candidate := range envelope.Candidates {
+				id := string(candidate.CandidateID)
+				if candidate.SourceEpochID != nil && *candidate.SourceEpochID == own.route.Route.SourceEpochID && strings.HasSuffix(id, suffix) {
+					earlier = append(earlier, semreg.CandidateID(strings.TrimSuffix(id, suffix)))
+				}
+			}
+		}
+	}
+	slices.Sort(earlier)
+	return earlier
+}
+
+func (f *SunSpecPv) eligibility(snap sunspec.ChainSnapshot, inv Inverter) (settings, controls uint32, grid powerGrid, applied semreg.Decimal, ok bool) {
 	if inv.Resource != "" && len(snap.ByModelID(1)) != 1 {
-		return 0, 0, sunspec.Decimal{}, semreg.Decimal{}, false
+		return 0, 0, powerGrid{}, semreg.Decimal{}, false
 	}
 	var controlsModel sunspec.DecodedModel
 	var haveControls bool
+	var wmax sunspec.Decimal
 	for _, occ := range snap.Occurrences() {
 		decoded, err := f.decode(occ)
 		if err != nil {
@@ -460,12 +528,12 @@ func (f *SunSpecPv) eligibility(snap sunspec.ChainSnapshot, inv Inverter) (setti
 		}
 	}
 	if settings == 0 || !haveControls || wmax.Coefficient <= 0 {
-		return 0, 0, sunspec.Decimal{}, semreg.Decimal{}, false
+		return 0, 0, powerGrid{}, semreg.Decimal{}, false
 	}
 	if enabled(controlsModel) {
 		applied, _ = modelWatts(controlsModel, wmax)
 	}
-	return settings, controls, wmax, applied, true
+	return settings, controls, gridOf(controlsModel, fieldPctScale, wmax), applied, true
 }
 
 func (f *SunSpecPv) decode(occ sunspec.Occurrence) (sunspec.DecodedModel, error) {
@@ -513,6 +581,7 @@ func (f *SunSpecPv) readChain(ctx context.Context, inv Inverter) (sunspec.ChainS
 			return sunspec.ChainSnapshot{}, err
 		}
 		if len(snap.RawWords()) != 0 {
+			f.observed = &snap
 			return snap, nil
 		}
 	}
