@@ -716,6 +716,36 @@
       "schema": "modbus.storage.growatt.observe/v1",
       "owning_file": "driver/modbus_factory.go",
       "status": "instance_scoped_diagnostic"
+    },
+    {
+      "name": "read-registers",
+      "schema": "modbus.registers.read/v1",
+      "owning_file": "driver/modbus_native_registers.go",
+      "status": "instance_scoped_diagnostic"
+    },
+    {
+      "name": "read-profile-observation",
+      "schema": "modbus.sunspec.observation.read/v1",
+      "owning_file": "driver/modbus_native_observation.go",
+      "status": "instance_scoped_diagnostic"
+    },
+    {
+      "name": "read-instance-status",
+      "schema": "modbus.huawei.instance_status/v1",
+      "owning_file": "driver/modbus_native_status.go",
+      "status": "instance_scoped_diagnostic"
+    },
+    {
+      "name": "read-current-limits",
+      "schema": "tesla.gen3.current_limits/v1",
+      "owning_file": "driver/modbus_native_status.go",
+      "status": "instance_scoped_diagnostic"
+    },
+    {
+      "name": "read-charger-status",
+      "schema": "tesla.gen3.charger_status/v1",
+      "owning_file": "driver/modbus_native_status.go",
+      "status": "instance_scoped_diagnostic"
     }
   ],
   "remaining_exports": {

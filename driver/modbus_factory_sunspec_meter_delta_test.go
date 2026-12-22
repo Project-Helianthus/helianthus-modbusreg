@@ -63,7 +63,8 @@ func TestManagedSunSpecDeltaMeterPublishesLinePairsWithoutNeutral(t *testing.T) 
 				`"pacing":{"cycle":3600000000000,"backoff_floor":1000000000,"backoff_ceiling":30000000000},`)
 			instance, session := startSunSpecTestInstance(t, ctx, config)
 			assertManagedDeltaVoltages(t, session, fmt.Sprintf("unit-207.position-%d", c.position), c.want)
-			if len(session.routes)+len(session.methods)+len(session.executors) != 0 {
+			if len(session.routes)+len(session.executors) != 0 || len(session.methods) != 2 ||
+				session.methods["read-registers"] == nil || session.methods["read-profile-observation"] == nil {
 				t.Fatal("read-only delta replay registered controls")
 			}
 			if report := instance.Stop(ctx); !report.Confirmed || report.Err != nil {

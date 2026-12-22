@@ -88,6 +88,7 @@ func testManagedGrowattFactoryPublishesThroughSession(t *testing.T, unit byte) {
 		t.Fatalf("explicit observation returned %s, %v after %d reads, committed=%t", value, err, rtu.reads, session.committed)
 	}
 	assertManagedGrowattObservation(t, value, unit, first[:4], first[4:], 11)
+	assertGatewayGrowattStatus(t, value, unit, first[:4])
 	for name, read := range session.members {
 		if strings.Contains(name, "cell_balance_state_") {
 			if _, err := read(ctx); err != nil {
@@ -210,6 +211,72 @@ func assertManagedGrowattObservation(t *testing.T, value []byte, unit byte, base
 		want := diagnostic[index+1]
 		if group.Offset != want.Offset || !reflect.DeepEqual(group.Millivolts[:], want.Words) {
 			t.Errorf("cell voltage group %d = %+v, want %+v", index, group, want)
+		}
+	}
+}
+
+// assertGatewayGrowattStatus finds every field of the gateway's RS-485 status
+// in the observation, with the value the native decoder gives for the windows.
+func assertGatewayGrowattStatus(t *testing.T, value []byte, unit byte, base []recordedGrowattWindow) {
+	t.Helper()
+	input := growatt.BMSReadOnlyInput{UnitID: unit, Function: modbus.FunctionReadHoldingRegisters,
+		Revision: growatt.BMSRevisionTuple{Family: "1xSxxP ESS", FileRevision: "Rev2.01", HeaderVersion: "V2.0", CumulativeRevision: "2.02"}}
+	for _, window := range base {
+		input.Slices = append(input.Slices, growatt.BMSReadOnlySlice{Offset: window.Offset, Words: window.Words})
+	}
+	status, err := growatt.DecodeGrowattBMSTypedReadOnlyStatus(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	native := status.NativeObservation()
+	for name, field := range map[string]struct {
+		path string
+		want any
+	}{
+		"profile":                                  {"Profile", "growatt.bms.rs485.1xsxxp.v2_02.readonly.v1"},
+		"qualified":                                {"Qualified", true},
+		"revision.family":                          {"Status.Revision.Family", status.Revision.Family},
+		"revision.file_revision":                   {"Status.Revision.FileRevision", status.Revision.FileRevision},
+		"revision.header_version":                  {"Status.Revision.HeaderVersion", status.Revision.HeaderVersion},
+		"revision.cumulative_revision":             {"Status.Revision.CumulativeRevision", status.Revision.CumulativeRevision},
+		"native_observation.unit_id":               {"UnitID", native.UnitID()},
+		"native_observation.revision":              {"Status.Revision", native.Revision()},
+		"native_observation.slices":                {"Slices", native.Slices()},
+		"identity.mcu_software_version":            {"Status.MCUSoftwareVersion", status.MCUSoftwareVersion},
+		"identity.gauge_version":                   {"Status.GaugeVersion", status.GaugeVersion},
+		"identity.bms_company":                     {"Status.BMSCompany", status.BMSCompany},
+		"identity.bms_generation":                  {"Status.BMSGeneration", status.BMSGeneration},
+		"identity.pack_company":                    {"Status.PackCompany", status.PackCompany},
+		"identity.pack_generation":                 {"Status.PackGeneration", status.PackGeneration},
+		"status.operating_state":                   {"Status.OperatingState", status.OperatingState},
+		"status.soc_percent":                       {"Status.SOCPercent", status.SOCPercent},
+		"status.cycle_count":                       {"Status.CycleCount", status.CycleCount},
+		"telemetry.pack_voltage_volts":             {"Status.PackVoltageVolts", status.PackVoltageVolts},
+		"telemetry.pack_current_amps":              {"Status.PackCurrentAmps", status.PackCurrentAmps},
+		"telemetry.temperature_celsius":            {"Status.TemperatureCelsius", status.TemperatureCelsius},
+		"telemetry.remaining_capacity_amp_hours":   {"Status.RemainingCapacityAmpHours", status.RemainingCapacityAmpHours},
+		"telemetry.full_charge_capacity_amp_hours": {"Status.FullChargeCapacityAmpHours", status.FullChargeCapacityAmpHours},
+		"telemetry.continuous_charge_seconds":      {"Status.ContinuousChargeSeconds", status.ContinuousChargeSeconds},
+		"telemetry.current_cycle_charge_amp_hours": {"Status.CurrentCycleChargeAmpHours", status.CurrentCycleChargeAmpHours},
+		"telemetry.average_cell_voltage_volts":     {"Status.AverageCellVoltageVolts", status.AverageCellVoltageVolts},
+		"telemetry.floating_pack_voltage_volts":    {"Status.FloatingPackVoltageVolts", status.FloatingPackVoltageVolts},
+		"telemetry.cumulative_charge_amp_hours":    {"Status.CumulativeChargeAmpHours", status.CumulativeChargeAmpHours},
+		"telemetry.cumulative_discharge_amp_hours": {"Status.CumulativeDischargeAmpHours", status.CumulativeDischargeAmpHours},
+	} {
+		got := json.RawMessage(value)
+		for _, member := range strings.Split(field.path, ".") {
+			var object map[string]json.RawMessage
+			if err := json.Unmarshal(got, &object); err != nil {
+				t.Fatal(err)
+			}
+			got = object[member]
+		}
+		want, err := json.Marshal(field.want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%s = %s, want %s", name, got, want)
 		}
 	}
 }

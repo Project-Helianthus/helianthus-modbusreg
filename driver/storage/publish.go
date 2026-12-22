@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -278,6 +279,18 @@ func (p *Publisher) serviceID(st stamp, pl plan, binding semreg.NativeBindingID,
 	return semreg.ServiceInstanceID("service:modbus-storage:" + hashHex(string(st.asset), string(binding), name, string(n.ref.ID))[:32])
 }
 
+// readCapability is the read capability of one published service. Its instance
+// identifier follows the identifier of the service.
+func readCapability(st stamp, binding semreg.NativeBindingID, service semreg.ServiceInstanceID, svc semreg.DefinitionID, basis semreg.EvidenceRef) semreg.CapabilityInstance {
+	return semreg.CapabilityInstance{
+		InstanceID: semreg.CapabilityInstanceID("capability:" + strings.TrimPrefix(string(service), "service:") + ":read"),
+		AssetID:    st.asset, ServiceInstance: service, Definition: def("storage.capability.read." + svc[len("storage.service."):]),
+		BindingID: binding, SourceEpochID: st.epoch, DriverGeneration: st.generation,
+		Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
+		Constraints: []semreg.TypedField{}, ActivationEvidence: []semreg.EvidenceRef{basis}, Revision: st.sequence,
+	}
+}
+
 func (p *Publisher) candidateHash(st stamp, pl plan, binding semreg.NativeBindingID, n allocated, element semreg.DefinitionID) (string, string) {
 	if pl.legacyIDs {
 		if n.decl.legacy {
@@ -528,6 +541,7 @@ func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransa
 		b.ServiceUpserts = append(b.ServiceUpserts, semreg.ServiceInstance{InstanceID: id, AssetID: st.asset, Definition: def(s.svc), BindingID: binding,
 			SourceEpochID: st.epoch, DriverGeneration: st.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
 			Revision: st.sequence, Resource: &resource})
+		b.CapabilityUpserts = append(b.CapabilityUpserts, readCapability(st, binding, id, s.svc, evidence(pl.nativeKind, pl.receipt.Evidence...)))
 		out.services = append(out.services, id)
 	}
 	upserted := map[semreg.CandidateID]bool{}
@@ -586,6 +600,7 @@ func sortBatch(b *semreg.PublicationBatch, claims []driver.LinkClaim) {
 	sort.Slice(b.FactUpserts, func(i, j int) bool { return b.FactUpserts[i].CandidateID < b.FactUpserts[j].CandidateID })
 	sort.Slice(b.FactWithdrawals, func(i, j int) bool { return b.FactWithdrawals[i] < b.FactWithdrawals[j] })
 	sort.Slice(b.ServiceUpserts, func(i, j int) bool { return b.ServiceUpserts[i].InstanceID < b.ServiceUpserts[j].InstanceID })
+	sort.Slice(b.CapabilityUpserts, func(i, j int) bool { return b.CapabilityUpserts[i].InstanceID < b.CapabilityUpserts[j].InstanceID })
 	sort.Slice(b.ResourceUpserts, func(i, j int) bool { return b.ResourceUpserts[i].ResourceID < b.ResourceUpserts[j].ResourceID })
 	sort.Slice(b.RelationUpserts, func(i, j int) bool { return relationOrder(b.RelationUpserts[i]) < relationOrder(b.RelationUpserts[j]) })
 	sort.Slice(b.BindingUpserts, func(i, j int) bool { return b.BindingUpserts[i].BindingID < b.BindingUpserts[j].BindingID })
@@ -675,7 +690,7 @@ func (p *Publisher) Unknown() []Unknown {
 
 func batchEmpty(b semreg.PublicationBatch) bool {
 	return len(b.SourceUpserts) == 0 && len(b.BindingUpserts) == 0 && len(b.IdentityLinkUpserts) == 0 && len(b.FactUpserts) == 0 && len(b.FactWithdrawals) == 0 &&
-		len(b.ServiceUpserts) == 0 && len(b.ResourceUpserts) == 0 && len(b.RelationUpserts) == 0
+		len(b.ServiceUpserts) == 0 && len(b.CapabilityUpserts) == 0 && len(b.ResourceUpserts) == 0 && len(b.RelationUpserts) == 0
 }
 
 func relationOrder(r semreg.RelationInstance) string {

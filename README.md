@@ -171,6 +171,33 @@ in [`docs/fmv3-m3-03-completion.md`](docs/fmv3-m3-03-completion.md). The
 cross-repository architecture remains documented in the public Helianthus
 protocol documentation repository.
 
+## Native reads of a driver instance
+
+Each running driver instance serves its native data through methods on its own
+root. A method that reads the device uses the connection, the request slot and
+the pacing of the instance; the others answer from retained data and send no
+request. The methods accept only the fields named here.
+
+| Method | Instances | Input | Result |
+| --- | --- | --- | --- |
+| `read-registers` | SunSpec and Huawei over Modbus TCP | `unit_id` 1-247, `function` 3 or 4, `offset`, `quantity` 1-125 | The words, the wire bytes and the provenance of one read |
+| `read-profile-observation` | SunSpec over Modbus TCP | optional `sample_id` | One of the newest 32 qualified observations, by default the newest |
+| `read-instance-status` | Huawei | none | The outcome of the last poll, each child, the published resources and the loss |
+| `read-current-limits` | Wall Connector Gen 3 | none | The persistent and the provisional current limit with their payloads and receipts |
+| `read-charger-status` | Wall Connector Gen 3 | none | The profile state and a native record for each retained payload |
+| `observe-growatt-storage` | Growatt RS-485 battery | none | A new observation of the battery |
+
+An instance admits four `read-registers` calls in any one second. A call ends
+after three seconds, reconnect included. Results carry a digest in place of the
+endpoint. A device whose SunSpec layout is not qualified has no profile
+observation, and a current limit whose payloads were never received, or do not
+agree, states that reason in place of a value.
+
+Photovoltaic publications include the system, inverter and phase services that
+their facts name, each with its read capability. Battery publications include
+the read capability of each storage service they publish. While the identity of
+a Huawei child is refused, its services are unavailable.
+
 ## Provider-port documentation
 
 The public provider-port documentation is owned by

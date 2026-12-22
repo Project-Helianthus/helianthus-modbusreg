@@ -85,7 +85,8 @@ func TestManagedSunSpecSplitPhaseMeterQualification(t *testing.T) {
 					t.Fatalf("independent meter units share candidate %s", id)
 				}
 			}
-			if len(session.routes)+len(session.methods)+len(session.executors) != 0 {
+			if len(session.routes)+len(session.executors) != 0 || len(session.methods) != 2 ||
+				session.methods["read-registers"] == nil || session.methods["read-profile-observation"] == nil {
 				t.Fatal("read-only split-phase replay registered controls")
 			}
 			if report := instance.Stop(ctx); !report.Confirmed || report.Err != nil {

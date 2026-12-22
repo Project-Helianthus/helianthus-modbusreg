@@ -30,6 +30,10 @@ const (
 // been received.
 const ReasonNeverReceived = "never_received"
 
+// ReasonPayloadMismatch is the reason a current limit states while its request
+// and reply payloads do not prove one limit.
+const ReasonPayloadMismatch = "payload_mismatch"
+
 type slotSpec struct {
 	slot      Slot
 	operation tesla.FC100Operation
@@ -67,6 +71,10 @@ type Payload struct {
 	Reason    string
 	Bytes     []byte
 	Receipt   Receipt
+
+	// request and provisional belong to the read of the provisional readback.
+	request     []byte
+	provisional tesla.ProvisionalCurrentLimitReadback
 }
 
 type payloads struct {
@@ -79,20 +87,40 @@ func newPayloads() *payloads { return &payloads{held: map[Slot]Payload{}} }
 // retain keeps a payload unless the slot already holds one whose receipt is
 // the same or later, so the last by receipt is kept whatever the arrival order.
 func (p *payloads) retain(slot Slot, operation tesla.FC100Operation, frame []byte, receipt Receipt) {
-	if frame == nil {
+	p.retainDecoded(Payload{Slot: slot, Operation: operation, Bytes: frame, Receipt: receipt})
+}
+
+func (p *payloads) retainDecoded(payload Payload) {
+	if payload.Bytes == nil {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if held, ok := p.held[slot]; ok && !receipt.After(held.Receipt) {
+	if held, ok := p.held[payload.Slot]; ok && !payload.Receipt.After(held.Receipt) {
 		return
 	}
-	p.held[slot] = Payload{Slot: slot, Operation: operation, Present: true, Bytes: append([]byte{}, frame...), Receipt: receipt}
+	payload.Present, payload.Bytes = true, append([]byte{}, payload.Bytes...)
+	p.held[payload.Slot] = payload
+}
+
+// all returns every slot in declaration order from one point in time.
+func (p *payloads) all() []Payload {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]Payload, 0, len(slotSpecs))
+	for _, spec := range slotSpecs {
+		out = append(out, p.at(spec))
+	}
+	return out
 }
 
 func (p *payloads) get(spec slotSpec) Payload {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.at(spec)
+}
+
+func (p *payloads) at(spec slotSpec) Payload {
 	if held, ok := p.held[spec.slot]; ok {
 		held.Bytes = append([]byte{}, held.Bytes...)
 		return held
@@ -130,11 +158,7 @@ func (r *ChargerReader) Payload(slot Slot) (Payload, bool) {
 
 // Payloads returns every slot in declaration order.
 func (r *ChargerReader) Payloads() []Payload {
-	out := make([]Payload, 0, len(slotSpecs))
-	for _, spec := range slotSpecs {
-		out = append(out, r.payloads.get(spec))
-	}
-	return out
+	return r.payloads.all()
 }
 
 // retainObservation keeps the terminal payload of an acknowledged read of one
@@ -148,9 +172,13 @@ func (r *ChargerReader) retainObservation(record tesla.Gen3ReadRecord) {
 }
 
 // retainReadback keeps the terminal payload of an acknowledged provisional
-// readback with the receipt of its own read.
+// readback with the request, the typed values and the receipt of its own read.
 func (r *ChargerReader) retainReadback(record tesla.Gen3ReadRecord) {
-	r.payloads.retain(SlotProvisionalReadback, tesla.FC100OperationWCGetProvisional, terminalFrame(record), receiptOf(record))
+	readback, _ := record.ProvisionalReadback()
+	r.payloads.retainDecoded(Payload{
+		Slot: SlotProvisionalReadback, Operation: tesla.FC100OperationWCGetProvisional, Bytes: terminalFrame(record), Receipt: receiptOf(record),
+		request: framePayload(record.RequestADU()), provisional: readback,
+	})
 }
 
 // retainSet keeps the request and the acknowledgement of an acknowledged set.

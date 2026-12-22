@@ -49,7 +49,8 @@ func TestManagedSunSpecSinglePhaseMeterAllowsUnavailableVoltage(t *testing.T) {
 			for _, meter := range meters {
 				assertManagedSinglePhaseMeter(t, session, meter, meter.unit == c.missingAphAOn)
 			}
-			if len(session.routes)+len(session.methods)+len(session.executors) != 0 {
+			if len(session.routes)+len(session.executors) != 0 || len(session.methods) != 2 ||
+				session.methods["read-registers"] == nil || session.methods["read-profile-observation"] == nil {
 				t.Fatal("read-only single-phase replay registered controls")
 			}
 			if report := instance.Stop(ctx); !report.Confirmed || report.Err != nil {
