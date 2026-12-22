@@ -131,10 +131,10 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 		}
 		if options := i.config.options.PV; options != nil {
 			scope := identity.Scope()
-			pvPublisher, err = pv.New(pv.Config{
+			pvPublisher, err = pv.New(options.configure(familySunSpec, i.config.options.Label, pv.Config{
 				Installation: scope.Installation, Driver: scope.Driver, Instance: scope.Instance, Bridge: scope.Bridge,
-				System: options.System, Endpoint: i.config.options.Label, Freshness: options.Freshness,
-			}, identity)
+				Endpoint: i.config.options.Label,
+			}), identity)
 			if err != nil {
 				return err
 			}
@@ -180,7 +180,7 @@ func (i *sunSpecInstance) startSunSpec(ctx context.Context, session *endpointPub
 		return err
 	}
 	receipt := sunSpecReceipt(snapshot, sourceEpoch, time.Now(), i.access.connectedAt)
-	settings, err := i.sunSpecSettingsSnapshot(snapshot)
+	settings, err := i.nativeSettingsSnapshot(snapshot)
 	if err != nil {
 		return err
 	}
@@ -205,7 +205,22 @@ func (i *sunSpecInstance) sunSpecSettingsSnapshot(snapshot sunspec.ChainSnapshot
 	if len(i.config.options.SunSpecModels) == 0 {
 		return snapshot, nil
 	}
-	plan, err := sunspec.NewListedChainPlan(nil, []uint16{sunSpecBase}, i.config.sunSpecPlan.Limits())
+	return i.replaySunSpecSettings(snapshot, nil)
+}
+
+// nativeSettingsSnapshot returns the chain the native settings owner starts
+// from. That owner walks the chain again for battery models qualified by
+// another revision. A PV block the options did not hold adds no walk: the reads
+// are replayed under the models the owner lists.
+func (i *sunSpecInstance) nativeSettingsSnapshot(snapshot sunspec.ChainSnapshot) (sunspec.ChainSnapshot, error) {
+	if !i.config.options.connectionOnlySunSpec() {
+		return i.sunSpecSettingsSnapshot(snapshot)
+	}
+	return i.replaySunSpecSettings(snapshot, []uint16{123, 124, 802, 803, 804})
+}
+
+func (i *sunSpecInstance) replaySunSpecSettings(snapshot sunspec.ChainSnapshot, models []uint16) (sunspec.ChainSnapshot, error) {
+	plan, err := sunspec.NewListedChainPlan(models, []uint16{sunSpecBase}, i.config.sunSpecPlan.Limits())
 	if err != nil {
 		return sunspec.ChainSnapshot{}, err
 	}
@@ -275,7 +290,7 @@ func (i *sunSpecInstance) publishSunSpec(ctx context.Context, session *endpointP
 		if err != nil {
 			return fmt.Errorf("publish SunSpec PV: %w", err)
 		}
-		if inverter.Resource != "" && i.pvLimits == nil {
+		if inverter.Resource != "" && i.pvLimits == nil && !i.config.options.PV.formed {
 			inverter.Label = i.config.options.Label
 			settings, err := i.sunSpecSettingsSnapshot(snapshot)
 			if err != nil {

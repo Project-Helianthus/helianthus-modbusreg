@@ -188,18 +188,45 @@ The public provider-port documentation is owned by
 This registry owns the implementation. The linked pages describe each
 family-local provider port and its native evidence and admission boundaries.
 
+## Managed endpoint defaults
+
+A `sunspec`, `huawei.smartlogger` or `huawei.sdongle` endpoint publishes PV
+values from its label, family, units and pacing. The driver forms an operand
+that the options leave out. It uses an operand that the options hold as given
+and validates it.
+
+| Family | PV system and inverter anchors | PV freshness |
+| --- | --- | --- |
+| `sunspec`, `sunspec_rtu` | One digest of the Common manufacturer, model and serial | `pv.telemetry.fast.v1` 30 s, retained 300 s; `pv.accumulator.v1` 900 s, retained 86400 s; `pv.status.v1` 60 s, retained 600 s |
+| `huawei.smartlogger`, `huawei.sdongle` | `label/unit` for the system and `label/unit#1` for the inverter | `pv.telemetry.fast.v1` 60 s, retained 300 s, for every value |
+
+An explicit `pv.freshness` applies to every PV value. An explicit `pv.system`
+names the SunSpec PV system or the Huawei plant, and Huawei children then keep
+their instance-key anchors. When the options hold no `pv` block, the driver
+publishes PV values and starts no PV setting owner. A `pv` block, which can be
+empty for these families, starts them.
+
+A battery block without `freshness` takes `policy:gateway-storage-native-receipt`,
+60 s and retained 300 s. This covers `growatt_bms_rs485`, `storage` and
+`huawei_storage`. An omitted battery or system operand stays unset.
+
+`Factory.TransportMetrics` returns the transport event counts of the running
+SmartLogger and S-Dongle instances in Prometheus text format, as
+`helianthus_huawei_transport_events_total` with the labels `family`, `function`
+and `outcome`. It returns an empty string while nothing has been counted.
+
 ## Managed SunSpec RTU
 
 On Linux, use `options.sunspec_rtu` with the managed serial `transport`.
-Set `unit_id` to the inverter's configured station (1–247) and supply
-`pv.system` and `pv.freshness`. The serial transport takes `serial_path`,
-`baud`, `parity`, `stop_bits` and the existing RTU response and quiescence
-timing operands.
+Set `unit_id` to the inverter's configured station (1–247). `pv.system` and
+`pv.freshness` are optional and follow the SunSpec defaults above. The serial
+transport takes `serial_path`, `baud`, `parity`, `stop_bits` and the existing
+RTU response and quiescence timing operands.
 
 The driver claims one port and walks one inverter's SunSpec chain using FC03.
 An optional `sunspec_rtu.pacing.cycle`, expressed in nanoseconds, schedules
 refreshes after startup. With the cycle omitted or zero, acquisition runs
-at startup. Freshness follows `pv.freshness` in both cases. A failed walk
+at startup. Freshness follows the PV policy in both cases. A failed walk
 leaves the previous observation at its original receipt. The native
 diagnostic includes the accepted exchange bytes and register words.
 

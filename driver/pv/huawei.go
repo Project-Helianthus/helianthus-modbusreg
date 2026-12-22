@@ -47,11 +47,7 @@ func (r *run) huawei() error {
 }
 
 func (r *run) plantSystem() (driver.NodeRef, error) {
-	slot := r.p.cfg.System
-	if slot == "" {
-		slot = string(r.p.cfg.Instance)
-	}
-	node, err := r.node(kindSystem, slot, nil)
+	node, err := r.node(kindSystem, r.p.cfg.PlantSlot(), nil)
 	delete(r.out.huaweiChildUnits, node.ID)
 	return node, err
 }
@@ -102,7 +98,11 @@ func (r *run) child(c hw.ProviderCycle, child hw.ProviderChildObservation, logge
 
 // childFacts publishes the typed readings of one admitted child.
 func (r *run) childFacts(c hw.ProviderCycle, unit uint8, facts []hw.SUN2000Fact, logger *driver.NodeRef, identities ...references.Query) error {
-	slot := string(r.p.cfg.Instance) + "/" + strconv.Itoa(int(unit))
+	base := r.p.cfg.ChildSlot
+	if base == "" {
+		base = string(r.p.cfg.Instance)
+	}
+	slot := base + "/" + strconv.Itoa(int(unit))
 	system, err := r.node(kindSystem, slot, nil)
 	if err != nil {
 		return err
