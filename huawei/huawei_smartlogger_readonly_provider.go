@@ -428,7 +428,7 @@ func (r *huaweiCycleRun) identifySmartLoggerChild(child *huaweiChildState) bool 
 	// A routed model that contradicts the listing or is not text withholds the
 	// child before any further read, so a later failed read cannot keep the
 	// old identity.
-	if early := SelectHuaweiSUN2000MonitoringProfile(input); early.Reason() == SUN2000ReasonListingModelConflict ||
+	if early := selectDeclaredHuaweiProfile(input, r.core.enablement.Profiles); early.Reason() == SUN2000ReasonListingModelConflict ||
 		early.Reason() == SUN2000ReasonModelBlockInvalid {
 		return r.bindChildSelection(child, early)
 	}
@@ -437,7 +437,7 @@ func (r *huaweiCycleRun) identifySmartLoggerChild(child *huaweiChildState) bool 
 		return false
 	}
 	input.Identity = identity
-	selection := SelectHuaweiSUN2000MonitoringProfile(input)
+	selection := selectDeclaredHuaweiProfile(input, r.core.enablement.Profiles)
 	return r.bindChildSelection(child, selection)
 }
 

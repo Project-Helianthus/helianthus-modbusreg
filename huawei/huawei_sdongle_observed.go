@@ -145,6 +145,7 @@ type SDongleObservedQualificationInput struct {
 // no authority.
 type SDongleObservedQualificationCard struct {
 	configuredChild uint8
+	declaredModel   string
 }
 
 // NewSDongleObservedQualificationCard returns the stateless card. The
@@ -185,9 +186,20 @@ func (card SDongleObservedQualificationCard) ForChildUnit(unit uint8) SDongleObs
 }
 
 // ChildModel returns the model text the child's model read must carry before
-// its NUL terminator, compared exactly with no prefix or family match.
-func (SDongleObservedQualificationCard) ChildModel() string {
+// its NUL terminator, compared exactly with no prefix or family match: the
+// observed model, or the declared model of a card bound to one.
+func (card SDongleObservedQualificationCard) ChildModel() string {
+	if card.declaredModel != "" {
+		return card.declaredModel
+	}
 	return huaweiSDongleObservedChildModel
+}
+
+// forChildModel returns the card bound to the model of a hand profile that the
+// provider's disposition declares.
+func (card SDongleObservedQualificationCard) forChildModel(model string) SDongleObservedQualificationCard {
+	card.declaredModel = model
+	return card
 }
 
 // ChildVendor returns the vendor object the child's basic identification

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 )
 
@@ -162,10 +163,10 @@ func TestCatalogPowerGroupDecodesSignedQuantities(t *testing.T) {
 }
 
 func TestCatalogDirectCurrentCounterFollowsTheCard(t *testing.T) {
-	for _, card := range []string{"MC", "MA-C00", "MA-V200"} {
+	for _, card := range []string{"MC", "MA-C00", "MA-C20", "MA-V200", "MB02"} {
 		profile := catalogProfileByCard(t, card)
 		step := catalogStepAt(t, profile, 32108)
-		if card != "MA-V200" && (step.Offset != 32106 || step.Quantity != 14) {
+		if (card == "MC" || card == "MA-C00") && (step.Offset != 32106 || step.Quantity != 14) {
 			t.Fatalf("%s energy step %d/%d", card, step.Offset, step.Quantity)
 		}
 		words := make([]uint16, step.Quantity)
@@ -480,4 +481,82 @@ func catalogWantLoss(t *testing.T, losses []ProviderLoss, unit uint8, offset, qu
 		}
 	}
 	t.Fatalf("losses %+v", losses)
+}
+
+// The test varies the address of each of the nine tracker-power rows whose key
+// states no tracker number, and the value at each. It catches a dropped row, a
+// shared identity, an invented tracker number, and a changed scale or unit.
+func TestCatalogTrackerPowerWithoutAChannelNumberKeepsItsAddress(t *testing.T) {
+	profile := catalogProfileByCard(t, "MA-V200")
+	step := catalogStepAt(t, profile, 32324)
+	words := make([]uint16, step.Quantity)
+	for i := 0; i < 9; i++ {
+		catalogPutWide(words, step.Offset, uint16(32324+2*i), int32(70000+i))
+	}
+	reading, err := profile.Decode(3, []SUN2000GroupReading{catalogAnswered(step, words)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 9; i++ {
+		offset := 32324 + 2*i
+		catalogWantSigned(t, reading, profile.IDPrefix(), "mppt_power_"+strconv.Itoa(offset), 0, int64(70000+i), -3, "kW")
+		if _, ok := reading.Fact(profile.IDPrefix()+"mppt_power", i+1); ok {
+			t.Fatalf("tracker number %d invented", i+1)
+		}
+	}
+}
+
+// The test varies each address of the SUN-C81 measurement block and the value
+// at each. It catches a dropped or swapped address, a changed scale, unit or
+// signedness, and a read at 32064 that the card does not document.
+func TestCatalogRelocatedMeasurementsFollowTheCard(t *testing.T) {
+	profile := catalogProfileByCard(t, "SUN-C81")
+	for _, step := range profile.Plan(1) {
+		if step.Offset <= 32064 && 32064 < step.Offset+step.Quantity {
+			t.Fatalf("read at 32064: %d/%d", step.Offset, step.Quantity)
+		}
+	}
+	rows := []struct {
+		offset   uint16
+		name     string
+		wide     bool
+		value    int32
+		exponent int16
+		unit     string
+	}{
+		{32274, "line_voltage_ab", false, 4001, -1, "V"}, {32275, "line_voltage_bc", false, 4002, -1, "V"},
+		{32276, "line_voltage_ca", false, 4003, -1, "V"}, {32277, "phase_voltage_a", false, 2301, -1, "V"},
+		{32278, "phase_voltage_b", false, 2302, -1, "V"}, {32279, "phase_voltage_c", false, 2303, -1, "V"},
+		{32280, "phase_current_a", false, 151, -1, "A"}, {32281, "phase_current_b", false, 152, -1, "A"},
+		{32282, "phase_current_c", false, 153, -1, "A"}, {32283, "frequency", false, 5004, -2, "Hz"},
+		{32284, "power_factor", false, -805, -3, ""}, {32285, "efficiency", false, 9856, -2, "%"},
+		{32286, "internal_temperature", false, -17, -1, "°C"}, {32288, "peak_active_power", true, 90000, -3, "kW"},
+		{32290, "active_power", true, -1500, -3, "kW"}, {32292, "reactive_power", true, -3200, -3, "kVar"},
+		{32294, "input_power", true, 91000, -3, "kW"}, {32323, "insulation_resistance", false, 2007, -3, "MΩ"},
+	}
+	readings := map[uint16]SUN2000GroupReading{}
+	for _, row := range rows {
+		step := catalogStepAt(t, profile, row.offset)
+		reading, ok := readings[step.Offset]
+		if !ok {
+			reading = catalogAnswered(step, make([]uint16, step.Quantity))
+			readings[step.Offset] = reading
+		}
+		if row.wide {
+			catalogPutWide(reading.Words, step.Offset, row.offset, row.value)
+		} else {
+			catalogPutWord(reading.Words, step.Offset, row.offset, uint16(row.value))
+		}
+	}
+	var groups []SUN2000GroupReading
+	for _, reading := range readings {
+		groups = append(groups, reading)
+	}
+	decoded, err := profile.Decode(3, groups)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		catalogWantSigned(t, decoded, profile.IDPrefix(), row.name, 0, int64(row.value), row.exponent, row.unit)
+	}
 }

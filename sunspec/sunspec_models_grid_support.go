@@ -496,7 +496,8 @@ func derTripCurveSunSpecDefinition(revision SchemaRevision, id, length uint16) (
 		return sunSpecModelDefinition{}, fmt.Errorf("SunSpec trip curve length is unsupported")
 	}
 	return sunSpecModelDefinition{
-		key: DecoderKey{ModelID: id, ModelLength: length, SchemaRevision: revision},
+		key:      DecoderKey{ModelID: id, ModelLength: length, SchemaRevision: revision},
+		topology: TopologyNone,
 		layout: func(words []uint16) ([]sunSpecPointDefinition, bool) {
 			return derTripCurvePoints(shape, length, words)
 		},
@@ -512,7 +513,7 @@ func derTripPoint(model uint16, name, field, unit, scale string, pointType Point
 }
 
 func derTripCurvePoints(shape derTripShape, length uint16, words []uint16) ([]sunSpecPointDefinition, bool) {
-	if len(words) != int(length)+2 || len(words) < 9 {
+	if len(words) != int(length)+2 || len(words) < 9 || words[5] == 0xffff || words[6] == 0xffff {
 		return nil, false
 	}
 	pointsPerCurve := uint64(words[5])
