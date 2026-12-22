@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/operation"
 )
@@ -91,6 +92,23 @@ func TestCompletionIdentityFields(t *testing.T) {
 	}
 	if len(confirmed.CompoundExecution.Steps) != 2 || confirmed.CompoundExecution.Steps[1].Point != "readback" {
 		t.Fatalf("readback step: %+v", confirmed.CompoundExecution.Steps)
+	}
+}
+
+func TestWattsStayExact(t *testing.T) {
+	percent, bound := sunspec.Decimal{Coefficient: 501, Exponent: -1}, sunspec.Decimal{Coefficient: 4600}
+	if got, ok := wattsProduct(percent, bound); !ok || got != (semreg.Decimal{Coefficient: "23046", Exponent10: -1}) {
+		t.Errorf("50.1 %% of 4600 W is %+v", got)
+	}
+	if got, ok := wattsProduct(sunspec.Decimal{Coefficient: 1, Exponent: -10}, sunspec.Decimal{Coefficient: 1, Exponent: -10}); ok || got != (semreg.Decimal{}) {
+		t.Errorf("a product finer than a decimal is %+v", got)
+	}
+	if got := nativeDecimal(sunspec.Decimal{Coefficient: 46005, Exponent: -1}); got != (semreg.Decimal{Coefficient: "46005", Exponent10: -1}) {
+		t.Errorf("a rating of 4600.5 W is %+v", got)
+	}
+	whole, tenths := semreg.Decimal{Coefficient: "2304"}, semreg.Decimal{Coefficient: "23046", Exponent10: -1}
+	if sameDecimal(whole, tenths) || !sameDecimal(tenths, semreg.Decimal{Coefficient: "230460", Exponent10: -2}) {
+		t.Error("watts compare without their fraction")
 	}
 }
 
