@@ -634,9 +634,11 @@ func TestFactoryChargerPublishesThePauseReadback(t *testing.T) {
 func replayChargerPause(t *testing.T, fixture chargerFeed, generation int) {
 	t.Helper()
 	peer, serialPath := openReplayPTY(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// This bounds a replay that hangs; each step below waits for its own event.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if err := peer.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	deadline, _ := ctx.Deadline()
+	if err := peer.SetReadDeadline(deadline); err != nil {
 		t.Fatal(err)
 	}
 	const node byte = 16
@@ -700,12 +702,8 @@ func chargerFeedConfig(t *testing.T, path string, node byte) contract.Config {
 
 func serveChargerFeed(ctx context.Context, peer *os.File, exchanges []rtuExchange, position *atomic.Int32) error {
 	// Let the factory configure the pseudo-terminal in raw mode before the station sends its probe.
-	timer := time.NewTimer(100 * time.Millisecond)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
+	if err := awaitReplayPTYRaw(ctx, peer); err != nil {
+		return err
 	}
 	if _, err := peer.Write([]byte("TESLA\x00")); err != nil {
 		return err

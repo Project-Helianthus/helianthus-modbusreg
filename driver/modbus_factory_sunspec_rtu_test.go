@@ -459,8 +459,7 @@ func (f sunSpecRTUHostFactory) Construct(ctx context.Context, plan semdriver.Ins
 }
 
 func TestManagedSunSpecRTUHostPublication(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	cfg := sunSpecRTUTestConfig("/dev/synthetic-sunspec")
 	ep := &sunSpecRTUTestEndpoint{generation: 1, image: sunSpecRTUImage(t, 103, 123.4, true)}
 	started := make(chan startObservation, 1)
@@ -472,7 +471,7 @@ func TestManagedSunSpecRTUHostPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		if err := host.Close(ctx); err != nil {
+		if err := host.Close(context.Background()); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -493,7 +492,7 @@ func TestManagedSunSpecRTUHostPublication(t *testing.T) {
 	}
 	capture := func() (semreg.FactCandidate, map[semreg.CandidateID]semreg.FactCandidate) {
 		t.Helper()
-		cut, err := start.session.SemanticInput().Capture(ctx, semdriver.Filter{})
+		cut, err := start.session.SemanticInput().Capture(managedStepContext(t), semdriver.Filter{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -518,7 +517,7 @@ func TestManagedSunSpecRTUHostPublication(t *testing.T) {
 	}
 	first, before := capture()
 	ep.image = sunSpecRTUImage(t, 103, 234.5, false)
-	if err := start.instance.(*sunSpecRTUInstance).refresh(ctx); err != nil {
+	if err := start.instance.(*sunSpecRTUInstance).refresh(managedStepContext(t)); err != nil {
 		t.Fatal(err)
 	}
 	second, after := capture()

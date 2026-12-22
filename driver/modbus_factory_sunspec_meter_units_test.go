@@ -12,7 +12,6 @@ import (
 	"net"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -92,8 +91,7 @@ func TestManagedSunSpecExternalMeterAcquisition(t *testing.T) {
 		{"GEN24 floating-point meter", 200, 213, "unrepresentable", []string{"missing", "wrong unit"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-			defer cancel()
+			ctx := managedStepContext(t)
 			listener := mixedReplayListener(t)
 			inverter := sunSpecStorageTestImage(t)[:207]
 			inverter[205], inverter[206] = 0xffff, 0
