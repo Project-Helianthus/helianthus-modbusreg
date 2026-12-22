@@ -130,7 +130,7 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 		if err := charger.Start(ctx, session); err != nil {
 			return err
 		}
-		return i.registerPersistentCurrent(ctx, session, charger)
+		return i.registerChargerMethods(ctx, session, charger)
 	}
 	writer, err := write.NewWriter(write.Config{
 		Reader: charger, Publication: charger.Publication(),
@@ -147,7 +147,7 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 	if err := charger.StartWithSetting(ctx, session, writer.Start); err != nil {
 		return err
 	}
-	return i.registerPersistentCurrent(ctx, session, charger)
+	return i.registerChargerMethods(ctx, session, charger)
 }
 
 func (i *gen3Instance) TerminalFailure() <-chan struct{} {

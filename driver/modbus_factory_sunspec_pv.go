@@ -162,6 +162,7 @@ func (g tcpPublicationGraph) fillBatch(batch *semreg.PublicationBatch, stamp sem
 		})
 	}
 	g.fillFacts(batch, stamp)
+	g.fillServices(batch, stamp, origin)
 
 	slices.SortFunc(batch.ResourceUpserts, func(a, b semreg.Resource) int { return strings.Compare(string(a.ResourceID), string(b.ResourceID)) })
 	slices.SortFunc(batch.BindingUpserts, func(a, b semreg.NativeBinding) int { return strings.Compare(string(a.BindingID), string(b.BindingID)) })
@@ -264,6 +265,7 @@ func (s *endpointPublicationSession) updateGraph(batch *semreg.PublicationBatch)
 	batch.IdentityLinkUpserts = slices.DeleteFunc(batch.IdentityLinkUpserts, func(item semreg.IdentityLink) bool {
 		return s.bindings[item.BindingID]
 	})
+	s.updateServices(batch)
 	revisions := make(map[semreg.CandidateID]semreg.Uint64, len(batch.FactUpserts))
 	for idx := range batch.FactUpserts {
 		fact := &batch.FactUpserts[idx]
@@ -296,4 +298,5 @@ func (s *endpointPublicationSession) rememberGraph(batch semreg.PublicationBatch
 	for _, fact := range batch.FactUpserts {
 		s.facts[fact.CandidateID] = fact.Revision
 	}
+	s.rememberServices(batch)
 }

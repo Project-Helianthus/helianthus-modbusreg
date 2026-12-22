@@ -191,6 +191,7 @@ func TestManagedEMMAPublishesQualifiedSiteFactsFromTCP(t *testing.T) {
 	}()
 	session := &recordingTCPTestSession{
 		growattTestSession: growattTestSession{instance: "emma-a", members: map[string]semdriver.NativeReader{}},
+		methods:            map[semdriver.MemberID]semdriver.NativeMethod{},
 	}
 	if err := instance.Start(ctx, session); err != nil {
 		t.Fatal(err)

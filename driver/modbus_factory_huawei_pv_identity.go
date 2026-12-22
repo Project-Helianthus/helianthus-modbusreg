@@ -13,8 +13,18 @@ import (
 type huaweiPVChild struct {
 	incarnation uint64
 	withdrawn   bool
+	inverter    semreg.ResourceID
+	withheld    []semreg.ResourceID
 	links       map[semreg.NativeBindingID]semreg.IdentityLink
 	facts       map[semreg.CandidateID]bool
+}
+
+func (c huaweiPVChild) resources() []semreg.ResourceID {
+	var out []semreg.ResourceID
+	for _, link := range c.links {
+		out = append(out, *link.Resource)
+	}
+	return out
 }
 
 type huaweiPVChildren map[uint8]huaweiPVChild
@@ -25,13 +35,14 @@ type huaweiPVChildPlan struct {
 	units        map[semreg.ResourceID]uint8
 	incarnations map[semreg.ResourceID]uint64
 	withheld     map[semreg.ResourceID]bool
+	inverters    map[uint8]semreg.ResourceID
 }
 
 func planHuaweiPVChildren(previous huaweiPVChildren, cycle huawei.ProviderCycle, units map[semreg.ResourceID]uint8) huaweiPVChildPlan {
 	plan := huaweiPVChildPlan{
 		committed: make(huaweiPVChildren), withdraw: make(huaweiPVChildren),
 		units: units, incarnations: make(map[semreg.ResourceID]uint64),
-		withheld: make(map[semreg.ResourceID]bool),
+		withheld: make(map[semreg.ResourceID]bool), inverters: make(map[uint8]semreg.ResourceID),
 	}
 	for unit, child := range previous {
 		child.links = maps.Clone(child.links)
@@ -46,7 +57,9 @@ func planHuaweiPVChildren(previous huaweiPVChildren, cycle huawei.ProviderCycle,
 			(native.Reason == huawei.ProviderReasonIdentityMismatch || native.Reason == huawei.ProviderReasonNotListed):
 			if ok && !prior.withdrawn {
 				plan.withdraw[unit] = prior
-				plan.committed[unit] = huaweiPVChild{incarnation: prior.incarnation + 1, withdrawn: true}
+				plan.committed[unit] = huaweiPVChild{
+					incarnation: prior.incarnation + 1, withdrawn: true, inverter: prior.inverter, withheld: prior.resources(),
+				}
 			}
 		case cycle.Outcome == huawei.ProviderCycleComplete && native.Evidence == huawei.ProviderEvidenceCurrent:
 			if !ok || prior.withdrawn {
@@ -82,6 +95,10 @@ func (p huaweiPVChildPlan) updateBatch(batch *semreg.PublicationBatch) {
 	for unit, child := range p.committed {
 		for id := range child.links {
 			bindings[id] = unit
+		}
+		if id := p.inverters[unit]; id != "" && len(child.links) != 0 {
+			child.inverter = id
+			p.committed[unit] = child
 		}
 	}
 	for _, candidate := range batch.FactUpserts {

@@ -41,6 +41,22 @@ type huaweiInstance struct {
 	mu            sync.Mutex
 	access        *tcpRegisterAccess
 	closeErr      error
+	calls         nativeCalls
+	status        huaweiStatusRecord
+}
+
+// sharedHuaweiSession is a provider session on a connection that native
+// register reads also use and may replace.
+type sharedHuaweiSession struct{ *huaweiProviderSession }
+
+func (s sharedHuaweiSession) Close() (err error) {
+	s.access.held(func() { err = s.huaweiProviderSession.Close() })
+	return err
+}
+
+func openHuaweiProviderSession(access *tcpRegisterAccess) (session *huaweiProviderSession) {
+	access.held(func() { session = newHuaweiProviderSession(access) })
+	return session
 }
 
 type huaweiPublishers struct {
@@ -101,8 +117,8 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 	access.instanceFence = &i.fenced
 	i.access = access
 	i.config.events.start()
-	read := newHuaweiProviderSession(access)
-	if err := i.provider.Start(read); err != nil {
+	read := openHuaweiProviderSession(access)
+	if err := i.provider.Start(sharedHuaweiSession{read}); err != nil {
 		return errors.Join(err, i.close(ctx))
 	}
 	if pacing := i.config.options.Pacing; pacing != nil && pacing.Cycle > 0 {
@@ -115,6 +131,9 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 	if err := i.observeHuawei(ctx, session.Native(), publishers, read); err != nil {
 		return errors.Join(err, i.close(ctx))
 	}
+	if err := i.registerNativeMethods(session.Native(), publishers); err != nil {
+		return errors.Join(err, i.close(ctx))
+	}
 	if pacing := i.config.options.Pacing; pacing != nil {
 		var ready func() time.Time
 		if provider, ok := i.provider.(interface{ NextRefreshAt() time.Time }); ok {
@@ -122,17 +141,23 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 		}
 		i.poll = startTCPPoll(pacing.Cycle, first, &i.fenced, ready, func(ctx context.Context) {
 			read = i.recoverHuawei(ctx, read)
-			if read != nil {
-				_ = i.observeHuawei(ctx, session.Native(), publishers, read)
+			if read == nil {
+				i.status.fail(huaweiReconnectFailed)
+				return
 			}
+			_ = i.observeHuawei(ctx, session.Native(), publishers, read)
 		})
 	}
 	return nil
 }
 
 func (i *huaweiInstance) recoverHuawei(ctx context.Context, read *huaweiProviderSession) *huaweiProviderSession {
-	if read != nil && !i.access.endpoint.Snapshot().ReconnectRequired && read.connection == i.access.connection {
-		return read
+	if read != nil && !i.access.endpoint.Snapshot().ReconnectRequired {
+		current := false
+		i.access.held(func() { current = read.connection == i.access.connection })
+		if current {
+			return read
+		}
 	}
 	i.latest.Store(nil)
 	if err := i.access.reconnect(ctx, i.config.tcp.DialTimeout); err != nil {
@@ -144,8 +169,8 @@ func (i *huaweiInstance) recoverHuawei(ctx context.Context, read *huaweiProvider
 	if !ok {
 		return nil
 	}
-	next := newHuaweiProviderSession(i.access)
-	if err := provider.Reconnect(next); err != nil {
+	next := openHuaweiProviderSession(i.access)
+	if err := provider.Reconnect(sharedHuaweiSession{next}); err != nil {
 		return nil
 	}
 	return next
@@ -156,13 +181,16 @@ func (i *huaweiInstance) observeHuawei(ctx context.Context, native semdriver.Nat
 	cycle, err := i.provider.Refresh(ctx)
 	if err != nil {
 		i.latest.Store(nil)
+		i.status.fail(huaweiRefreshFailed)
 		return err
 	}
 	i.latest.Store(&cycle)
-	if err := registerHuaweiCycle(native, cycle); err != nil {
-		return err
+	err = registerHuaweiCycle(native, cycle)
+	if err == nil {
+		err = i.publishCycle(ctx, out, cycle, read.evidence)
 	}
-	return i.publishCycle(ctx, out, cycle, read.evidence)
+	i.status.record(cycle, out.session, err)
+	return err
 }
 
 func (i *huaweiInstance) makePublishers(session semdriver.Session) (huaweiPublishers, error) {
@@ -206,7 +234,10 @@ func (i *huaweiInstance) makePublishers(session semdriver.Session) (huaweiPublis
 	return publishers, err
 }
 
-func (i *huaweiInstance) FenceWithdrawal() { i.fenced.Store(true) }
+func (i *huaweiInstance) FenceWithdrawal() {
+	i.fenced.Store(true)
+	i.calls.end()
+}
 
 func (i *huaweiInstance) Stop(ctx context.Context) semdriver.CloseReport {
 	i.FenceWithdrawal()
@@ -222,6 +253,7 @@ func (i *huaweiInstance) Stop(ctx context.Context) semdriver.CloseReport {
 func (i *huaweiInstance) close(ctx context.Context) error {
 	if i.access != nil {
 		i.FenceWithdrawal()
+		i.calls.drain()
 		for _, owner := range i.active {
 			i.closeErr = errors.Join(i.closeErr, owner.Stop(ctx).Err)
 		}
@@ -314,6 +346,11 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 		}
 	}
 	children := planHuaweiPVChildren(session.huaweiPVChildren, cycle, units)
+	for _, node := range publication.Nodes {
+		if unit := units[node.Ref.ID]; unit != 0 && node.Key.Kind == "resource.inverter" {
+			children.inverters[unit] = node.Ref.ID
+		}
+	}
 	if len(publication.Nodes) == 0 && len(children.withdraw) == 0 {
 		return nil, nil
 	}
@@ -340,6 +377,7 @@ func publishHuaweiPV(ctx context.Context, session *endpointPublicationSession, o
 		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
 		batch.FactUpserts = preserveHuaweiPVReceipts(batch.FactUpserts, session.huaweiPVReceipts, cycle.Generation)
 		session.updateGraph(batch)
+		session.suspendServices(batch, children.withdraw)
 		children.updateBatch(batch)
 	})
 	if err != nil {

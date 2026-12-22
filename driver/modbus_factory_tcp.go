@@ -70,6 +70,13 @@ func (a *tcpRegisterAccess) acquire(ctx context.Context) error {
 	return nil
 }
 
+// held runs f while no request or reconnect uses the connection.
+func (a *tcpRegisterAccess) held(f func()) {
+	a.run <- struct{}{}
+	defer func() { <-a.run }()
+	f()
+}
+
 func (a *tcpRegisterAccess) release() {
 	a.completedAt = time.Now()
 	<-a.run

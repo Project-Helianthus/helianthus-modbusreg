@@ -33,6 +33,9 @@ type sunSpecInstance struct {
 	poll          *tcpPoll
 	refresh       func(context.Context)
 	closeErr      error
+	calls         nativeCalls
+	cycle         uint64
+	observations  sunSpecObservations
 }
 
 type endpointPublicationSession struct {
@@ -41,6 +44,7 @@ type endpointPublicationSession struct {
 	sunSpecRevision  sunspec.SchemaRevision
 	bindings         map[semreg.NativeBindingID]bool
 	facts            map[semreg.CandidateID]semreg.Uint64
+	services         map[semreg.ServiceInstanceID]publishedPVService
 	huaweiPVReceipts map[semreg.CandidateID]huaweiPVReceipt
 	huaweiPVChildren huaweiPVChildren
 }
@@ -159,6 +163,10 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 			Unit: i.config.options.Units[0], Label: i.config.options.Label, Base: sunSpecBase,
 		}},
 	})
+	if err := i.registerNativeMethods(session.Native()); err != nil {
+		i.FenceWithdrawal()
+		return errors.Join(err, i.close(ctx))
+	}
 	if sourceEpoch == "" {
 		if startErr := i.writer.Start(ctx, session); startErr != nil {
 			err = fmt.Errorf("start SunSpec native settings: %w", startErr)
@@ -175,7 +183,7 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 
 func (i *sunSpecInstance) startSunSpec(ctx context.Context, session *endpointPublicationSession, store *storage.Publisher, solar *pv.Publisher, meters *meter.Publisher, sourceEpoch string) error {
 	first := time.Now()
-	snapshot, err := i.access.sunSpecChain(ctx, i.config.options.Units[0], 1)
+	snapshot, err := i.acquireSunSpec(ctx)
 	if err != nil {
 		return err
 	}
@@ -259,13 +267,19 @@ func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session *endpointP
 	if err := i.access.reconnect(ctx, i.config.tcp.DialTimeout); err != nil {
 		return err
 	}
-	unit := i.config.options.Units[0]
-	snapshot, err := i.access.sunSpecChain(ctx, unit, 1)
+	snapshot, err := i.acquireSunSpec(ctx)
 	if err != nil {
 		return err
 	}
 	receipt := sunSpecReceipt(snapshot, sourceEpoch, time.Now(), i.access.connectedAt)
 	return i.publishSunSpec(ctx, session, store, solar, meters, sourceEpoch, snapshot, receipt)
+}
+
+// acquireSunSpec reads one chain. Each acquisition has its own cycle, which
+// identifies its sample.
+func (i *sunSpecInstance) acquireSunSpec(ctx context.Context) (sunspec.ChainSnapshot, error) {
+	i.cycle++
+	return i.access.sunSpecChain(ctx, i.config.options.Units[0], i.cycle)
 }
 
 func (i *sunSpecInstance) publishSunSpec(ctx context.Context, session *endpointPublicationSession, store *storage.Publisher, solar *pv.Publisher, meters *meter.Publisher, sourceEpoch string, snapshot sunspec.ChainSnapshot, receipt storage.Receipt) error {
@@ -302,6 +316,7 @@ func (i *sunSpecInstance) publishSunSpec(ctx context.Context, session *endpointP
 			}
 		}
 	}
+	i.observations.retain(snapshot, receipt, session.source)
 	return i.publishExternalSunSpecMeters(ctx, session, meters, sourceEpoch)
 }
 
@@ -354,7 +369,10 @@ func publishSunSpecStorage(ctx context.Context, registry semdriver.NativeRegistr
 	return registerStorageMembers(registry, "native.sunspec.storage.observation", publisher)
 }
 
-func (i *sunSpecInstance) FenceWithdrawal() { i.fenced.Store(true) }
+func (i *sunSpecInstance) FenceWithdrawal() {
+	i.fenced.Store(true)
+	i.calls.end()
+}
 
 func (i *sunSpecInstance) Stop(ctx context.Context) semdriver.CloseReport {
 	i.FenceWithdrawal()
@@ -381,6 +399,7 @@ func (i *sunSpecInstance) close(ctx context.Context) error {
 		i.writer = nil
 	}
 	if i.access != nil {
+		i.calls.drain()
 		i.closeErr = i.access.endpoint.Close()
 		i.access = nil
 	}

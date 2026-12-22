@@ -52,7 +52,10 @@ func TestManagedDonglePublishesQualifiedChildThroughTCP(t *testing.T) {
 		defer func() { _ = peer.Close() }()
 		served <- serveHuaweiExchanges(peer, replay)
 	}()
-	session := &recordingTCPTestSession{growattTestSession: growattTestSession{instance: "dongle-east", members: map[string]semdriver.NativeReader{}}}
+	session := &recordingTCPTestSession{
+		growattTestSession: growattTestSession{instance: "dongle-east", members: map[string]semdriver.NativeReader{}},
+		methods:            map[semdriver.MemberID]semdriver.NativeMethod{},
+	}
 	if err := instance.Start(ctx, session); err != nil {
 		select {
 		case wire := <-served:
