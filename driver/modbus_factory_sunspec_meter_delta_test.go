@@ -1,10 +1,8 @@
 package driver
 
 import (
-	"context"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -37,8 +35,7 @@ func TestManagedSunSpecDeltaMeterPublishesLinePairsWithoutNeutral(t *testing.T) 
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
+			ctx := managedStepContext(t)
 			reg := sunspecfixture.Registry(t)
 			inverterCommon := sunspecfixture.CommonWords(t, reg, "Fronius", "GEN24", "synthetic-next")
 			inverter := append([]uint16{0x5375, 0x6e53}, inverterCommon...)

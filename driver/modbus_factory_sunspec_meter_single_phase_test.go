@@ -1,12 +1,10 @@
 package driver
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -22,8 +20,7 @@ func TestManagedSunSpecSinglePhaseMeterAllowsUnavailableVoltage(t *testing.T) {
 		{name: "211 rejects missing A current", missingAphAOn: 208},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
+			ctx := managedStepContext(t)
 			reg := sunspecfixture.Registry(t)
 			walks := []meterReadWalk{{1, sunSpecRTUImage(t, 103, 1400, false)}}
 			meters := singlePhaseMeterFixtures()

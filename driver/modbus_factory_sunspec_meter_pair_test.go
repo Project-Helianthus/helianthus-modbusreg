@@ -10,7 +10,6 @@ import (
 	"net"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/meter"
 	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
@@ -18,8 +17,7 @@ import (
 )
 
 func TestManagedSunSpecMeterPairIsolatesPhaseRolesAndFailedRefresh(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	reg := sunspecfixture.Registry(t)
 	inverter := sunSpecRTUImage(t, 103, 123.4, false)
 	common := sunspecfixture.CommonWords(t, reg, "Fronius", "Meter", "")

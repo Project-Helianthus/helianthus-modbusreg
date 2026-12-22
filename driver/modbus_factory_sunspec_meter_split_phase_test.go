@@ -1,12 +1,10 @@
 package driver
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -35,8 +33,7 @@ func TestManagedSunSpecSplitPhaseMeterQualification(t *testing.T) {
 		{name: "212 length 123 rejected", unit: floatUnit, shortLength: true, rejected: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
+			ctx := managedStepContext(t)
 			reg := sunspecfixture.Registry(t)
 			image := func(label string, body []uint16) []uint16 {
 				common := sunspecfixture.CommonWords(t, reg, "Synthetic instrumentation", label, "")
