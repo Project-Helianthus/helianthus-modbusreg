@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
@@ -228,7 +229,16 @@ func (SUN2000CapabilitySelection) AutomaticRequestCount() int { return 0 }
 // providers read the identifier, the software text and the firmware text at
 // child admission and pass them here.
 func SelectHuaweiSUN2000MonitoringProfile(input SUN2000CapabilityInput) SUN2000CapabilitySelection {
+	return selectDeclaredHuaweiProfile(input, nil)
+}
+
+// selectDeclaredHuaweiProfile is the selection of a provider whose
+// disposition declares the named hand profiles, on either gateway path.
+func selectDeclaredHuaweiProfile(input SUN2000CapabilityInput, declared []string) SUN2000CapabilitySelection {
 	profiles := SUN2000MonitoringProfiles()
+	for index := range profiles {
+		profiles[index] = huaweiProfileOnPath(profiles[index], input, declared)
+	}
 	selection := SUN2000CapabilitySelection{
 		outcome:     SUN2000InsufficientEvidence,
 		reason:      SUN2000ReasonNoGatewayIdentity,
@@ -281,6 +291,22 @@ func SelectHuaweiSUN2000MonitoringProfile(input SUN2000CapabilityInput) SUN2000C
 	return selection
 }
 
+// huaweiProfileOnPath binds a declared hand profile to the gateway path
+// whose evidence the input carries. An undeclared profile stays on its own
+// path, and so does every profile when the input carries both or neither.
+func huaweiProfileOnPath(profile SUN2000MonitoringProfile, input SUN2000CapabilityInput, declared []string) SUN2000MonitoringProfile {
+	if !slices.Contains(declared, profile.id) {
+		return profile
+	}
+	switch {
+	case input.SmartLogger != nil && input.SDongle == nil:
+		profile.identityCard, profile.gatewayClass = SmartLoggerObservedQualificationCardID, SmartLoggerCanonicalClass
+	case input.SDongle != nil && input.SmartLogger == nil:
+		profile.identityCard, profile.gatewayClass = SDongleObservedQualificationCardID, SDongleCanonicalClass
+	}
+	return profile
+}
+
 func evaluateHuaweiSUN2000Profile(profile SUN2000MonitoringProfile, input SUN2000CapabilityInput) SUN2000ProfileEvaluation {
 	result := func(outcome SUN2000CapabilityOutcome, reason SUN2000CapabilityReason) SUN2000ProfileEvaluation {
 		return SUN2000ProfileEvaluation{profileID: profile.id, outcome: outcome, reason: reason}
@@ -318,7 +344,7 @@ func evaluateHuaweiSUN2000Profile(profile SUN2000MonitoringProfile, input SUN200
 		if input.SDongle.Child.UnitID == huaweiSDongleObservedGatewayUnit {
 			return insufficient(SUN2000ReasonUnitNotRouted)
 		}
-		card := NewSDongleObservedQualificationCard().ForChildUnit(input.SDongle.Child.UnitID)
+		card := NewSDongleObservedQualificationCard().ForChildUnit(input.SDongle.Child.UnitID).forChildModel(profile.model)
 		gateway := card.Evaluate(*input.SDongle)
 		if !gateway.IdentityMatched() || !gateway.QualificationTestReady() {
 			return insufficient(SUN2000ReasonGatewayIdentityRejected)
