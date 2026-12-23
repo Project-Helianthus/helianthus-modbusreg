@@ -384,7 +384,7 @@ func (p *Publisher) unmapped(pl *plan, battery int, facts huaweiFacts, consumed 
 // pack power word with no stated sign, stays in the namespace.
 func (p *Publisher) unitPower(pl *plan, node int, facts huaweiFacts, offset uint16, local string) error {
 	r, f, ok := facts.value(offset)
-	if !ok || r.Sign() == 0 || f.Retained {
+	if !ok || f.Retained {
 		return nil
 	}
 	if f.PowerSign == hw.PowerPositiveCharging && f.Unit == "W" {

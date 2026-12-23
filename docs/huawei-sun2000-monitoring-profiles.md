@@ -235,9 +235,10 @@ standalone hand profiles.
 Catalogue plans include [storage groups](luna-optional-state-reducer.md#battery-values-on-the-provider-cycle)
 where the card defines them. The provider augments a bound hand profile with
 the selected card’s storage decoder without changing the standalone hand
-observer. Uncovered storage words remain native; a zero battery field is not
-published as a state of charge, power or energy. Neither a decoded value nor a
-successful read establishes presence or admits a standalone LUNA2000 profile.
+observer. Uncovered storage words remain native; a zero battery field is a value
+only beside a [running state of its storage unit](luna-optional-state-reducer.md#battery-values-on-the-provider-cycle)
+read in the same cycle. Neither a decoded value nor a successful read admits a
+standalone LUNA2000 profile.
 Meter values are separate from the inverter catalogue profiles.
 
 ## Observer and retention

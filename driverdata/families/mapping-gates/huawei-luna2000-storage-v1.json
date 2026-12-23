@@ -402,7 +402,7 @@
     },
     "storage.reason.zero_word_is_not_a_battery_value": {
       "loss_kind": "provenance",
-      "description": "a zero word in a battery group, in a battery power field or in the rated storage capacity word is never a value of zero, and battery presence is never decided from it; a state of charge word of zero and a lifetime counter word of zero are values",
+      "description": "a zero plant battery power word or rated storage capacity word is no value of zero, and a registry battery group answered with zero words only is no value unless the running state word of the storage unit says that a battery is there; a state of charge word of zero and a lifetime counter word of zero are values",
       "reversible": true
     },
     "storage.reason.battery_group_exception_no_negation": {

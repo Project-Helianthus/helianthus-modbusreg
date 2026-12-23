@@ -115,9 +115,8 @@ func (p huaweiBatteryPlan) fact(field catalogField, groups []SUN2000GroupReading
 	}
 	fact.Cycle, fact.Retained = group.Cycle, group.Retained
 	raw, ok := catalogDecodeWord(field, words)
-	// With no native presence rule, a zero field is not a current value.
-	// Neither a nonzero field nor any running state changes presence.
-	if !ok || raw == 0 {
+	// The battery offsets also answer zero where there is no battery.
+	if !ok || raw == 0 && !huaweiBatteryZeroIsValue(field.offset, group.Cycle, groups) {
 		return fact
 	}
 	if labels := p.states[field.offset]; labels != nil {
@@ -132,6 +131,66 @@ func (p huaweiBatteryPlan) fact(field catalogField, groups []SUN2000GroupReading
 	}
 	fact.Availability, fact.Grade = FactValue, GradeHypothesis
 	return fact
+}
+
+// huaweiBatteryZeroIsValue reports whether a zero word at a battery offset is
+// a value: the running state of its storage unit, read in the same cycle, says
+// that a battery is there. A system word needs one of the two units, and a pack
+// word also needs a word of that pack that is not zero.
+func huaweiBatteryZeroIsValue(offset uint16, cycle uint64, groups []SUN2000GroupReading) bool {
+	unit, pack := huaweiBatteryPosition(offset)
+	switch {
+	case unit == 0:
+		return huaweiStorageUnitRunning(1, cycle, groups) || huaweiStorageUnitRunning(2, cycle, groups)
+	case !huaweiStorageUnitRunning(unit, cycle, groups):
+		return false
+	case pack == 0:
+		return true
+	}
+	for _, group := range groups {
+		if group.Outcome != SUN2000GroupAnswered || group.Cycle != cycle {
+			continue
+		}
+		for index, word := range group.Words {
+			u, p := huaweiBatteryPosition(group.Offset + uint16(index))
+			if word != 0 && u == unit && p == pack {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// huaweiBatteryPosition returns the storage unit of a battery offset, 0 for a
+// system word, and the pack of the unit, 0 for a word of no pack.
+func huaweiBatteryPosition(offset uint16) (unit, pack int) {
+	var index int
+	switch {
+	case offset >= 38452:
+		index = int(offset-38452) / 2
+	case offset >= 38200:
+		index = int(offset-38200) / 42
+	case offset >= 37920:
+		index = int(offset - 37920)
+	case offset >= 37758 || offset >= 37046 && offset <= 37065:
+		return 0, 0
+	case offset >= 37741:
+		return 2, 0
+	default:
+		return 1, 0
+	}
+	return index/3 + 1, index%3 + 1
+}
+
+// huaweiStorageUnitRunning reports whether the running-state word of a storage
+// unit was read in the cycle and is not zero, which is offline.
+func huaweiStorageUnitRunning(unit int, cycle uint64, groups []SUN2000GroupReading) bool {
+	state := catalogField{offset: 37000}
+	if unit == 2 {
+		state.offset = 37741
+	}
+	group, words, ok := catalogFieldWords(state, groups)
+	return ok && group.Cycle == cycle && words[0] != 0
 }
 
 func huaweiBatteryPlanFor(decision *SUN2000CatalogDecision) huaweiBatteryPlan {

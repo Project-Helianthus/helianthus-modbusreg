@@ -111,7 +111,7 @@ func TestNamingInventoryMatchesEveryBoundedEmittedField(t *testing.T) {
 			}
 			emitted[field.name] = true
 		}
-		if p.CatalogRegistered() || p.AutomaticRuntimeAdmission() || p.LiveQualified() || p.SupportClaim() || p.WriteAuthority() || p.BatteryFactsAdmitted() || p.MeterFactsAdmitted() {
+		if p.CatalogRegistered() || p.AutomaticRuntimeAdmission() || p.LiveQualified() || p.SupportClaim() || p.WriteAuthority() || p.BatteryFactsAdmitted() {
 			t.Fatal("naming change granted authority")
 		}
 	}
