@@ -141,7 +141,8 @@ func TestSetterCapabilityAgreesWithTheNativeQualificationOfTheBuild(t *testing.T
 				}
 			}
 			unpublished := reader.UnpublishedCapabilities()
-			if len(unpublished) != 1 || unpublished[0].Capability != SetAllocated.Capability || unpublished[0].Reason == "" {
+			if len(unpublished) != 2 || unpublished[0].Capability != SetAllocated.Capability || unpublished[0].Reason == "" ||
+				unpublished[1].Capability != SetSupply.Capability || unpublished[1].Reason != unpublished[0].Reason {
 				t.Fatalf("unpublished capabilities %+v", unpublished)
 			}
 			if got, want := unpublished[0].Reason == ReasonSetterOwnerUnavailable, tc.want; got != want {

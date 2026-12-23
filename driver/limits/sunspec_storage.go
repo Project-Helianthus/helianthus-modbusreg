@@ -69,24 +69,19 @@ type storageOwner struct {
 }
 
 type storagePrepared struct {
-	owner      storageOwner
-	local      driver.SettingRoute
-	constraint semreg.Decimal
-	batteryID  semreg.ResourceID
+	owner     storageOwner
+	local     driver.SettingRoute
+	batteryID semreg.ResourceID
 }
 
 type storageBounds struct {
-	ordinal     uint32
-	charge      sunspec.Decimal
-	discharge   sunspec.Decimal
-	rate        powerGrid
-	separate    bool
-	mode        uint16
-	modeKnown   bool
-	chargePct   sunspec.Decimal
-	disPct      sunspec.Decimal
-	chargePctOK bool
-	disPctOK    bool
+	ordinal   uint32
+	charge    sunspec.Decimal
+	discharge sunspec.Decimal
+	rate      powerGrid
+	separate  bool
+	mode      uint16
+	modeKnown bool
 }
 
 // SunSpecStorage is the setting owner of the model 124 charge and discharge limits while it runs.
@@ -208,7 +203,7 @@ func (f *SunSpecStorage) prepare(snap sunspec.ChainSnapshot, battery Battery, ro
 		}
 		ready = append(ready, storagePrepared{
 			owner: storageOwner{battery: battery, iface: iface, direction: op.direction, argument: op.argument, rateField: op.rate, bit: op.bit},
-			local: route, constraint: storageConstraint(op, bounds), batteryID: batteryID,
+			local: route, batteryID: batteryID,
 		})
 	}
 	return ready, nil
@@ -221,28 +216,17 @@ type storageOpSpec struct {
 	bit          uint16
 	rate, path   string
 	bound        sunspec.Decimal
-	pct          sunspec.Decimal
-	pctOK        bool
 }
 
 func storageOps(b storageBounds) []storageOpSpec {
 	var ops []storageOpSpec
 	if b.charge.Coefficient > 0 {
-		ops = append(ops, storageOpSpec{id: opChargeLimit, argument: argChargeLimit, capability: "capability:sunspec-storage:charge:", direction: sunspec.StorageCharge, bit: storageChargeBit, rate: fieldStorCharge, path: "sunspec.storage.charge_limit.", bound: b.charge, pct: b.chargePct, pctOK: b.chargePctOK})
+		ops = append(ops, storageOpSpec{id: opChargeLimit, argument: argChargeLimit, capability: "capability:sunspec-storage:charge:", direction: sunspec.StorageCharge, bit: storageChargeBit, rate: fieldStorCharge, path: "sunspec.storage.charge_limit.", bound: b.charge})
 	}
 	if b.discharge.Coefficient > 0 {
-		ops = append(ops, storageOpSpec{id: opDischargeLimit, argument: argDischargeLimit, capability: "capability:sunspec-storage:discharge:", direction: sunspec.StorageDischarge, bit: storageDisBit, rate: fieldStorDischarge, path: "sunspec.storage.discharge_limit.", bound: b.discharge, pct: b.disPct, pctOK: b.disPctOK})
+		ops = append(ops, storageOpSpec{id: opDischargeLimit, argument: argDischargeLimit, capability: "capability:sunspec-storage:discharge:", direction: sunspec.StorageDischarge, bit: storageDisBit, rate: fieldStorDischarge, path: "sunspec.storage.discharge_limit.", bound: b.discharge})
 	}
 	return ops
-}
-
-func storageConstraint(op storageOpSpec, b storageBounds) semreg.Decimal {
-	if b.modeKnown && b.mode&op.bit != 0 && op.pctOK {
-		if applied, ok := wattsProduct(op.pct, op.bound); ok {
-			return applied
-		}
-	}
-	return nativeDecimal(op.bound)
 }
 
 func (f *SunSpecStorage) commit(ctx context.Context, session driver.Session, ready []storagePrepared) error {
@@ -362,15 +346,11 @@ func storageLimitCapability(item storagePrepared, stamp batchStamp, evidence []s
 	if item.owner.direction == sunspec.StorageDischarge {
 		cap = capDischargeLimit
 	}
-	constraints := []semreg.TypedField{{ID: item.owner.argument, Value: wattsValue(item.constraint)}}
-	if item.owner.battery.Interface != "" {
-		constraints = []semreg.TypedField{}
-	}
 	route := item.local.Route
 	return semreg.CapabilityInstance{
 		InstanceID: route.CapabilityInstance, AssetID: stamp.asset, ServiceInstance: route.ServiceInstance, Definition: definition(cap), BindingID: route.BindingID,
 		SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
-		Constraints: constraints, ActivationEvidence: evidence, Revision: "1",
+		Constraints: []semreg.TypedField{}, ActivationEvidence: evidence, Revision: "1",
 	}
 }
 
@@ -795,8 +775,6 @@ func (f *SunSpecStorage) bounds(snap sunspec.ChainSnapshot, battery Battery) (st
 				b.mode, b.modeKnown = bits, true
 			}
 			b.rate = gridOf(decoded, fieldStorScale, sunspec.Decimal{})
-			b.chargePct, b.chargePctOK = scaledRate(decoded, fieldStorCharge)
-			b.disPct, b.disPctOK = scaledRate(decoded, fieldStorDischarge)
 		}
 	}
 	if !have {

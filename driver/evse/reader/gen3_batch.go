@@ -52,7 +52,7 @@ func (r *ChargerReader) batch(view View, at At) (semreg.PublicationBatch, map[se
 		services := map[semreg.DefinitionID]semreg.ServiceInstanceID{}
 		capabilities := Capabilities(false)
 		if r.setting {
-			capabilities = append(capabilities, SetAllocated)
+			capabilities = append(capabilities, SetAllocated, SetSupply)
 		}
 		for _, c := range capabilities {
 			service, ok := services[c.Service]

@@ -387,7 +387,7 @@ func invokeSunSpec(t *testing.T, family *SunSpecPv, args ...semreg.TypedField) d
 	return result
 }
 
-func stableGraph(t *testing.T, family *SunSpecPv) (string, semreg.Decimal, semreg.Decimal) {
+func stableGraph(t *testing.T, family *SunSpecPv) (string, semreg.Decimal) {
 	t.Helper()
 	cut := captured(t, family)
 	snap := limitSnapshot(t, cut)
@@ -400,17 +400,15 @@ func stableGraph(t *testing.T, family *SunSpecPv) (string, semreg.Decimal, semre
 			resource = string(item.ResourceID)
 		}
 	}
-	var constraint semreg.Decimal
 	caps := 0
 	for _, capability := range snap.Capabilities {
 		if capability.Definition.ID != capDef {
 			continue
 		}
 		caps++
-		if capability.Definition.ID != capDef || len(capability.Constraints) != 1 || capability.Constraints[0].Value.Quantity == nil {
+		if capability.Constraints == nil || len(capability.Constraints) != 0 {
 			t.Fatalf("capability %+v", capability)
 		}
-		constraint = capability.Constraints[0].Value.Quantity.Number
 	}
 	if caps != 1 {
 		t.Fatalf("capabilities %d", caps)
@@ -424,7 +422,7 @@ func stableGraph(t *testing.T, family *SunSpecPv) (string, semreg.Decimal, semre
 	if services != 1 || len(cut.SettingRoutes) != 1 || cut.SettingRoutes[0].Limits == nil || cut.SettingRoutes[0].Limits.Max == nil {
 		t.Fatalf("services %d routes %+v", services, cut.SettingRoutes)
 	}
-	return resource, constraint, cut.SettingRoutes[0].Limits.Max.Number
+	return resource, cut.SettingRoutes[0].Limits.Max.Number
 }
 
 func wordsOf(t *testing.T, frame []byte) (addr, qty uint16, words []uint16) {
@@ -440,12 +438,9 @@ func wordsOf(t *testing.T, frame []byte) (addr, qty uint16, words []uint16) {
 func TestSunSpecPvCapabilityAndEqualGraphs(t *testing.T) {
 	first := listenPair(t, "")
 	_, family := openSunSpecPv(t, first)
-	resource, constraint, limit := stableGraph(t, family)
+	resource, limit := stableGraph(t, family)
 	if resource != string(resourceID("inverter-a")) {
 		t.Fatalf("resource %s", resource)
-	}
-	if constraint.Coefficient != "4" || constraint.Exponent10 != 3 {
-		t.Fatalf("constraint %+v", constraint)
 	}
 	if limit.Coefficient != "8" || limit.Exponent10 != 3 {
 		t.Fatalf("limit %+v", limit)
@@ -455,9 +450,9 @@ func TestSunSpecPvCapabilityAndEqualGraphs(t *testing.T) {
 	}
 	second := listenPair(t, "")
 	_, again := openSunSpecPv(t, second)
-	otherResource, otherConstraint, otherLimit := stableGraph(t, again)
-	if otherResource != resource || otherConstraint != constraint || otherLimit != limit {
-		t.Fatalf("graphs (%s %+v %+v) and (%s %+v %+v)", resource, constraint, limit, otherResource, otherConstraint, otherLimit)
+	otherResource, otherLimit := stableGraph(t, again)
+	if otherResource != resource || otherLimit != limit {
+		t.Fatalf("graphs (%s %+v) and (%s %+v)", resource, limit, otherResource, otherLimit)
 	}
 }
 

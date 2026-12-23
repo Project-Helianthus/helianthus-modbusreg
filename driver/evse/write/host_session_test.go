@@ -114,7 +114,7 @@ func (h *hostStamp) stamp(b semreg.PublicationBatch) (semreg.PublicationBatch, e
 func (r *rig) hostDispatch(args ...semreg.TypedField) driver.Dispatch {
 	r.t.Helper()
 	live := r.session.live()
-	if len(live) != 1 {
+	if len(live) != 2 {
 		r.t.Fatalf("executors %d", len(live))
 	}
 	route := live[0].route.Route

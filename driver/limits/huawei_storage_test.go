@@ -138,7 +138,7 @@ func operations() []operationSpec {
 func newFamily(image *scriptImage) *Family {
 	return &Family{
 		Card: "MA-V200", Unit: 1, Path: "S-Dongle",
-		ChargeConstraint: "2500", DischargeConstraint: "1800", Image: image,
+		ChargeConstraint: "1100", DischargeConstraint: "900", Image: image,
 	}
 }
 
@@ -273,6 +273,7 @@ func invoke(t *testing.T, family *Family, operationID string, mutate func(*drive
 
 func requestFor(t *testing.T, cut driver.SemanticCut, operationID string) driver.OperationRequest {
 	t.Helper()
+	var err error
 	var route driver.SettingRoute
 	found := false
 	for _, item := range cut.SettingRoutes {
@@ -294,7 +295,7 @@ func requestFor(t *testing.T, cut driver.SemanticCut, operationID string) driver
 			}
 		}
 	}
-	if capability.InstanceID == "" || len(capability.Constraints) != 1 {
+	if capability.InstanceID == "" || capability.Constraints == nil || len(capability.Constraints) != 0 {
 		t.Fatalf("capability %#v", capability)
 	}
 	if route.Limits == nil || route.Limits.Min == nil || route.Limits.Max != nil || route.Limits.Origin != driver.LimitSpecification {
@@ -303,9 +304,17 @@ func requestFor(t *testing.T, cut driver.SemanticCut, operationID string) driver
 	if route.Limits.Min.Number.Coefficient != "0" || route.Limits.Min.Unit != unitWatt {
 		t.Fatalf("min %#v", route.Limits.Min)
 	}
+	var watts semreg.Decimal
+	for _, op := range operations() {
+		if op.id == operationID {
+			if watts, err = canonicalDecimal(op.limit); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	return driver.OperationRequest{
 		AssetID: snap.AssetID, BindingID: route.Route.BindingID, CapabilityInstanceID: capability.InstanceID,
-		Operation: route.Operation, Arguments: []semreg.TypedField{{ID: route.For.Key.FactID, Value: capability.Constraints[0].Value}},
+		Operation: route.Operation, Arguments: []semreg.TypedField{{ID: route.For.Key.FactID, Value: wattsValue(watts)}},
 		ExpectedSemanticRevision: snap.Revisions.Semantic, ExpectedCapabilityRevision: snap.Revisions.Capabilities,
 		ExpectedCapabilityInstanceRevision: capability.Revision, ExpectedDriverGeneration: route.Route.DriverGeneration,
 		ExpectedSourceEpochID: route.Route.SourceEpochID, Preconditions: []operation.Precondition{}, Timeout: time.Second,
@@ -326,17 +335,12 @@ func TestDongleStorageLimitGraphsMatchAcrossLifecycles(t *testing.T) {
 }
 
 type graphShape struct {
-	operation, capability, argument, coefficient string
-	exponent                                     int32
-	qualified, available                         bool
-	evidence                                     string
-	min                                          string
-	maxAbsent                                    bool
-	resource                                     string
-}
-
-func (g graphShape) String() string {
-	return g.operation + " " + g.capability + " " + g.argument + " " + g.coefficient
+	operation, capability string
+	qualified, available  bool
+	evidence              string
+	min                   string
+	maxAbsent             bool
+	resource              string
 }
 
 func graphOf(t *testing.T) []string {
@@ -379,14 +383,15 @@ func graphOf(t *testing.T) []string {
 			if route.Limits == nil || route.Limits.Max != nil || route.Limits.Min == nil {
 				t.Fatalf("route limits %#v", route.Limits)
 			}
+			if capability.Constraints == nil || len(capability.Constraints) != 0 {
+				t.Fatalf("constraint %+v", capability.Constraints)
+			}
 			shape := graphShape{
 				operation: string(route.Operation.ID), capability: string(capability.Definition.ID),
-				argument: string(capability.Constraints[0].ID), coefficient: capability.Constraints[0].Value.Quantity.Number.Coefficient,
-				exponent:  capability.Constraints[0].Value.Quantity.Number.Exponent10,
 				qualified: true, available: true, evidence: string(capability.ActivationEvidence[0].Kind),
 				min: route.Limits.Min.Number.Coefficient, maxAbsent: true, resource: string(kinds[*service.Resource]),
 			}
-			out = append(out, shape.operation+" "+shape.capability+" "+shape.argument+" "+shape.coefficient+" "+itoa(shape.exponent)+" "+shape.min+" "+shape.evidence+" "+shape.resource)
+			out = append(out, shape.operation+" "+shape.capability+" "+shape.min+" "+shape.evidence+" "+shape.resource)
 		}
 	}
 	if len(out) == 2 && out[0] > out[1] {
@@ -399,32 +404,6 @@ func graphOf(t *testing.T) []string {
 		t.Fatalf("capabilities %d start %v", len(out), family.startErr)
 	}
 	return out
-}
-
-func itoa(v int32) string {
-	return strconvItoa(v)
-}
-
-func strconvItoa(v int32) string {
-	if v == 0 {
-		return "0"
-	}
-	neg := v < 0
-	if neg {
-		v = -v
-	}
-	var buf [12]byte
-	i := len(buf)
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }
 
 func TestCopiedGuardDoesNotAuthorizeTheSessionGeneration(t *testing.T) {
@@ -471,7 +450,7 @@ func TestStopDoesNotConfirmAnInFlightWrite(t *testing.T) {
 	image := &blockingImage{scriptImage: &scriptImage{}, entered: entered, release: release}
 	family := &Family{
 		Card: "MA-V200", Unit: 1, Path: "S-Dongle",
-		ChargeConstraint: "2500", DischargeConstraint: "1800", Image: image,
+		ChargeConstraint: "1100", DischargeConstraint: "900", Image: image,
 	}
 	openFamily(t, family)
 	ctx := context.Background()

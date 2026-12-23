@@ -68,11 +68,17 @@ Each remaining precondition is decided from the documents, with its grade:
    pack defines (Proven);
 6. the executable vectors are the scenarios of this gate (Proven).
 
-A zero word at a registry battery offset is never a state of charge, power or
-energy of zero, and battery presence is never decided from it. The one admitted
-exception is the routed site state of charge row, whose answered zero word is a
-valid 0% reading (see the routes and zero words section). A raw group read that has
-no storage element in the pack is served in the modbusreg namespace until a
+At the inverter's battery offsets a zero word is a value when the running state
+word of the same storage unit, read in the same cycle, is not 0. A word of the
+storage system (offsets 37046 to 37065 and from 37758 on) needs one of the two
+units, and a pack word also needs a word of its pack that is not zero. In every
+other case the zero word is no value: an inverter without a battery answers zero
+at these offsets, and a running state of 0 is offline. A zero rated capacity
+stays without a value. The site and plant rows of this gate keep their own
+rule: battery presence is never decided from a zero word of theirs, and the one
+admitted exception is the routed site state of charge row, whose answered zero
+word is a valid 0% reading (see the routes and zero words section). A raw group
+read that has no storage element in the pack is served in the modbusreg namespace until a
 catalog row gives it an element, with `storage.reason.group_native_only_no_catalog_row`.
 
 ## Identity and keying
@@ -215,7 +221,9 @@ capacity word of zero is withheld with
 `storage.reason.zero_word_is_not_a_battery_value` whatever its neighbours hold;
 a lifetime counter is withheld with the same reason when its whole read answers
 zero words only (`read_withheld`), as before. A registry group answered with zero
-words only stays withheld.
+words only stays withheld, except the group at offset 37066 when a read of the
+running state word at offset 37000 is not 0: its zero counters are values and are
+served natively.
 
 | Native item | Offset | Quantity | Routed unit | Zero word |
 | --- | --- | --- | --- | --- |
@@ -267,9 +275,11 @@ element: it is served natively with its routed unit, offset and native form,
 carries no fact, and the reason below records why.
 
 Runtime reasons complete the set:
-`storage.reason.zero_word_is_not_a_battery_value` (a zero battery power,
-capacity or registry group word is never a value of zero, and
-presence is never decided from it; a routed site state of charge word of zero is a value, and a lifetime counter is withheld only when its whole read is zero words),
+`storage.reason.zero_word_is_not_a_battery_value` (a zero plant battery power or
+rated capacity word is no value of zero, and a registry group answered with zero
+words only is no value while no running state says that a battery is there; a
+routed site state of charge word of zero is a value, and a lifetime counter is
+withheld only when its whole read is zero words),
 `storage.reason.battery_group_exception_no_negation` (an exception negates
 nothing else), `storage.reason.battery_group_not_read`,
 `storage.reason.value_outside_pack_range` (a converted value outside the pack

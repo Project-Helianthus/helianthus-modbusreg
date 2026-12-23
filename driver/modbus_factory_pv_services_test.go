@@ -209,10 +209,16 @@ func TestBatteryPublishesOnePackReadCapability(t *testing.T) {
 	})
 	snapshot := host.snapshot(t)
 	var pack publishedPath
+	factPaths := make(map[publishedPath]bool)
 	for _, fact := range snapshot.Facts {
+		if !strings.HasPrefix(string(fact.Key.FactID), "storage.") {
+			continue
+		}
+		candidate := fact.Candidates[0]
+		path := publishedPath{*candidate.BindingID, *candidate.SourceEpochID, *candidate.DriverGeneration}
+		factPaths[path] = true
 		if fact.Key.FactID == "storage.state.soc" {
-			candidate := fact.Candidates[0]
-			pack = publishedPath{*candidate.BindingID, *candidate.SourceEpochID, *candidate.DriverGeneration}
+			pack = path
 		}
 	}
 	reads := make(map[semreg.ServiceInstanceID][]semreg.CapabilityInstance)
@@ -221,7 +227,7 @@ func TestBatteryPublishesOnePackReadCapability(t *testing.T) {
 			reads[capability.ServiceInstance] = append(reads[capability.ServiceInstance], capability)
 		}
 	}
-	packs := 0
+	packs := make(map[publishedPath]bool)
 	for _, service := range snapshot.Services {
 		role, ok := strings.CutPrefix(string(service.Definition.ID), "storage.service.")
 		if !ok || !strings.HasPrefix(string(service.InstanceID), "service:modbus-storage:") {
@@ -234,13 +240,14 @@ func TestBatteryPublishesOnePackReadCapability(t *testing.T) {
 			t.Fatalf("read capabilities of %s = %+v", service.InstanceID, got)
 		}
 		if role == "pack" {
-			packs++
-			if path != pack {
-				t.Fatalf("pack service on %+v, pack facts on %+v", path, pack)
+			packs[path] = true
+			if !factPaths[path] {
+				t.Fatalf("pack service on %+v has no facts", path)
 			}
 		}
 	}
-	if packs != 1 || pack == (publishedPath{}) {
-		t.Fatalf("%d pack services for the facts on %+v", packs, pack)
+	// The storage unit, and the storage system whose maximum power words read 0 W.
+	if len(packs) != 2 || !packs[pack] {
+		t.Fatalf("pack services %+v for the unit facts on %+v", packs, pack)
 	}
 }

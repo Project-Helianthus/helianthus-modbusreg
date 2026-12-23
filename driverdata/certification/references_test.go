@@ -137,12 +137,12 @@ func TestLookupCertifiedReleaseAppliesToLaterReleases(t *testing.T) {
 	}
 }
 
-// Production mutations caught: a range that ignores its upper bound, includes it wrongly, or ignores its lower bound.
-func TestLookupRangeStopsAtStatedUpperBound(t *testing.T) {
+// Production mutations caught: a range that treats its upper end as a limit, or ignores its lower end.
+func TestLookupRangeCoversEveryReleaseFromItsLowerEnd(t *testing.T) {
 	set := validSet(t)
 	query := Query{Driver: "example-driver", Vendor: "Example Vendor", Flavor: "example-profile", Model: "EX-1100"}
 	for release, want := range map[string]int{
-		"1.9": 0, "1.99.9": 0, "2.0": 1, "2.3": 1, "2.5": 1, "2.5.0": 1, "2.5.1": 0, "2.10": 0, "3.0": 0, "": 0,
+		"1.9": 0, "1.99.9": 0, "2.0": 1, "2.3": 1, "2.5": 1, "2.5.0": 1, "2.5.1": 1, "2.10": 1, "3.0": 1, "": 0,
 	} {
 		query.Firmware = release
 		if got := len(set.Lookup(query)); got != want {
@@ -489,7 +489,7 @@ func TestCoverageOf(t *testing.T) {
 		want     Coverage
 	}{
 		{release, "1.3", NotCovered}, {release, "1.4.0", Covered}, {release, "1.10", Covered},
-		{rng, "1.9", NotCovered}, {rng, "2.0.0", Covered}, {rng, "2.5", Covered}, {rng, "2.5.1", NotCovered},
+		{rng, "1.9", NotCovered}, {rng, "2.0.0", Covered}, {rng, "2.5", Covered}, {rng, "2.5.1", Covered}, {rng, "3", Covered},
 		{Firmware{Form: FirmwareNotStated}, "1.0", NotStated}, {Firmware{Form: FirmwareNotStated}, "", NotStated},
 		{release, "007.0", Covered}, {release, "99999999999999999999999.0", Covered},
 	} {

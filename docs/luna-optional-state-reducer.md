@@ -31,13 +31,20 @@ values and named running states as `<profile-prefix>.storage.<offset>` facts
 cycle, generation and outcomes in `ProviderChildObservation.Groups`. The
 battery fact predicate reports decoded values, not presence or qualification.
 
-Every zero battery field stays Unknown while presence is unresolved. A zero
-reply remains in native evidence; it is not a presence, absence or numeric
-measurement. Running-state codes, other nonzero words, successful reads,
-refusals, and site rated capacity never change the reducer’s presence state.
-Failed or refused groups retain last-known-good values at their original
-read time. A fresh zero response is not a failed read and does not publish a
-current value. Partial retention does not refresh untouched groups.
+A zero battery word is a value when the running state word of the same storage
+unit (37000 for unit 1, 37741 for unit 2), read in the same cycle, is not 0. A
+word of the storage system (37046 to 37065 and from 37758 on) needs one of the
+two units, and a pack word also needs a word of its pack that is not zero.
+Otherwise the field stays Unknown: an inverter without a battery answers zero at
+these offsets, and a running state of 0 is offline. A card whose plan reads no
+running-state word has no zero value. A kept group is judged by the running
+state of its own cycle. A zero reply always remains in native evidence.
+
+Running-state codes, other nonzero words, successful reads, refusals, and site
+rated capacity never change the reducer’s presence state. Failed or refused
+groups retain last-known-good values at their original read time. A fresh zero
+response is not a failed read. Partial retention does not refresh untouched
+groups.
 
 Raw-only status and calibration words remain native. Unknown code meanings
 and unresolved gains do not become typed values. Power keeps the native sign

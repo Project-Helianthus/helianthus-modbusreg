@@ -277,7 +277,7 @@ func pvLimitCapability(item prepared, stamp batchStamp, evidence []semreg.Eviden
 	return semreg.CapabilityInstance{
 		InstanceID: route.CapabilityInstance, AssetID: stamp.asset, ServiceInstance: route.ServiceInstance, Definition: pvDefinition(capDef), BindingID: route.BindingID,
 		SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
-		Constraints: pvSettingConstraints(item.owner.inv.Resource, argID, item.constraint), ActivationEvidence: evidence, Revision: "1",
+		Constraints: pvSettingConstraints(), ActivationEvidence: evidence, Revision: "1",
 	}
 }
 
@@ -376,11 +376,6 @@ func positiveDecimal(decoded sunspec.DecodedModel, id string) (sunspec.Decimal, 
 	}
 	value, ok := fact.Value.Decimal()
 	return value, ok && value.Coefficient > 0
-}
-
-func enabled(decoded sunspec.DecodedModel) bool {
-	n, ok := enumNumber(decoded, fieldEna)
-	return ok && n == 1
 }
 
 func enumNumber(decoded sunspec.DecodedModel, id string) (uint64, bool) {
