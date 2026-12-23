@@ -286,6 +286,16 @@ func TestTheStringsOfAHuaweiInverterReachTheHost(t *testing.T) {
 			if len(stringsOf) != 2 || linked != 2 {
 				t.Fatalf("%d strings and %d relations from the inverter: %+v", len(stringsOf), linked, cut.Links)
 			}
+			stated := 0
+			for _, relation := range snapshot.Relations {
+				if relation.Definition.ID == "pv.relation.inverter_string" && relation.State == semreg.LinkQualified &&
+					relation.BasisClass == semreg.RelationGateRule && relation.From == inverter && stringsOf[relation.To] == inverter {
+					stated++
+				}
+			}
+			if stated != 2 {
+				t.Fatalf("%d string relations in the snapshot: %+v", stated, snapshot.Relations)
+			}
 			if found := pvServices(t, snapshot); countDefinition(found, "pv.service.string") != 2 || countDefinition(found, "pv.capability.read.string") != 2 {
 				t.Fatalf("string services %v", found)
 			}

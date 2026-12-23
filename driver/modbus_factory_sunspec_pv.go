@@ -358,7 +358,7 @@ func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, 
 		switch key.Definition.ID {
 		case "pv.relation.inverter_array":
 			ended = bound[key.From] || withdrawn[key.From]
-		case "relation.storage_coupling", "pv.relation.inverter_input", "pv.relation.inverter_phase":
+		case "relation.storage_coupling", "pv.relation.inverter_input", "pv.relation.inverter_string", "pv.relation.inverter_phase":
 			ended = withdrawn[key.From]
 		case "pv.relation.system_inverter":
 			ended = withdrawn[key.To]

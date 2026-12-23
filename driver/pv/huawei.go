@@ -339,7 +339,7 @@ func (r *run) stringReading(inv driver.NodeRef, index int, rw row, value *big.Ra
 	if err != nil {
 		return err
 	}
-	r.link(true, pvDef("pv.relation.inverter_string"), inv, n, gateRule, "native_string_index_with_a_nonzero_voltage_or_current_word")
+	r.link(true, pvDef(relInverterString), inv, n, gateRule, "native_string_index_with_a_nonzero_voltage_or_current_word")
 	if err := r.publish(n, rw, string(n.ID), value, src); err != nil {
 		return err
 	}
