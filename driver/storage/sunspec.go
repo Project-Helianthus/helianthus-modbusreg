@@ -196,8 +196,8 @@ var sunSpecRows = []sunRow{
 	{713, "storage.status.state_of_charge", Row{Native: "SoC", NativeUnit: "Pct", Element: "storage.state.soc", Dimension: dimPack, Unit: unitRatio, Conv: percent}},
 	{713, "storage.status.state_of_health", Row{Native: "SoH", NativeUnit: "Pct", Element: "storage.state.soh", Dimension: dimPack, Unit: unitRatio, Conv: percent}},
 	{802, "battery.base.voltage", Row{Native: "V", NativeUnit: "V", Element: "storage.pack.voltage", Dimension: dimPack, Unit: unitVolt, Conv: identity}},
-	{802, "battery.base.current", Row{Native: "A", NativeUnit: "A", Element: "storage.pack.current", Dimension: dimPack, Unit: unitAmpere, Conv: identity}},
-	{802, "battery.base.power", Row{Native: "W", NativeUnit: "W", Element: "storage.pack.power", Dimension: dimPack, Unit: unitWatt, Conv: identity}},
+	{802, "battery.base.current", Row{Native: "A", NativeUnit: "A", Element: "storage.pack.current", Dimension: dimPack, Unit: unitAmpere, Conv: identity, Unstated: true}},
+	{802, "battery.base.power", Row{Native: "W", NativeUnit: "W", Element: "storage.pack.power", Dimension: dimPack, Unit: unitWatt, Conv: identity, Unstated: true}},
 	{802, "battery.base.cycle_count", Row{Native: "NCyc", NativeUnit: "none", Element: "storage.state.cycle_count", Dimension: dimPack, Unit: unitOne, Conv: identity}},
 }
 

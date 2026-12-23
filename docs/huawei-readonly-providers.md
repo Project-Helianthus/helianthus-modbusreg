@@ -279,6 +279,11 @@ export-positive convention is recorded separately; no direction is inferred
 from undocumented polarity, undirected counters, or the meter's route. Meter
 measurements establish neither identity nor hardware qualification.
 
+The Modbus driver publishes power and power factor in the direction of the
+semantic element: an export-positive meter value is negated, and a value whose
+direction is not stated is published as read with
+`quality.reason.direction_unstated`.
+
 ## Read allowlist
 
 The providers send FC03 reads of the listed identity extents, including the

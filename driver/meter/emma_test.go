@@ -87,7 +87,7 @@ func TestEMMAReplayPublishesSiteMeterAndConsumption(t *testing.T) {
 	// The built-in sensor: no sign is stated, so the signed power is published
 	// with the open point named and no split; the counters stay native.
 	pcc := requireFact(t, first, gc, string(gc.ID), want{"infrastructure.power.pcc", "grid", unitWatt, "-750"})
-	if pcc.Native.Open != openSign || unknownReason(t, first, gc, "infrastructure.power.import_active") != openSign || unknownReason(t, first, gc, "infrastructure.power.export_active") != openSign {
+	if !marked(pcc) || pcc.Native.Open != openSign || unknownReason(t, first, gc, "infrastructure.power.import_active") != openSign || unknownReason(t, first, gc, "infrastructure.power.export_active") != openSign {
 		t.Fatalf("open sign not named: %+v", pcc.Native)
 	}
 	requireFact(t, first, gc, string(gc.ID), want{"infrastructure.ac.power_factor", "grid", unitRatio, "0.98"})
@@ -119,6 +119,9 @@ func TestEMMAReplayPublishesSiteMeterAndConsumption(t *testing.T) {
 		if f.Node == gc && f.Candidate.Key.FactID == "infrastructure.power.pcc" && f.Origin == driver.OriginDerived {
 			exchange = f
 		}
+	}
+	if marked(exchange) {
+		t.Fatalf("an exchange derived from directed counters carries the mark: %v", exchange.Candidate.Quality.Reasons)
 	}
 	d := exchange.Candidate.Derivation
 	if derived.Candidate.CandidateID == "" || d == nil || exchange.Candidate.Quality.Assertion != semreg.AssertionInferred || exchange.Candidate.Origin.Kind != semreg.OriginDerived || len(d.Inputs) != 2 {

@@ -86,11 +86,12 @@ func (r *run) huaweiMeter(m HuaweiMeter, c huawei.ProviderCycle) error {
 		return err
 	}
 	for _, g := range groups {
+		direction := groupPolarity(g)
 		for _, fact := range g.Facts {
 			if fact.Availability != huawei.FactValue {
 				continue
 			}
-			if err := f.feed(meterReading(fact, g.Retained, string(m.Path))); err != nil {
+			if err := f.feed(meterReading(fact, direction, g.Retained, string(m.Path))); err != nil {
 				return err
 			}
 		}
@@ -98,11 +99,22 @@ func (r *run) huaweiMeter(m HuaweiMeter, c huawei.ProviderCycle) error {
 	return nil
 }
 
-func meterReading(f huawei.ProviderMeterFact, retained bool, path string) reading {
+// groupPolarity is the documented direction of the active power words of a meter
+// group. The power factor of the group states none of its own and follows it.
+func groupPolarity(g huawei.ProviderMeterGroup) huawei.MeterPolarity {
+	for _, f := range g.Facts {
+		if f.Polarity != "" {
+			return f.Polarity
+		}
+	}
+	return huawei.MeterPolarityUnknown
+}
+
+func meterReading(f huawei.ProviderMeterFact, direction huawei.MeterPolarity, retained bool, path string) reading {
 	rd := reading{kind: huaweiKinds[f.Key], field: f.Key, unit: f.Unit, value: decimalRat(f.Value.Coefficient, f.Value.Exponent), retained: retained, path: joinPath(path, strconv.Itoa(int(f.Offset)))}
-	if f.Unit == "kW" || f.Unit == "W" {
+	if f.Unit == "kW" || f.Unit == "W" || rd.kind == "power_factor.total" {
 		rd.polarity, rd.open = signOpen, openSign
-		if f.Polarity == huawei.MeterPolarityExportPositive {
+		if direction == huawei.MeterPolarityExportPositive {
 			rd.polarity, rd.open = signExportPositive, ""
 		}
 	}

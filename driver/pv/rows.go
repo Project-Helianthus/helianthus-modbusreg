@@ -45,6 +45,14 @@ type row struct {
 
 var asIs = by(one)
 
+// directionUnstated lists the signed elements whose sources state no direction:
+// no gateway path documents a sign for its plant AC power. Every other signed
+// row of this package is positive for generated power that leaves the inverter,
+// the direction of the element, so its value is kept: model 701 states injection,
+// the inverter models share its sign, and the dongle-family active power is
+// positive while producing. Reactive power and power factor follow it.
+var directionUnstated = map[semreg.DefinitionID]bool{"pv.system.active_power": true}
+
 // sunSpecRows is the table of SunSpec capability fields. A field of a model the
 // table does not list stays native, readable in the namespace. The integer
 // models carry the scale in the decoded value; models 111 to 113 carry the valid

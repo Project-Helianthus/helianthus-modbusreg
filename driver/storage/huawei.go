@@ -18,7 +18,7 @@ const (
 	huaweiRegistry = "registry.huawei.storage.mapping"
 
 	reasonNoInverterBattery = "the child's documented edition defines no inverter-side battery groups; only the site battery fields are published"
-	reasonSignNotStated     = "the documented sign of the power word is not stated"
+	reasonSignNotStated     = "the documented sign of the word is not stated"
 )
 
 // HuaweiBattery configures one child unit that carries battery groups and the
@@ -67,7 +67,7 @@ type huaweiRow struct {
 
 var (
 	rowVoltage = Row{NativeUnit: "V", Element: "storage.pack.voltage", Dimension: dimPack, Unit: unitVolt, Conv: identity}
-	rowCurrent = Row{NativeUnit: "A", Element: "storage.pack.current", Dimension: dimPack, Unit: unitAmpere, Conv: identity}
+	rowCurrent = Row{NativeUnit: "A", Element: "storage.pack.current", Dimension: dimPack, Unit: unitAmpere, Conv: identity, Unstated: true}
 	rowSOC     = Row{NativeUnit: "%", Element: "storage.state.soc", Dimension: dimPack, Unit: unitRatio, Conv: percent}
 	rowTemp    = Row{NativeUnit: "℃", Element: "storage.temperature.pack", Dimension: dimPack, Unit: unitKelvin, Conv: toKelvin}
 	rowCharged = Row{NativeUnit: "kWh", Element: "storage.energy.charged", Dimension: dimPack, Unit: unitJoule, Conv: kwhToJoule, Loss: lossCounter}

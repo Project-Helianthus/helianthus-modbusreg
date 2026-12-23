@@ -42,7 +42,8 @@ func (f *feeder) member(rd reading, d semreg.Decimal) {
 }
 
 // feed publishes one reading: the native value always, the element of the table
-// when there is one.
+// when there is one. A signed element reads in the direction of the catalog, or
+// carries the mark that its source states no direction.
 func (f *feeder) feed(rd reading) error {
 	d, err := decimalOf(rd.value)
 	if err != nil {
@@ -82,12 +83,17 @@ func (f *feeder) feed(rd reading) error {
 }
 
 func (f *feeder) publish(target driver.NodeRef, el element, dim string, rd reading, conv factor) error {
-	v, err := quantity(conv.apply(rd.value), el.unit)
+	value := conv.apply(rd.value)
+	if signed[el.id] && rd.polarity == signExportPositive {
+		value = new(big.Rat).Neg(value)
+	}
+	v, err := quantity(value, el.unit)
 	if err != nil {
 		return err
 	}
 	d, _ := decimalOf(rd.value)
-	_, err = f.r.emit(target, el, dim, v, source{path: joinPath(f.slot, rd.path), native: rd.native(d), retained: rd.retained})
+	_, err = f.r.emit(target, el, dim, v, source{path: joinPath(f.slot, rd.path), native: rd.native(d), retained: rd.retained,
+		unstated: signed[el.id] && rd.polarity == signOpen})
 	return err
 }
 

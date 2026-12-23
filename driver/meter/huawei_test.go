@@ -50,30 +50,33 @@ func sdongleCycle(t *testing.T, g *deviceRig, meterW, plantW int32) huawei.Provi
 func TestSDongleChildMeterPolarityAgainstPlantExchange(t *testing.T) {
 	for _, unit := range []uint8{1, 7} {
 		g := newSDongleRig(t, unit)
-		plusCycle := sdongleCycle(t, g, 500, 500)
+		// The meter states positive as fed to the grid and the plant register
+		// states positive as imported. Both read one flow with one sign: flow
+		// into the premises is positive.
+		importCycle := sdongleCycle(t, g, -500, 500)
+		imported := publishHuawei(t, dongleConfig(unit), HuaweiCycle{Path: PathSDongle, Cycle: importCycle})
+		gc, plant := nodeOf(t, imported, kindGridConnection, "gc-1"), nodeOf(t, imported, kindGridConnection, "gc-2")
+		for _, n := range []driver.NodeRef{gc, plant} {
+			requireFact(t, imported, n, string(n.ID), want{"infrastructure.power.pcc", "grid", unitWatt, "500"})
+			requireFact(t, imported, n, string(n.ID), want{"infrastructure.power.import_active", "grid", unitWatt, "500"})
+			requireFact(t, imported, n, string(n.ID), want{"infrastructure.power.export_active", "grid", unitWatt, "0"})
+		}
+
+		plusCycle := sdongleCycle(t, g, 500, -500)
 		plus := publishHuawei(t, dongleConfig(unit), HuaweiCycle{Path: PathSDongle, Cycle: plusCycle})
-		gc, plant := nodeOf(t, plus, kindGridConnection, "gc-1"), nodeOf(t, plus, kindGridConnection, "gc-2")
 		meter, load := nodeOf(t, plus, kindMeter, "dongle-meter"), nodeOf(t, plus, kindLoad, "dongle-site")
-		// The meter states positive as fed to the grid; the plant register states positive as imported.
-		requireFact(t, plus, gc, string(gc.ID), want{"infrastructure.power.export_active", "grid", unitWatt, "500"})
-		requireFact(t, plus, gc, string(gc.ID), want{"infrastructure.power.import_active", "grid", unitWatt, "0"})
-		requireFact(t, plus, gc, string(gc.ID), want{"infrastructure.power.pcc", "grid", unitWatt, "500"})
-		requireFact(t, plus, plant, string(plant.ID), want{"infrastructure.power.import_active", "grid", unitWatt, "500"})
-		requireFact(t, plus, plant, string(plant.ID), want{"infrastructure.power.export_active", "grid", unitWatt, "0"})
-		requireFact(t, plus, plant, string(plant.ID), want{"infrastructure.power.pcc", "grid", unitWatt, "500"})
+		for _, n := range []driver.NodeRef{gc, plant} {
+			requireFact(t, plus, n, string(n.ID), want{"infrastructure.power.pcc", "grid", unitWatt, "-500"})
+			requireFact(t, plus, n, string(n.ID), want{"infrastructure.power.export_active", "grid", unitWatt, "500"})
+			requireFact(t, plus, n, string(n.ID), want{"infrastructure.power.import_active", "grid", unitWatt, "0"})
+		}
 		requireFact(t, plus, load, string(load.ID), want{"infrastructure.load.active_power", "load", unitWatt, "1500"})
-		requireFact(t, plus, gc, string(gc.ID), want{"infrastructure.ac.power_factor", "grid", unitRatio, "0.98"})
+		requireFact(t, plus, gc, string(gc.ID), want{"infrastructure.ac.power_factor", "grid", unitRatio, "-0.98"})
 		requireFact(t, plus, meter, string(meter.ID), want{"infrastructure.energy.export", "meter", unitJoule, "44424000"})
 		requireFact(t, plus, meter, string(meter.ID), want{"infrastructure.energy.import", "meter", unitJoule, "20412000"})
 		requireComponentFact(t, plus, meter, "phase_b", want{"infrastructure.ac.voltage", "phase", unitVolt, "231"})
 		requireComponentFact(t, plus, meter, "phase_c", want{"infrastructure.ac.current", "phase", unitAmpere, "4.3"})
-		requireComponentFact(t, plus, meter, "phase_a", want{"infrastructure.ac.active_power", "phase", unitWatt, "200"})
-
-		minus := publishHuawei(t, dongleConfig(unit), HuaweiCycle{Path: PathSDongle, Cycle: sdongleCycle(t, g, -500, -500)})
-		requireFact(t, minus, gc, string(gc.ID), want{"infrastructure.power.import_active", "grid", unitWatt, "500"})
-		requireFact(t, minus, gc, string(gc.ID), want{"infrastructure.power.export_active", "grid", unitWatt, "0"})
-		requireFact(t, minus, gc, string(gc.ID), want{"infrastructure.power.pcc", "grid", unitWatt, "-500"})
-		requireFact(t, minus, plant, string(plant.ID), want{"infrastructure.power.export_active", "grid", unitWatt, "500"})
+		requireComponentFact(t, plus, meter, "phase_a", want{"infrastructure.ac.active_power", "phase", unitWatt, "-200"})
 
 		// A meter inventory entry for the same unit, added to the provider's own cycle, changes nothing that is modelled.
 		listedCycle := plusCycle
@@ -146,9 +149,9 @@ func TestFeederAndUnassignedMetersContributeNothingToTheGridConnection(t *testin
 			pub := publishHuawei(t, cfg, HuaweiCycle{Path: PathLogger, Cycle: c})
 			gc := nodeOf(t, pub, kindGridConnection, "gc-1")
 			site := nodeOf(t, pub, kindSite, "site-1")
-			// Only the grid-role meter reaches the grid connection: 0.98, never the other meter's value.
-			requireFact(t, pub, gc, string(gc.ID), want{"infrastructure.ac.power_factor", "grid", unitRatio, "0.98"})
-			requireFact(t, pub, gc, string(gc.ID), want{"infrastructure.power.pcc", "grid", unitWatt, "750"})
+			// Only the grid-role meter reaches the grid connection: -0.98, never the other meter's value.
+			requireFact(t, pub, gc, string(gc.ID), want{"infrastructure.ac.power_factor", "grid", unitRatio, "-0.98"})
+			requireFact(t, pub, gc, string(gc.ID), want{"infrastructure.power.pcc", "grid", unitWatt, "-750"})
 			requireFact(t, pub, gc, string(gc.ID), want{"infrastructure.power.export_active", "grid", unitWatt, "750"})
 			count := map[semreg.DefinitionID]int{}
 			for _, f := range pub.Facts {
@@ -161,7 +164,7 @@ func TestFeederAndUnassignedMetersContributeNothingToTheGridConnection(t *testin
 			}
 			m := nodeOf(t, pub, kindMeter, tc.name)
 			requireComponentFact(t, pub, m, "phase_a", want{"infrastructure.ac.voltage", "phase", unitVolt, "230.01"})
-			requireComponentFact(t, pub, m, "phase_a", want{"infrastructure.ac.active_power", "phase", unitWatt, "250"})
+			requireComponentFact(t, pub, m, "phase_a", want{"infrastructure.ac.active_power", "phase", unitWatt, "-250"})
 			requireNative(t, pub, tc.name, "power_factor", "", tc.pf)
 			requireNative(t, pub, tc.name, "active_power", "kW", tc.kw)
 			requireNative(t, pub, tc.name, "positive_active_energy", "kWh", "800")
@@ -208,6 +211,9 @@ func TestLoggerEditionSignDecidesTheSplit(t *testing.T) {
 	pub := publishHuawei(t, cfg, HuaweiCycle{Path: PathLogger, Cycle: statedCycle})
 	gc := nodeOf(t, pub, kindGridConnection, "gc-1")
 	requireFact(t, pub, gc, string(gc.ID), want{"infrastructure.power.import_active", "grid", unitWatt, "750"})
+	if converted := requireFact(t, pub, gc, string(gc.ID), want{"infrastructure.power.pcc", "grid", unitWatt, "750"}); marked(converted) {
+		t.Fatalf("a converted value carries the mark: %v", converted.Candidate.Quality.Reasons)
+	}
 
 	// The observed edition states no sign, so the provider reports none.
 	unstated := newLoggerRig(t, loggerObservedBuild)
@@ -218,7 +224,7 @@ func TestLoggerEditionSignDecidesTheSplit(t *testing.T) {
 	}
 	open := publishHuawei(t, cfg, HuaweiCycle{Path: PathLogger, Cycle: openCycle})
 	pcc := requireFact(t, open, gc, string(gc.ID), want{"infrastructure.power.pcc", "grid", unitWatt, "-750"})
-	if pcc.Native.Open != openSign || hasFact(open, gc, "infrastructure.power.import_active") || hasFact(open, gc, "infrastructure.power.export_active") {
+	if !marked(pcc) || pcc.Native.Open != openSign || hasFact(open, gc, "infrastructure.power.import_active") || hasFact(open, gc, "infrastructure.power.export_active") {
 		t.Fatalf("an open sign was split or not named: %+v", pcc.Native)
 	}
 	// Counters of the logger state no direction.
@@ -272,7 +278,7 @@ func TestRetainedReadingKeepsItsValueAsDegraded(t *testing.T) {
 		t.Fatalf("the provider did not retain the meter group: %+v", c.Meter)
 	}
 	pub := publishHuawei(t, dongleConfig(7), HuaweiCycle{Path: PathSDongle, Cycle: c})
-	f := requireFact(t, pub, gc, string(gc.ID), want{"infrastructure.power.pcc", "grid", unitWatt, "500"})
+	f := requireFact(t, pub, gc, string(gc.ID), want{"infrastructure.power.pcc", "grid", unitWatt, "-500"})
 	if f.Candidate.Quality.Availability != semreg.AvailabilityDegraded {
 		t.Fatalf("a retained reading was published as %s", f.Candidate.Quality.Availability)
 	}

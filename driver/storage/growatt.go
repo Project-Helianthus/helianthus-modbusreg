@@ -123,6 +123,9 @@ func (pl *plan) fact(node int, row Row, native *big.Rat, text string) error {
 	}
 	n := nativeOf(row.Native, row.NativeUnit, native)
 	n.Text = text
+	if row.Unstated {
+		n.Open = reasonSignNotStated
+	}
 	pl.facts = append(pl.facts, factDecl{node, row.Element, row.Dimension, v, n, row.Loss})
 	return nil
 }

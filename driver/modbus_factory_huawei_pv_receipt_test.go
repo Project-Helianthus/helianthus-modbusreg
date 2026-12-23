@@ -93,7 +93,12 @@ func TestHuaweiPVTimeoutPreservesCommittedObservationReceipt(t *testing.T) {
 	recovery := run(t, 6, 1, false, nil)
 	for _, got := range recovery.FactUpserts {
 		prev := huaweiPVFact(t, original, got.CandidateID)
-		if got.Quality.Availability != semreg.AvailabilityAvailable || len(got.Quality.Reasons) != 0 ||
+		// The plant power states no direction, retained or not.
+		want := []semreg.DefinitionID{}
+		if got.Key.FactID == "pv.system.active_power" {
+			want = append(want, semreg.ReasonDirectionUnstated)
+		}
+		if got.Quality.Availability != semreg.AvailabilityAvailable || !slices.Equal(got.Quality.Reasons, want) ||
 			got.Times.ReceivedAt == prev.Times.ReceivedAt || got.Times.ReceiptMonotonic == prev.Times.ReceiptMonotonic {
 			t.Fatalf("recovered fact has no new receipt: %s", got.Key.FactID)
 		}

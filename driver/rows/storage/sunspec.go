@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/rows/pv"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
@@ -210,6 +211,10 @@ func EvaluateSunSpec(model sunspec.DecodedModel, a roweval.Acquired[SunSpecSelec
 			b = sunSpecModuleCellPoints[p.Point.PointName]
 		}
 		result, err := evaluateWords(a, p.Point.PointName, p.Point.Unit, value.RawWords(), number, b)
+		// Models 802 and 714 state no direction for their current and power.
+		if err == nil && result.Candidate != nil && (b.element == "storage.pack.current" || b.element == "storage.pack.power") {
+			pv.MarkDirectionUnstated(&result)
+		}
 		return p, result, err
 	}
 	return SunSpecPoint{}, roweval.Evaluation{Reason: roweval.ReasonNoMatch}, nil

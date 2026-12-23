@@ -69,6 +69,16 @@ var (
 	faultEl     = element{"infrastructure.status.fault", dimSite, ""}
 )
 
+// signed lists the elements of the table that have a positive direction: flow
+// from the public grid into the premises. Reactive power and power factor follow
+// the direction of the active power of the same meter.
+var signed = map[semreg.DefinitionID]bool{
+	"infrastructure.power.pcc": true, "infrastructure.ac.active_power": true, "infrastructure.ac.reactive_power": true,
+	"infrastructure.ac.power_factor": true, "infrastructure.ac.phase_power_factor": true,
+}
+
+// polarity is the positive direction a source documents for a reading. signNone
+// is a reading whose value already has the direction of its element.
 type polarity int
 
 const (

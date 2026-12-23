@@ -1,7 +1,11 @@
 package infrastructure
 
 import (
+	"slices"
+
 	wire "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/rows/pv"
+	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
@@ -102,9 +106,48 @@ var huaweiMeterGroups = map[uint16][]huaweiMeterPoint{
 	},
 }
 
+// huaweiMeterExport reports whether a meter group's source states that positive
+// power is exported to the grid. The inverter-side groups 37101 and 37126 are
+// documented so. A logger meter is only where the caller passes the direction
+// its gateway build documents. The built-in sensor of the energy manager states
+// none.
+func huaweiMeterExport(group uint16, polarity []huawei.MeterPolarity) bool {
+	switch group {
+	case 37101, 37126:
+		return true
+	case 32260, 32335:
+		return slices.Contains(polarity, huawei.MeterPolarityExportPositive)
+	}
+	return false
+}
+
+// huaweiMeterSigned reports whether a fact has a positive direction: flow from
+// the public grid into the premises. The power factor follows the active power.
+func huaweiMeterSigned(fact semreg.DefinitionID) bool {
+	switch fact {
+	case "infrastructure.power.pcc", "infrastructure.ac.active_power", "infrastructure.ac.power_factor":
+		return true
+	}
+	return false
+}
+
+// EvaluateHuaweiMeter evaluates one selector of the meter read of a group. A
+// signed value whose source states no direction is published as read with the
+// direction mark. polarity is the direction of a logger meter's gateway build.
+func EvaluateHuaweiMeter(group uint16, a roweval.Acquired[SiteSelector], polarity ...huawei.MeterPolarity) (roweval.Evaluation, error) {
+	evaluation, err := roweval.Evaluate(HuaweiMeterRows(group, a.Template.FreshnessPolicy.PolicyID, polarity...), a)
+	if err == nil && evaluation.Candidate != nil && huaweiMeterSigned(evaluation.Candidate.Key.FactID) && !huaweiMeterExport(group, polarity) {
+		pv.MarkDirectionUnstated(&evaluation)
+	}
+	return evaluation, err
+}
+
 // HuaweiMeterRows describes one documented meter read, including the native
-// signed counters whose source supplies no import or export direction.
-func HuaweiMeterRows(group uint16, policy semreg.PolicyID) roweval.Table[SiteSelector] {
+// signed counters whose source supplies no import or export direction. A power
+// word documented as positive for export is negated into the direction of the
+// element, and the power factor with it. Evaluate a group whose direction is not
+// stated with EvaluateHuaweiMeter, which marks its signed values.
+func HuaweiMeterRows(group uint16, policy semreg.PolicyID, polarity ...huawei.MeterPolarity) roweval.Table[SiteSelector] {
 	var table roweval.Table[SiteSelector]
 	for _, p := range huaweiMeterGroups[group] {
 		offset := p.address - group
@@ -117,7 +160,11 @@ func HuaweiMeterRows(group uint16, policy semreg.PolicyID) roweval.Table[SiteSel
 		})
 		if p.fact != "" {
 			binding := infrastructureBinding(p.id, p.id, p.fact, p.role, p.si, policy)
-			binding.Read.ToRegistry.Numeric = &roweval.Affine{Num: p.multiplier, Den: 1}
+			multiplier := p.multiplier
+			if huaweiMeterSigned(p.fact) && huaweiMeterExport(group, polarity) {
+				multiplier = -multiplier
+			}
+			binding.Read.ToRegistry.Numeric = &roweval.Affine{Num: multiplier, Den: 1}
 			table.Bindings = append(table.Bindings, binding)
 		}
 	}

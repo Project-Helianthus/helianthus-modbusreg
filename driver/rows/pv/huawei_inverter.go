@@ -2,6 +2,7 @@ package pv
 
 import (
 	"encoding/binary"
+	"slices"
 	"strconv"
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
@@ -104,6 +105,28 @@ func HuaweiPlantRows(group uint16, policy semreg.PolicyID) roweval.Table[HuaweiS
 		fields[point.name] = true
 	}
 	return huaweiRows(group, points, fields, policy)
+}
+
+// EvaluateHuaweiPlant evaluates one selector of a HuaweiPlantRows table. No
+// gateway path documents a sign for its plant AC power, so that value is
+// published as read with the direction mark.
+func EvaluateHuaweiPlant(table roweval.Table[HuaweiSelector], a roweval.Acquired[HuaweiSelector]) (roweval.Evaluation, error) {
+	evaluation, err := roweval.Evaluate(table, a)
+	if err == nil && evaluation.Candidate != nil && evaluation.Candidate.Key.FactID == "pv.system.active_power" {
+		MarkDirectionUnstated(&evaluation)
+	}
+	return evaluation, err
+}
+
+// MarkDirectionUnstated marks the candidate of an evaluation whose source
+// states no direction for its signed value. The value stays as read.
+func MarkDirectionUnstated(evaluation *roweval.Evaluation) {
+	if evaluation.Candidate == nil {
+		return
+	}
+	reasons := append(slices.Clone(evaluation.Candidate.Quality.Reasons), semreg.ReasonDirectionUnstated)
+	slices.Sort(reasons)
+	evaluation.Candidate.Quality.Reasons = slices.Compact(reasons)
 }
 
 func huaweiRows(group uint16, points []huaweiPoint, fields map[string]bool, policy semreg.PolicyID) roweval.Table[HuaweiSelector] {
