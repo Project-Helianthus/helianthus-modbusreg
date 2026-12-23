@@ -341,7 +341,11 @@ func (r *huaweiCycleRun) admitSDongleChild(child *huaweiChildState) bool {
 	}
 	input := SUN2000CapabilityInput{SDongle: r.state.sdongle[child.unit], UnitID: child.unit, Identity: identity}
 	selection := selectDeclaredHuaweiProfile(input, r.core.enablement.Profiles)
-	return r.bindChildSelection(child, selection)
+	if !r.bindChildSelection(child, selection) {
+		return false
+	}
+	r.readChildRatings(child)
+	return true
 }
 
 func (r *huaweiCycleRun) sdongleIdentityFailed(failed bool) {

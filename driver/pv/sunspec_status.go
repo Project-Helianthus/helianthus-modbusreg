@@ -134,6 +134,22 @@ func (dev *device) limits(d sunspec.CapabilityDecision, state map[string]sunspec
 	return dev.r.emit(dev.inverter, limitPower, string(dev.inverter.ID), q, source{path: dev.path(d, "der.control.active_power_limit.watts"), native: nativeOf(pct, v)})
 }
 
+// nameplate publishes the rating of the device on its inverter, from the first
+// model of the chain that states one.
+func (dev *device) nameplate(ds []sunspec.CapabilityDecision) error {
+	for _, d := range ds {
+		if !d.Admitted() || d.ProfileID() != sunspec.DERStateCapabilityID {
+			continue
+		}
+		for _, f := range d.Facts() {
+			if f.FieldID() == ratingField {
+				return dev.feed(d, f, sunSpecRows[ratingField])
+			}
+		}
+	}
+	return nil
+}
+
 // derMeasurement publishes the models 701 and 714 values.
 func (dev *device) derMeasurement(d sunspec.CapabilityDecision) error {
 	if sourceModel(d) == 714 {

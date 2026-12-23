@@ -438,7 +438,11 @@ func (r *huaweiCycleRun) identifySmartLoggerChild(child *huaweiChildState) bool 
 	}
 	input.Identity = identity
 	selection := selectDeclaredHuaweiProfile(input, r.core.enablement.Profiles)
-	return r.bindChildSelection(child, selection)
+	if !r.bindChildSelection(child, selection) {
+		return false
+	}
+	r.readChildRatings(child)
+	return true
 }
 
 // smartLoggerCatalogProfile uses the already admitted routed identity. The

@@ -185,6 +185,7 @@ func (s *h06Session) take(ctx context.Context, got h06Expected, pdu []byte) (h06
 		s.mu.Unlock()
 		return h06Answer{}, false
 	}
+	s.expectRatingReads()
 	want := s.script[s.next]
 	s.next++
 	if want.function != got.function || want.unit != got.unit || want.offset != got.offset || want.quantity != got.quantity ||
@@ -214,6 +215,30 @@ func (s *h06Session) take(ctx context.Context, got h06Expected, pdu []byte) (h06
 	s.clock.Advance(elapsed)
 	s.recorder.add(h06Call{session: s.name, h06Expected: got, pdu: pdu, sentAt: sentAt, endAt: s.clock.Now()})
 	return answer, true
+}
+
+// expectRatingReads adds the two rating reads of an admission where a script
+// goes from a child's firmware text straight to the status group of a declared
+// hand profile. A rating read at any other position is unexpected. The EMMA
+// sessions admit children on catalogue plans and read no rating at admission.
+func (s *h06Session) expectRatingReads() {
+	if s.next == 0 || strings.HasPrefix(s.name, "emma") {
+		return
+	}
+	previous, next := s.script[s.next-1], s.script[s.next]
+	if previous.offset != huaweiSUN2000FirmwareOffset || next.unit != previous.unit || next.offset != 32000 || next.quantity != 16 {
+		return
+	}
+	s.script = slices.Insert(s.script, s.next, ratingReadSteps(next.unit)...)
+}
+
+// ratingReadSteps are the rating reads of one admission with synthetic values:
+// a maximum active power of 8.8 kW and a rated power of 8 kW.
+func ratingReadSteps(unit uint8) []h06Expected {
+	return []h06Expected{
+		h06FC03(unit, 30075, 2, h06Answer{words: []uint16{0, 8800}}),
+		h06FC03(unit, 30073, 2, h06Answer{words: []uint16{0, 8000}}),
+	}
 }
 
 func (s *h06Session) ReadHolding(ctx context.Context, unit byte, request modbus.ReadRegistersRequest) (modbus.ReadRegistersResponse, error) {

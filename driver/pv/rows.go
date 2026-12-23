@@ -45,6 +45,20 @@ type row struct {
 
 var asIs = by(one)
 
+// nameplateEl is the rating of an inverter: the most active power it can
+// deliver. A setting or an active power limit never supplies it.
+var nameplateEl = pvEl("pv.nameplate.production_nominal_maximum", dimInverter, unitWatt)
+
+// ratingField is the active power rating of model 120 (WRtg) or 702 (WMaxRtg).
+const ratingField = "der.rating.active_power"
+
+// The dongle-family ratings, keyed like huaweiRows. The maximum active power is
+// the nameplate; the rated power is, where the first is absent.
+const (
+	huaweiMaxActivePower = "active_limit"
+	huaweiRatedPower     = "rated_power"
+)
+
 // directionUnstated lists the signed elements whose sources state no direction:
 // no gateway path documents a sign for its plant AC power. Every other signed
 // row of this package is positive for generated power that leaves the inverter,
@@ -75,6 +89,7 @@ func buildSunSpecRows() map[string]row {
 		"der.ac.current":               {pvEl("pv.ac.aggregate_current", dimInverter, unitAmpere), onInverter, "", "A", asIs},
 		"der.dc.current":               {pvEl("pv.dc.aggregate_current", dimInverter, unitAmpere), onInverter, "", "A", asIs},
 		"der.dc.power":                 {pvEl("pv.dc.aggregate_power", dimInverter, unitWatt), onInverter, "", "W", asIs},
+		ratingField:                    {nameplateEl, onInverter, "", "W", asIs},
 	}
 	for _, p := range []string{"a", "b", "c"} {
 		t["inverter.ac.current.phase_"+p] = row{pvEl("pv.ac.current", dimPhase, unitAmpere), onPhase, p, "A", asIs}
@@ -224,6 +239,8 @@ func buildHuaweiRows() map[string]row {
 		"energy_current_year":  {pvEl("pv.energy.yield_year", dimSystem, unitJoule), onSystem, "", "kWh", by(kwhToJoule)},
 		"pv_string_voltage":    {pvEl("pv.dc.voltage", dimInput, unitVolt), onInput, "", "V", asIs},
 		"pv_string_current":    {pvEl("pv.dc.current", dimInput, unitAmpere), onInput, "", "A", asIs},
+		huaweiMaxActivePower:   {nameplateEl, onInverter, "", "kW", by(kiloToBase)},
+		huaweiRatedPower:       {nameplateEl, onInverter, "", "kW", by(kiloToBase)},
 	}
 	for _, p := range []string{"a", "b", "c"} {
 		t["phase_voltage_"+p] = row{pvEl("pv.ac.voltage", dimPhase, unitVolt), onPhase, p, "V", asIs}
