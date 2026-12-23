@@ -3,6 +3,7 @@ package tesla
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
@@ -53,8 +54,16 @@ func validTeslaReadWindow(window Gen3ReadWindow) bool {
 	return window.Freshness > 0 && window.Retention >= window.Freshness && window.Retention <= maxTeslaGen3ReadRetention
 }
 
-// ProvisionalCurrentLimitRequest is either a 900-second positive limit or a
-// pause (0 A). A pause ignores the caller's timeout and inhibit values.
+// ProvisionalCurrentAtInstallationMaximum as LimitCurrentMaxAmps asks for the
+// release of a limit on 26.34.0 and 26.42.0: the current sent is
+// maxOutputCurrentAmps of the installation settings reply that the setter reads
+// before the t25. The value itself is never encoded. The request carries 900
+// seconds and inhibit false; every other build refuses it.
+const ProvisionalCurrentAtInstallationMaximum uint32 = math.MaxUint32
+
+// ProvisionalCurrentLimitRequest is a 900-second positive limit, a release at
+// the installation maximum or a pause (0 A). A pause ignores the caller's
+// timeout and inhibit values.
 type ProvisionalCurrentLimitRequest struct {
 	LimitCurrentMaxAmps uint32
 	LimitTimeoutSeconds uint32
@@ -132,14 +141,22 @@ func (acquisition *Gen3ReadAcquisition) SetProvisionalCurrentLimit(parent contex
 	if _, ok := acquisition.windows[FC100OperationWCGetProvisional]; !ok {
 		return result.reject(fmt.Errorf("%w: t27/t28 capability or window missing", modbusreg.ErrQualifiedFunctionNoSend))
 	}
+	release := input.LimitCurrentMaxAmps == ProvisionalCurrentAtInstallationMaximum
+	if release && !documented {
+		return result.reject(fmt.Errorf("%w: release at the installation maximum is not defined for this build", modbusreg.ErrQualifiedFunctionNoSend))
+	}
 	if input.LimitCurrentMaxAmps == 0 {
 		input = ProvisionalCurrentLimitRequest{6, 900, true}
 	} else if input.LimitTimeoutSeconds != 900 || input.InhibitCharging {
 		return result.reject(fmt.Errorf("%w: positive limit requires 900 seconds and inhibit false", modbusreg.ErrQualifiedFunctionNoSend))
 	}
-	body, err := EncodeTeslaProvisionalCurrentLimitBody(input)
-	if err != nil {
-		return result.reject(err)
+	// A release has no current before the settings reply, so no body yet.
+	var body []byte
+	if !release {
+		var err error
+		if body, err = EncodeTeslaProvisionalCurrentLimitBody(input); err != nil {
+			return result.reject(err)
+		}
 	}
 	ctx, cancel := context.WithTimeout(parent, acquisition.config.AcquisitionDeadline)
 	defer cancel()

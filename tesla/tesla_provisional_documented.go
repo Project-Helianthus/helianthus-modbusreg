@@ -48,14 +48,23 @@ func (acquisition *Gen3ReadAcquisition) applyDocumentedProvisionalLimit(ctx cont
 	if result.Bound.State != Gen3ReadEvidenceAck {
 		return result.reject(fmt.Errorf("%w: installation current query did not succeed", modbusreg.ErrQualifiedFunctionNoSend))
 	}
-	// The queried installation maximum is a product ceiling. The station
-	// checks its own stored capacity; the t28 scalar is not that maximum.
+	// The queried installation maximum is a product ceiling, and the value of a
+	// release. The station checks its own stored capacity; the t28 scalar is
+	// not that maximum.
 	amps, present, err := decodeTeslaPersistentSettingsBody(result.Bound.TerminalBody())
 	if err != nil {
 		return result.reject(err)
 	}
-	if !present || amps <= 0 || input.LimitCurrentMaxAmps > uint32(amps) {
+	release := input.LimitCurrentMaxAmps == ProvisionalCurrentAtInstallationMaximum
+	if !present || amps <= 0 || (!release && input.LimitCurrentMaxAmps > uint32(amps)) {
 		return result.reject(fmt.Errorf("%w: installation settings lack a usable bound for the requested current", modbusreg.ErrQualifiedFunctionNoSend))
+	}
+	if release {
+		// The value sent is the value of this one reply.
+		input.LimitCurrentMaxAmps = uint32(amps)
+		if body, err = EncodeTeslaProvisionalCurrentLimitBody(input); err != nil {
+			return result.reject(err)
+		}
 	}
 	return acquisition.exchangeProvisionalSet(ctx, input, body, result)
 }

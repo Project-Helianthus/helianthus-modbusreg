@@ -58,8 +58,9 @@ meaning is not specified (TEDAPI Specification §§6.4.3, 6.4.11 and 7.8). The
 query is private to the setter, not a public catalog operation. After a
 successful t25 reply, the setter reads t27 → t28. It preserves presence
 independently of value. On 26.34.0 the timeout reports remaining time and
-zero current or zero request timeout removes the limit. This driver adds no
-release command. The effect of a current limit on 26.42.0 is not specified.
+zero current or zero request timeout removes the limit. This driver sends
+neither: its release is a 900-second limit at the installation maximum of the
+same query. The effect of a current limit on 26.42.0 is not specified.
 
 The TEDAPI Specification §§6.4.4, 6.6.2 and 7.8 defines the settings
 pair on RS-485 for 26.34.0 and 26.42.0. The specification does not say
