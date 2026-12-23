@@ -228,6 +228,9 @@ func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision) error {
 	slot := fmt.Sprintf("unit-%d.position-%d", unit, common.Ordinal)
 	if strings.TrimSpace(mn) != "" && strings.TrimSpace(md) != "" && strings.TrimSpace(sn) != "" {
 		slot = identitySlot(mn, md, sn)
+		if r.p.cfg.UnitSlot && unit != 1 {
+			slot += fmt.Sprintf(".unit-%d", unit)
+		}
 	}
 	inv, err := r.node(kindInverter, slot, nil)
 	if err != nil {

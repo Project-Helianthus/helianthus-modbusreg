@@ -18,7 +18,9 @@ func (s sunSpecMeterSegment) addressedUnit(inverter uint8) uint8 {
 	return inverter
 }
 
-func planSunSpecMeterUnits(inverter uint8, options *sunSpecMeterOptions) ([]sunspec.AllowlistedUnit, error) {
+// planSunSpecMeterUnits returns the units that are read for meters alone. A
+// meter without a unit is in the chain of the first inverter unit.
+func planSunSpecMeterUnits(inverters []uint8, options *sunSpecMeterOptions) ([]sunspec.AllowlistedUnit, error) {
 	if options == nil {
 		return nil, nil
 	}
@@ -31,7 +33,7 @@ func planSunSpecMeterUnits(inverter uint8, options *sunSpecMeterOptions) ([]suns
 	addressed := make(map[uint8]bool)
 	var units []sunspec.AllowlistedUnit
 	for _, segment := range options.Meters {
-		unit := segment.addressedUnit(inverter)
+		unit := segment.addressedUnit(inverters[0])
 		if unit < 1 || unit > 247 || segment.Position < 2 {
 			return nil, fmt.Errorf("invalid SunSpec meter unit %d or model position %d", unit, segment.Position)
 		}
@@ -54,7 +56,7 @@ func planSunSpecMeterUnits(inverter uint8, options *sunSpecMeterOptions) ([]suns
 		default:
 			return nil, fmt.Errorf("invalid SunSpec meter role %q", segment.Role)
 		}
-		if unit != inverter && !addressed[unit] {
+		if !slices.Contains(inverters, unit) && !addressed[unit] {
 			addr := sunspec.AllowlistedUnit{UnitID: unit, Kind: sunspec.ChainUnitMeter}
 			units = append(units, addr)
 			addressed[unit] = true
