@@ -106,7 +106,9 @@ func setRequestPayload(t *testing.T, request tesla.ProvisionalCurrentLimitReques
 
 func persistentRequestPayload(t *testing.T, amps int32) []byte {
 	t.Helper()
-	built, err := tesla.BuildTeslaFC100OperationRequest(tesla.HSCFC100OperationCompatibilityV1, tesla.FC100OperationWCConfigureSettings, tesla.EncodeTeslaPersistentSettingsBody(amps))
+	// The write carries all four members.
+	body := []byte{0x0a, 0x08, 0x08, byte(amps), 0x10, 0, 0x1a, 0, 0x20, 0}
+	built, err := tesla.BuildTeslaFC100OperationRequest(tesla.HSCFC100OperationCompatibilityV1, tesla.FC100OperationWCConfigureSettings, body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +243,7 @@ func TestNamespaceServesThePersistentSettingsExchangeWithTheTransportClosed(t *t
 		record, err := reader.Acquisition().Acquire(context.Background(), tesla.FC100OperationWCGetProvisional)
 		return err == nil && record.State == tesla.Gen3ReadEvidenceAck && reader.IngestPolled(context.Background(), record) == nil
 	})
-	c.endpoint.push(step{terminal: terminal(6, 8, []byte{0x0a, 0x02, 0x08, 0x12})})
+	c.endpoint.push(step{terminal: installation(32)}, step{terminal: terminal(6, 8, []byte{0x0a, 0x02, 0x08, 0x12})})
 	var persistent tesla.PersistentSettingsResult
 	waitFor(t, "the persistent exchange", func() bool {
 		var err error

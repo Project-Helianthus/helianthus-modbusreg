@@ -215,7 +215,7 @@ func (d donorSequence) replay(t *testing.T, in replayInput) (sequence2, sequence
 	base := d.persistentFirst.ReceiptWall
 
 	clk.set(donorClock(base, 0))
-	ep.endpoint.push(d.step(d.persistentFirst, false, in.persistentFirst))
+	ep.endpoint.push(d.step(d.persistentFirst, false, installation(32)), d.step(d.persistentFirst, false, in.persistentFirst))
 	initial := persistentResult(t, reader, "donor-t8-first", d.persistentFirst, 16)
 	if err := reader.IngestPersistent(context.Background(), initial); err != nil {
 		t.Fatal(err)
@@ -234,7 +234,7 @@ func (d donorSequence) replay(t *testing.T, in replayInput) (sequence2, sequence
 	}
 
 	clk.set(donorClock(base, 6*time.Second))
-	ep.endpoint.push(d.step(d.persistentNext, false, in.persistentNext))
+	ep.endpoint.push(d.step(d.persistentNext, false, installation(16)), d.step(d.persistentNext, false, in.persistentNext))
 	next := persistentResult(t, reader, "donor-t8-next", d.persistentNext, 18)
 	if err := reader.IngestPersistent(context.Background(), next); err != nil {
 		t.Fatal(err)

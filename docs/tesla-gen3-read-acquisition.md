@@ -205,16 +205,49 @@ post-acknowledgement readback can time out without confirming the effect.
 If only the settings query of a release ran and no t25 was sent, `NoSend`
 refers to t25; the query receipt is retained in the result.
 
-`ConfigurePersistentCurrent` takes a `PersistentSettingsRequest` with signed
-current, a caller operation identity, and a deadline, and returns a
-`PersistentSettingsResult` that keeps requested and returned current separate.
-It requires an explicit current-only capability, exact schema, a valid settings
-retention window and caller-supplied `PersistentIdentityCapacity`. A matching
-duplicate returns historical disposition rather than sending or promoting
-freshness. A changed intent for an existing identity is rejected. The receipt expires according to
-the caller's window; the identity still occupies capacity so expiry cannot
-turn an old call into a new mutation. Reaching capacity denies new identities
-rather than overwriting the duplicate guard. Restart does not rebind history.
+`ConfigurePersistentCurrent` writes the stored maximum current. It takes a
+`PersistentSettingsRequest` with signed current, a caller operation identity,
+and a deadline, and returns a `PersistentSettingsResult` that keeps requested
+and returned current separate. It requires the settings write to be qualified
+(`PersistentCurrentOnlyQualified` and the exact schema), a version of 24.44.3 or
+later, a valid settings retention window and caller-supplied
+`PersistentIdentityCapacity`.
+
+One call uses one reservation, lifecycle generation and deadline for two
+exchanges:
+
+1. 6/5 → 6/6 reads the present settings. A member absent from them has its
+   default value.
+2. 6/7 sends `maxOutputCurrentAmps` as requested and `gmiMode`, `country` and
+   `thirdPartyVehicleMode` as read, all four also with a default value. The
+   6/8 reply returns settings.
+
+No 6/7 is sent when the read gets a status reply, a Modbus exception, no reply,
+another reply or an invalid one, or a reply without settings, as in factory
+state. The result is then a refusal with `NoSend`, which refers to the 6/7, and
+states the reason.
+
+The 6/8 reply decides the result: the returned current equals the requested one
+(`match`) or differs from it (`mismatch`). Without a reply the outcome is a
+timeout and the comparison stays `unknown`; a status reply keeps its status.
+`Prerequisite` holds the record of the read and `Receipt` that of the write. A
+returned current becomes the configured current of the graph; a t28 received
+before that reply does not replace it.
+
+Once a frame of a call has gone to the station, its identity keeps the first
+result. A matching duplicate returns historical disposition rather than sending
+or promoting freshness. A changed intent for an existing identity is rejected.
+The receipt expires according to the caller's window; the identity still
+occupies capacity so expiry cannot turn an old call into a new mutation.
+Reaching capacity denies new identities rather than overwriting the duplicate
+guard. Restart does not rebind history. The write is never retried and never
+renewed.
+
+A driver instance with the persistent setting offers the native method
+`configure_persistent_current` with the members `max_output_current_amps`,
+`operation_identity` and `deadline`. Its reply holds the native result, the
+frames of the read and of the write, and a publication error if there is one.
+The method is not a shared operation of the graph.
 
 ## Evidence boundary
 

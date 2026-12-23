@@ -228,7 +228,8 @@ func TestTeslaPersistentSettingsSerialReturnedState(t *testing.T) {
 	returned := []byte{10, 4, 8, 12, 0x68, 1}
 	reply := teslaSerialMessage(6, 8, returned...)
 	acq, line := teslaProvisionalSerialAcquisition(t, "26.34.0", false, []teslaSerialVector{
-		{teslaSerialMessage(6, 7, 10, 2, 8, 16), reply},
+		{teslaSerialMessage(6, 5), teslaSerialMessage(6, 6, 10, 2, 8, 32)},
+		{teslaSerialMessage(6, 7, 10, 8, 8, 16, 16, 0, 26, 0, 32, 0), reply},
 	}, func(config *Gen3ReadAcquisitionConfig) {
 		gen := config.Gen3.config
 		gen.PersistentSettingsOperationVersion = HSCFC100OperationCompatibilityV1
@@ -239,7 +240,7 @@ func TestTeslaPersistentSettingsSerialReturnedState(t *testing.T) {
 	})
 	input := PersistentSettingsRequest{16, "settings-test", time.Now().Add(time.Second)}
 	got, err := acq.ConfigurePersistentCurrent(context.Background(), input)
-	if err != nil || len(line.writes) != 1 || !got.Current || !got.HasReturnedCurrent || got.ReturnedMaxOutputCurrentAmps != 12 || got.Comparison != CurrentLimitMismatch || got.Requested != input || !bytes.Equal(got.Receipt.RequestADU(), line.writes[0]) || !bytes.Equal(got.Receipt.terminalPayload(), reply) {
+	if err != nil || len(line.writes) != 2 || !got.Current || !got.HasReturnedCurrent || got.ReturnedMaxOutputCurrentAmps != 12 || got.Comparison != CurrentLimitMismatch || got.Requested != input || !bytes.Equal(got.Prerequisite.RequestADU(), line.writes[0]) || !bytes.Equal(got.Receipt.RequestADU(), line.writes[1]) || !bytes.Equal(got.Receipt.terminalPayload(), reply) {
 		t.Fatalf("persistent exchange = %+v, %v", got, err)
 	}
 }

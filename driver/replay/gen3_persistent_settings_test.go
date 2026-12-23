@@ -1,59 +1,44 @@
 package replay
 
 import (
-	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
-func TestManagedWallConnectorRefusesPersistentSettingsAtPlan(t *testing.T) {
-	config := semdriver.Config{
-		Instance:  "evse-east",
-		Enabled:   true,
-		Transport: json.RawMessage(`{"serial_path":"testdata/unused-serial-endpoint"}`),
-		Options: json.RawMessage(`{
-			"tesla_gen3_hsc": {
-				"evse": "evse-east",
-				"connector": "connector-east",
-				"charger": {
-					"Endpoint": "charger-east",
-					"Node": 1,
-					"Version": "26.34.0",
-					"ResponseTimeout": 10000000,
-					"MaxResponseDelay": 10000000,
-					"MaxQuiescence": 100000000,
-					"PollInterval": 1000000000,
-					"AcquisitionDeadline": 1000000000,
-					"ActivationTimeout": 200000000,
-					"MaxAttempts": 1,
-					"Operations": ["wc.get_provisional"],
-					"Windows": {
-						"wc.get_provisional": {"Freshness": 1000000000, "Retention": 2000000000},
-						"wc.configure_settings": {"Freshness": 1000000000, "Retention": 2000000000}
-					},
-					"PersistentIdentityCapacity": 3,
-					"PersistentSettingsQualified": true
-				},
-				"activation": {"max_echoes": 2, "turnaround_budget": 30000000, "max_capture": 100},
-				"freshness": {
-					"policy_id": "test.evse", "version": "1.0.0",
-					"fresh_for_ns": "60000000000", "retain_for_ns": "120000000000",
-					"max_wall_uncertainty_ns": "0"
-				}
-			}
-		}`),
-	}
+// wallConnectorConfig is one managed charger with the persistent setting.
+func wallConnectorConfig(t *testing.T, path, endpoint, version, evse, connector string, node byte) semdriver.Config {
+	t.Helper()
+	window := map[string]time.Duration{"Freshness": time.Minute, "Retention": 2 * time.Minute}
+	return semdriver.Config{Instance: "charger", Enabled: true,
+		Transport: replayJSON(t, map[string]string{"serial_path": path}),
+		Options: replayJSON(t, map[string]any{"tesla_gen3_hsc": map[string]any{
+			"evse": evse, "connector": connector, "freshness": replayFreshness(),
+			"graph":      map[string]any{"station": "station", "evse": evse, "connectors": []any{map[string]string{"label": connector, "slot": "1"}}},
+			"activation": map[string]any{"max_echoes": 2, "turnaround_budget": 30 * time.Millisecond, "max_capture": 100},
+			"charger": map[string]any{"Endpoint": endpoint, "Node": node, "Version": version,
+				"ResponseTimeout": 2 * time.Second, "MaxResponseDelay": 20 * time.Millisecond, "MaxQuiescence": 250 * time.Millisecond,
+				"PollInterval": time.Hour, "AcquisitionDeadline": 10 * time.Second, "ActivationTimeout": time.Second, "MaxAttempts": 1,
+				"Operations":                  []string{"wc.get_provisional"},
+				"Windows":                     map[string]any{"wc.get_provisional": window, "wc.configure_settings": window},
+				"PersistentIdentityCapacity":  4,
+				"PersistentSettingsQualified": true},
+		}})}
+}
 
-	// Plan is side-effect-free. The refusal must leave no plan for the host to
-	// construct and start, where the endpoint would be opened and used.
-	plans, err := new(driver.Factory).Plan(config)
-	const reason = "Gen3 persistent current requires owner qualification of omitted settings fields"
-	if err == nil || err.Error() != reason {
-		t.Fatalf("Plan error = %v, want %q", err, reason)
-	}
-	if len(plans) != 0 {
-		t.Fatalf("Plan returned instances after refusing persistent settings: %+v", plans)
+// No member of the configuration refuses the persistent setting when the
+// instance is planned. The session replays start such an instance.
+func TestManagedWallConnectorPlansThePersistentSetting(t *testing.T) {
+	for _, version := range []string{"24.44.3", "wc3_24_44_3", "26.34.0", "26.42.0", "27.0.0"} {
+		config := wallConnectorConfig(t, "testdata/unused-serial-endpoint", "charger-east", version, "evse-east", "connector-east", 16)
+		// The serial path is made absolute as a host's would be; planning opens
+		// nothing.
+		config.Transport = replayJSON(t, map[string]string{"serial_path": "/dev/unused-serial-endpoint"})
+		plans, err := new(driver.Factory).Plan(config)
+		if err != nil || len(plans) != 1 {
+			t.Fatalf("%s: %d instances, %v", version, len(plans), err)
+		}
 	}
 }

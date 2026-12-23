@@ -181,7 +181,7 @@ func TestPersistentEntryDeliveredOutOfOrderKeepsTheNewerReceipt(t *testing.T) {
 				return p.Present
 			})
 			exchange := func(identity string, requested int32, returned byte) tesla.PersistentSettingsResult {
-				c.endpoint.push(step{terminal: terminal(6, 8, []byte{0x0a, 0x02, 0x08, returned})})
+				c.endpoint.push(step{terminal: installation(32)}, step{terminal: terminal(6, 8, []byte{0x0a, 0x02, 0x08, returned})})
 				var result tesla.PersistentSettingsResult
 				waitFor(t, "the persistent exchange", func() bool {
 					var err error

@@ -176,7 +176,7 @@ func TestLimitsAndStatusDecodeThePersistentExchange(t *testing.T) {
 				record, err := reader.Acquisition().Acquire(context.Background(), tesla.FC100OperationWCGetProvisional)
 				return err == nil && record.State == tesla.Gen3ReadEvidenceAck && reader.IngestPolled(context.Background(), record) == nil
 			})
-			c.endpoint.push(step{terminal: terminal(6, 8, []byte{0x0a, 0x02, 0x08, tc.returned})})
+			c.endpoint.push(step{terminal: installation(32)}, step{terminal: terminal(6, 8, []byte{0x0a, 0x02, 0x08, tc.returned})})
 			var result tesla.PersistentSettingsResult
 			waitFor(t, "the persistent exchange", func() bool {
 				var err error
