@@ -11,6 +11,9 @@ const (
 	kindArray semreg.DefinitionID = "resource.pv_array"
 
 	relInverterArray   semreg.DefinitionID = "pv.relation.inverter_array"
+	relInverterInput   semreg.DefinitionID = "pv.relation.inverter_input"
+	relInverterPhase   semreg.DefinitionID = "pv.relation.inverter_phase"
+	relSystemInverter  semreg.DefinitionID = "pv.relation.system_inverter"
 	relStorageCoupling semreg.DefinitionID = "relation.storage_coupling"
 
 	configured basisClass = "configuration"
@@ -68,25 +71,60 @@ func (p *Publisher) Attach(pub *Publication, attached ...Attachment) error {
 // attachments. A storage coupling is a core relation that ends with the binding
 // of its inverter; an array relation is operator configuration.
 func (p Publication) Relations(source semreg.SourceID, epoch semreg.SourceEpochID, binding func(semreg.ResourceID) semreg.NativeBindingID) []semreg.RelationInstance {
+	return p.records("origin:pv-attachment:", func(claim driver.LinkClaim, relation *semreg.RelationInstance) bool {
+		switch claim.Key.Type {
+		case storageCouplingRef():
+			relation.Definition = semreg.CoreElement(relStorageCoupling, packVer)
+			endsWithInverter(relation, source, epoch, binding(relation.From))
+		case pvDef(relInverterArray):
+			relation.Definition = semreg.PackElement(claim.Key.Type)
+			relation.BasisClass, relation.Origin.Kind = semreg.RelationConfiguration, semreg.OriginOperator
+		default:
+			return false
+		}
+		return true
+	})
+}
+
+// TopologyRelations returns the graph relations from the PV system of each
+// inverter to it, and from each inverter to its inputs and phases. Each is a
+// gate rule that ends with the binding of its inverter.
+func (p Publication) TopologyRelations(source semreg.SourceID, epoch semreg.SourceEpochID, binding func(semreg.ResourceID) semreg.NativeBindingID) []semreg.RelationInstance {
+	return p.records("origin:pv-topology:", func(claim driver.LinkClaim, relation *semreg.RelationInstance) bool {
+		inverter := relation.From
+		switch claim.Key.Type {
+		case pvDef(relSystemInverter):
+			inverter = relation.To
+		case pvDef(relInverterInput), pvDef(relInverterPhase):
+		default:
+			return false
+		}
+		relation.Definition = semreg.PackElement(claim.Key.Type)
+		endsWithInverter(relation, source, epoch, binding(inverter))
+		return true
+	})
+}
+
+// endsWithInverter states a relation as a gate rule observed on the binding of
+// its inverter.
+func endsWithInverter(relation *semreg.RelationInstance, source semreg.SourceID, epoch semreg.SourceEpochID, binding semreg.NativeBindingID) {
+	relation.BasisClass, relation.Origin.Kind = semreg.RelationGateRule, semreg.OriginNativeObservation
+	relation.Origin.SourceID, relation.Origin.SourceEpochID, relation.Origin.BindingID = &source, &epoch, &binding
+}
+
+// records returns the relation records of the claims that state accepts, in the
+// order of their definitions and ends.
+func (p Publication) records(origin string, state func(driver.LinkClaim, *semreg.RelationInstance) bool) []semreg.RelationInstance {
 	var out []semreg.RelationInstance
 	for _, links := range [][]driver.LinkClaim{p.Links, p.DongleLinks} {
 		for _, claim := range links {
 			relation := semreg.RelationInstance{From: claim.Key.From.ID, To: claim.Key.To.ID, State: semreg.LinkQualified, Basis: claim.Basis, Revision: "1"}
 			relation.Origin.Evidence = claim.Basis
-			switch claim.Key.Type {
-			case storageCouplingRef():
-				relation.Definition = semreg.CoreElement(relStorageCoupling, packVer)
-				relation.BasisClass, relation.Origin.Kind = semreg.RelationGateRule, semreg.OriginNativeObservation
-				bound := binding(relation.From)
-				relation.Origin.SourceID, relation.Origin.SourceEpochID, relation.Origin.BindingID = &source, &epoch, &bound
-			case pvDef(relInverterArray):
-				relation.Definition = semreg.PackElement(claim.Key.Type)
-				relation.BasisClass, relation.Origin.Kind = semreg.RelationConfiguration, semreg.OriginOperator
-			default:
+			if !state(claim, &relation) {
 				continue
 			}
 			digest := digestOf(string(claim.Key.Type.ID), string(relation.From), string(relation.To))
-			relation.Origin.OriginID = semreg.OriginID("origin:pv-attachment:" + string(digest)[len("sha256:"):])
+			relation.Origin.OriginID = semreg.OriginID(origin + string(digest)[len("sha256:"):])
 			out = append(out, relation)
 		}
 	}

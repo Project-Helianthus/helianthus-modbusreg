@@ -62,6 +62,7 @@ func (i *sunSpecInstance) publishSunSpecMeter(ctx context.Context, session *endp
 		}
 		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
 		session.updateGraph(batch)
+		updateMeterRelations(batch, cut, publication.Relations())
 	})
 	if err != nil {
 		return err

@@ -315,19 +315,24 @@ func pvAttachments(stored []storage.Attachment) []pv.Attachment {
 }
 
 func (g tcpPublicationGraph) relations(stamp semreg.PublicationBatch, publication pv.Publication) []semreg.RelationInstance {
-	return publication.Relations(stamp.SourceID, stamp.SourceEpochID, func(resource semreg.ResourceID) semreg.NativeBindingID {
+	binding := func(resource semreg.ResourceID) semreg.NativeBindingID {
 		return g.binding(stamp.SourceEpochID, stamp.DriverGeneration, resource)
-	})
+	}
+	out := append(publication.Relations(stamp.SourceID, stamp.SourceEpochID, binding),
+		publication.TopologyRelations(stamp.SourceID, stamp.SourceEpochID, binding)...)
+	slices.SortFunc(out, func(a, b semreg.RelationInstance) int { return compareRelationKeys(relationKey(a), relationKey(b)) })
+	return out
 }
 
 func relationKey(relation semreg.RelationInstance) semreg.RelationKey {
 	return semreg.RelationKey{Definition: relation.Definition, From: relation.From, To: relation.To}
 }
 
-// updateRelations adds each stated inverter relation the graph does not hold.
-// It withdraws the relations of a withdrawn inverter, and the array relation of
-// a newly bound inverter that the configuration no longer states. A coupling of
-// an earlier source epoch ended with its binding when the storage published.
+// updateRelations adds each stated relation the graph does not hold. It
+// withdraws the relations of a withdrawn inverter or meter, and the array or
+// grid-connection relation of a newly bound inverter or meter that the
+// configuration no longer states. A gate rule of an earlier source epoch ends
+// with its binding.
 func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance, withdrawn map[semreg.ResourceID]bool) {
 	bound := make(map[semreg.ResourceID]bool)
 	for _, link := range batch.IdentityLinkUpserts {
@@ -335,12 +340,7 @@ func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, 
 			bound[*link.Resource] = true
 		}
 	}
-	held := make(map[semreg.RelationKey]bool)
-	for _, snapshot := range cut.Snapshots {
-		for _, relation := range snapshot.Relations {
-			held[relationKey(relation)] = true
-		}
-	}
+	held := heldRelations(cut)
 	current := make(map[semreg.RelationKey]bool)
 	for _, relation := range stated {
 		key := relationKey(relation)
@@ -353,12 +353,53 @@ func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, 
 		if current[key] {
 			continue
 		}
-		array := key.Definition.ID == "pv.relation.inverter_array"
-		if array && bound[key.From] || (array || key.Definition.ID == "relation.storage_coupling") && withdrawn[key.From] {
+		var ended bool
+		switch key.Definition.ID {
+		case "pv.relation.inverter_array":
+			ended = bound[key.From] || withdrawn[key.From]
+		case "relation.storage_coupling", "pv.relation.inverter_input", "pv.relation.inverter_phase":
+			ended = withdrawn[key.From]
+		case "pv.relation.system_inverter":
+			ended = withdrawn[key.To]
+		case "infrastructure.relation.grid_connection_meter":
+			ended = bound[key.To] || withdrawn[key.To]
+		}
+		if ended {
 			batch.RelationWithdrawals = append(batch.RelationWithdrawals, key)
 		}
 	}
-	slices.SortFunc(batch.RelationWithdrawals, func(a, b semreg.RelationKey) int {
-		return strings.Compare(string(a.Definition.ID)+"\x00"+string(a.From)+"\x00"+string(a.To), string(b.Definition.ID)+"\x00"+string(b.From)+"\x00"+string(b.To))
-	})
+	sortRelationKeys(batch.RelationWithdrawals)
+}
+
+// updateMeterRelations states the relations of a meter publication. Each such
+// publication states every configured site relation, so one that binds a
+// resource for the first time also withdraws a site relation it does not state.
+func updateMeterRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance) {
+	updateRelations(batch, cut, stated, nil)
+	if len(batch.IdentityLinkUpserts) == 0 {
+		return
+	}
+	for key := range heldRelations(cut) {
+		if key.Definition.ID == "infrastructure.relation.site_grid_connection" &&
+			!slices.ContainsFunc(stated, func(relation semreg.RelationInstance) bool { return relationKey(relation) == key }) {
+			batch.RelationWithdrawals = append(batch.RelationWithdrawals, key)
+		}
+	}
+	sortRelationKeys(batch.RelationWithdrawals)
+}
+
+func heldRelations(cut semdriver.SemanticCut) map[semreg.RelationKey]bool {
+	held := make(map[semreg.RelationKey]bool)
+	for _, snapshot := range cut.Snapshots {
+		for _, relation := range snapshot.Relations {
+			held[relationKey(relation)] = true
+		}
+	}
+	return held
+}
+
+func sortRelationKeys(keys []semreg.RelationKey) { slices.SortFunc(keys, compareRelationKeys) }
+
+func compareRelationKeys(a, b semreg.RelationKey) int {
+	return strings.Compare(string(a.Definition.ID)+"\x00"+string(a.From)+"\x00"+string(a.To), string(b.Definition.ID)+"\x00"+string(b.From)+"\x00"+string(b.To))
 }
