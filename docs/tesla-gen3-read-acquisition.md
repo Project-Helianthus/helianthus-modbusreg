@@ -68,6 +68,22 @@ reports no value; an empty wrapper reports the default scalar and records
 that the scalar itself was omitted. See the [vitals catalog entry](tesla-fc100-evse-scope.md)
 for units and interpretation.
 
+The charger reader publishes two facts from that record:
+
+- `evse.status.connection` on the connector;
+- `evse.ac.total_active_power` on the charger, from `instantaneousPowerWatts`,
+  in `unit.watt`, positive from the supply through the connector into the
+  vehicle. The specification gives no meaning to a negative value; the value is
+  published as read.
+
+The power fact holds the exact binary32 number, never a rounded one. A
+canonical decimal holds 18 decimal places; a number that needs more, which only
+a magnitude below 32 W can, gives no power fact. A later reply without the
+wrapper, with a number that is not finite or with one that needs more places
+takes the power fact away; an absent value is never published as 0. A reply
+without the `vitals` member changes neither fact. The other members stay native
+(`NativeOnlyVitals()`).
+
 `TerminalBody()` and `ResponseADUs()` return detached copies. Additional
 members remain in the native body. A malformed typed response, including a
 wrong documented singular wire type or a duplicate singular member, retains
