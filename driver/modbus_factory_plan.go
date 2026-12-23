@@ -85,6 +85,9 @@ func planModbus(config semdriver.Config, options tcpOptions) (semdriver.Instance
 		} else if len(resolved.options.Units) != 1 || resolved.options.Units[0] != 1 {
 			return semdriver.InstancePlan{}, resolvedTCP{}, errors.New("the configured SunSpec endpoint uses unit 1")
 		}
+		if storage := resolved.options.Storage; storage != nil && storage.formed {
+			storage.formedUnit = resolved.options.Units[0]
+		}
 		resolved.meterUnits, err = planSunSpecMeterUnits(resolved.options.Units[0], options.Meter)
 		if err != nil {
 			return semdriver.InstancePlan{}, resolvedTCP{}, err

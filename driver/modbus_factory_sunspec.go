@@ -250,6 +250,29 @@ func (i *sunSpecInstance) replaySunSpecSettings(snapshot sunspec.ChainSnapshot, 
 	return settings, nil
 }
 
+// formedSunSpecSnapshot returns the chain the formed publishers read. The walk
+// of an endpoint that declares no model decodes the V1 models, so its reads are
+// replayed under every model of both registries, which holds the batteries of
+// the 700 and 800 series. No read is added. An endpoint that holds a block or
+// declares its models reads the walk as it is.
+func (i *sunSpecInstance) formedSunSpecSnapshot(snapshot sunspec.ChainSnapshot) (sunspec.ChainSnapshot, error) {
+	if !i.config.options.connectionOnlySunSpec() || len(i.config.options.SunSpecModels) != 0 {
+		return snapshot, nil
+	}
+	var models []uint16
+	for _, revision := range []sunspec.SchemaRevision{sunspec.ModelsRevisionV1, sunspec.ModelsRevisionV2} {
+		registry, err := sunspec.NewStandardSunSpecDecoderRegistry(revision)
+		if err != nil {
+			return sunspec.ChainSnapshot{}, err
+		}
+		for _, key := range registry.DecoderKeys() {
+			models = append(models, key.ModelID)
+		}
+	}
+	slices.Sort(models)
+	return i.replaySunSpecSettings(snapshot, slices.Compact(models))
+}
+
 func makeSunSpecStoragePublisher(session semdriver.Session, identity semdriver.ResourceIdentity, stamp semreg.PublicationBatch, options *sunSpecStorageOptions) (*storage.Publisher, error) {
 	scope := identity.Scope()
 	segments := make([]storage.SunSpecStorage, len(options.Segments))
@@ -259,7 +282,7 @@ func makeSunSpecStoragePublisher(session semdriver.Session, identity semdriver.R
 	return storage.New(storage.Config{
 		Installation: scope.Installation, Driver: scope.Driver, Instance: scope.Instance, Bridge: scope.Bridge,
 		System: options.System, Battery: options.Battery, SunSpec: segments, Freshness: options.Freshness,
-		First: stamp.DriverGeneration == "1",
+		SunSpecUnit: options.formedUnit, First: stamp.DriverGeneration == "1",
 	}, identity, session)
 }
 
@@ -284,28 +307,36 @@ func (i *sunSpecInstance) acquireSunSpec(ctx context.Context) (sunspec.ChainSnap
 
 func (i *sunSpecInstance) publishSunSpec(ctx context.Context, session *endpointPublicationSession, store *storage.Publisher, solar *pv.Publisher, meters *meter.Publisher, sourceEpoch string, snapshot sunspec.ChainSnapshot, receipt storage.Receipt) error {
 	unit := i.config.options.Units[0]
+	decoded, err := i.formedSunSpecSnapshot(snapshot)
+	if err != nil {
+		return err
+	}
+	// An inverter of the 700 series alone has its PV values in that series only.
+	inverterChain := snapshot
+	if !pv.HasStandardSunSpecPVSource(snapshot) {
+		inverterChain = decoded
+	}
 	var attached []pv.Attachment
 	if store != nil {
-		if err := publishSunSpecStorage(ctx, session.Native(), store, snapshot, receipt); err != nil {
+		if err := publishSunSpecStorage(ctx, session.Native(), store, decoded, receipt); err != nil {
 			return fmt.Errorf("publish SunSpec storage: %w", err)
 		}
-		var err error
-		if attached, err = sunSpecAttachments(store, unit, snapshot, receipt); err != nil {
+		if attached, err = sunSpecAttachments(store, unit, decoded, receipt); err != nil {
 			return fmt.Errorf("place SunSpec storage: %w", err)
 		}
-		if i.storageLimits == nil {
+		if i.storageLimits == nil && !i.config.options.Storage.formed {
 			if err := i.startStorageLimits(ctx, session, store, sourceEpoch, snapshot); err != nil {
 				return fmt.Errorf("start SunSpec storage limits: %w", err)
 			}
 		}
 	}
 	if meters != nil {
-		if err := i.publishSunSpecMeter(ctx, session, meters, unit, snapshot, receipt, session.sunSpecRevision); err != nil {
+		if err := i.publishSunSpecMeter(ctx, session, meters, unit, decoded, receipt, session.sunSpecRevision); err != nil {
 			return fmt.Errorf("publish SunSpec meter: %w", err)
 		}
 	}
 	if solar != nil {
-		inverter, err := publishSunSpecPV(ctx, session, solar, unit, snapshot, receipt, attached...)
+		inverter, err := publishSunSpecPV(ctx, session, solar, unit, inverterChain, receipt, attached...)
 		if err != nil {
 			return fmt.Errorf("publish SunSpec PV: %w", err)
 		}

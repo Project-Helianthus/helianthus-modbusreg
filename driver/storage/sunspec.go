@@ -75,9 +75,12 @@ type Attachment struct {
 
 // SunSpecAttachments returns the configured battery and the interface of each
 // segment in which the observation has an admitted storage model. Model 120
-// rates every inverter, so alone it shows no storage.
+// rates every inverter, so alone it shows no storage. A formed pack also shows
+// storage by a model 714 port of type storage, and each of its ports is a pack
+// with an interface of its own.
 func (p *Publisher) SunSpecAttachments(unit uint8, obs SunSpecObservation) ([]Attachment, error) {
-	pl, err := p.sunSpecPlan(obs)
+	segments := p.sunSpecSegments(obs.Decisions, nil)
+	pl, err := p.sunSpecPlan(obs, segments)
 	if err != nil {
 		return nil, err
 	}
@@ -86,12 +89,71 @@ func (p *Publisher) SunSpecAttachments(unit uint8, obs SunSpecObservation) ([]At
 		return nil, err
 	}
 	var out []Attachment
-	for _, cfg := range p.cfg.SunSpec {
-		if storageObserved(obs.Decisions, cfg.Position) {
-			out = append(out, attachmentsOf(nodes, Attachment{Unit: unit, Position: cfg.Position}, cfg.Pack)...)
+	for _, cfg := range segments {
+		at := Attachment{Unit: unit, Position: cfg.Position}
+		switch {
+		case p.formsSunSpecPacks():
+			for _, node := range nodes {
+				if node.decl.kind == kindPack && (node.decl.slot == cfg.Pack || strings.HasPrefix(node.decl.slot, portSlot(cfg.Pack))) {
+					out = append(out, attachmentsOf(nodes, at, node.decl.slot)...)
+				}
+			}
+		case storageObserved(obs.Decisions, cfg.Position):
+			out = append(out, attachmentsOf(nodes, at, cfg.Pack)...)
 		}
 	}
 	return out, nil
+}
+
+// formsSunSpecPacks reports a producer without a configured segment that forms
+// the packs the chain shows.
+func (p *Publisher) formsSunSpecPacks() bool {
+	return p.cfg.SunSpecUnit != 0 && len(p.cfg.SunSpec) == 0
+}
+
+// sunSpecSegments returns the configured segments. A producer that forms them
+// has one for each Common position that shows storage or is held, in chain
+// order: a held pack stays declared, as a configured one does, so that a value
+// the chain no longer states is withdrawn.
+func (p *Publisher) sunSpecSegments(decisions []sunspec.CapabilityDecision, held map[uint32]bool) []SunSpecStorage {
+	if !p.formsSunSpecPacks() {
+		return p.cfg.SunSpec
+	}
+	var positions []uint32
+	for position := range held {
+		positions = append(positions, position)
+	}
+	for _, d := range decisions {
+		if common, ok := d.CommonOccurrence(); ok && showsStorage(d) {
+			positions = append(positions, common.Ordinal)
+		}
+	}
+	slices.Sort(positions)
+	var out []SunSpecStorage
+	for _, position := range slices.Compact(positions) {
+		out = append(out, SunSpecStorage{Position: position, Pack: fmt.Sprintf("unit-%d.position-%d", p.cfg.SunSpecUnit, position)})
+	}
+	return out
+}
+
+// showsStorage reports a decision that establishes a battery behind its Common
+// model: an admitted storage model other than the rating model 120, or a model
+// 714 with a port of type storage.
+func showsStorage(d sunspec.CapabilityDecision) bool {
+	source, read := d.SourceOccurrence()
+	if !read || !d.Admitted() {
+		return false
+	}
+	switch d.ProfileID() {
+	case sunspec.StorageMonitoringCapabilityID:
+		return source.ModelID() != 120
+	case sunspec.DERMeasurementCapabilityID:
+		return source.ModelID() == 714 && slices.ContainsFunc(d.RepeatedEntries(), func(e sunspec.CapabilityEntry) bool {
+			typ, typed := portType(e)
+			return typed && typ == portTypeStorage
+		})
+	}
+	return false
 }
 
 func storageObserved(decisions []sunspec.CapabilityDecision, position uint32) bool {
@@ -249,7 +311,15 @@ var chargeStates = map[string]string{
 
 // PublishSunSpec publishes the storage segments of one chain evaluation.
 func (p *Publisher) PublishSunSpec(ctx context.Context, obs SunSpecObservation) error {
-	return p.publish(ctx, func(st stamp) (plan, error) { return p.sunSpecPlan(obs) })
+	return p.publish(ctx, func(st stamp) (plan, error) {
+		segments := p.sunSpecSegments(obs.Decisions, p.formedPacks)
+		if p.formsSunSpecPacks() {
+			for _, segment := range segments {
+				p.formedPacks[segment.Position] = true
+			}
+		}
+		return p.sunSpecPlan(obs, segments)
+	})
 }
 
 type segment struct {
@@ -260,11 +330,11 @@ type segment struct {
 	unit     map[string]string
 }
 
-func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
+func (p *Publisher) sunSpecPlan(obs SunSpecObservation, configured []SunSpecStorage) (plan, error) {
 	pl := plan{profile: sunspecProfile, protocol: sunspecProtocol, nativeKind: sunspecNative, registryKind: sunspecRegistry,
 		profileID: sunspecProfile, receipt: obs.Receipt, identity: -1, accuracy: map[int]references.Query{}, restated: true}
 	segments := map[uint32]*segment{}
-	for _, cfg := range p.cfg.SunSpec {
+	for _, cfg := range configured {
 		pack, err := p.positioned(&pl, cfg.Pack)
 		if err != nil {
 			return plan{}, err
@@ -276,6 +346,10 @@ func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 		segments[cfg.Position] = &segment{slot: cfg.Pack, pack: pack, ratio: map[string]*big.Rat{}, unit: map[string]string{}}
 	}
 	if pl.identity < 0 {
+		// A chain that shows no storage forms no pack and publishes nothing.
+		if p.formsSunSpecPacks() {
+			return pl, nil
+		}
 		return plan{}, fmt.Errorf("storage: no SunSpec storage segment is configured")
 	}
 	batteryReadings := make(map[uint32][]fronius.SunSpecBatteryReading)
@@ -330,6 +404,15 @@ func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 	}
 	for _, seg := range segments {
 		p.sunSpecLimits(&pl, seg)
+	}
+	if p.formsSunSpecPacks() {
+		// An inverter couples to a battery or to a storage interface. A formed
+		// pack has no battery, so each one has its DC interface.
+		for index, count := 0, len(pl.nodes); index < count; index++ {
+			if pl.nodes[index].kind == kindPack {
+				pl.dcInterface(index)
+			}
+		}
 	}
 	pl.facts = oneFactEach(pl.facts, ranks)
 	return pl, nil
@@ -410,6 +493,17 @@ func (p *Publisher) segmentOf(d sunspec.CapabilityDecision, segments map[uint32]
 	return seg, ok
 }
 
+// dcInterface declares the DC interface of a pack.
+func (pl *plan) dcInterface(pack int) int {
+	iface := pl.node(nodeDecl{kind: kindInterface, slot: "dc", parent: pack})
+	pl.link(relPackInterface, pack, iface)
+	pl.service(iface, svcInterface)
+	return iface
+}
+
+// portSlot is the slot prefix of the storage ports of a segment's pack.
+func portSlot(pack string) string { return pack + "-port-" }
+
 // positioned declares a pack under the configured battery at its native
 // position, with the battery and system the configuration names.
 func (p *Publisher) positioned(pl *plan, slot string) (int, error) {
@@ -485,7 +579,7 @@ func portType(e sunspec.CapabilityEntry) (uint64, bool) {
 // sunSpecStoragePort publishes a port of type storage on a pack of its own
 // under the configured battery, named by the port number.
 func (p *Publisher) sunSpecStoragePort(pl *plan, seg *segment, e sunspec.CapabilityEntry) error {
-	pack, err := p.positioned(pl, fmt.Sprintf("%s-port-%d", seg.slot, e.Index))
+	pack, err := p.positioned(pl, portSlot(seg.slot)+strconv.Itoa(int(e.Index)))
 	if err != nil {
 		return err
 	}
@@ -708,9 +802,7 @@ func (p *Publisher) sunSpecLimits(pl *plan, seg *segment) {
 	if seg.controls == 0 {
 		return
 	}
-	iface := pl.node(nodeDecl{kind: kindInterface, slot: "dc", parent: seg.pack})
-	pl.link(relPackInterface, seg.pack, iface)
-	pl.service(iface, svcInterface)
+	iface := pl.dcInterface(seg.pack)
 	maxCharge := seg.ratio["storage.control.max_charge_power"]
 	if maxCharge == nil || seg.unit["storage.control.max_charge_power"] != "W" {
 		return

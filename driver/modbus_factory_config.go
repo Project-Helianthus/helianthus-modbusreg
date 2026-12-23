@@ -83,6 +83,10 @@ type sunSpecMeterOptions struct {
 	GridConnections []string               `json:"grid_connections"`
 	Meters          []sunSpecMeterSegment  `json:"meters"`
 	Freshness       semreg.FreshnessPolicy `json:"freshness"`
+
+	// formed marks a block the options did not hold. It publishes each meter
+	// model of the chain, without a role.
+	formed bool
 }
 
 type sunSpecMeterSegment struct {
@@ -97,6 +101,12 @@ type sunSpecStorageOptions struct {
 	Battery   string                  `json:"battery"`
 	Segments  []sunSpecStorageSegment `json:"segments"`
 	Freshness semreg.FreshnessPolicy  `json:"freshness"`
+
+	// formed marks a block the options did not hold. It publishes a pack for
+	// each device of the chain that shows storage and starts no setting owner.
+	formed bool
+	// formedUnit is the unit the slots of a formed block name.
+	formedUnit uint8
 }
 
 type sunSpecStorageSegment struct {

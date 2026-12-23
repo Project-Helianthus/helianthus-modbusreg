@@ -59,6 +59,8 @@ func validateHeldFreshness(options json.RawMessage) error {
 	var held struct {
 		PV            block `json:"pv"`
 		Storage       block `json:"storage"`
+		Meter         block `json:"meter"`
+		ProtocolII    block `json:"protocol_ii"`
 		HuaweiStorage block `json:"huawei_storage"`
 		HuaweiMeter   block `json:"huawei_meter"`
 		Growatt       block `json:"growatt_bms_rs485"`
@@ -69,7 +71,7 @@ func validateHeldFreshness(options json.RawMessage) error {
 	if err := json.Unmarshal(options, &held); err != nil {
 		return errors.New("invalid Modbus configuration object")
 	}
-	for _, operand := range []block{held.PV, held.Storage, held.HuaweiStorage, held.HuaweiMeter, held.Growatt, held.SunSpecRTU.PV} {
+	for _, operand := range []block{held.PV, held.Storage, held.Meter, held.ProtocolII, held.HuaweiStorage, held.HuaweiMeter, held.Growatt, held.SunSpecRTU.PV} {
 		if operand.Freshness != nil {
 			if err := operand.Freshness.Validate(); err != nil {
 				return err
@@ -88,6 +90,11 @@ func (o tcpOptions) withDefaults() tcpOptions {
 		block.Freshness = withDefaultBatteryFreshness(block.Freshness)
 		o.Storage = &block
 	}
+	if o.Meter != nil {
+		block := *o.Meter
+		block.Freshness = withDefaultMeterFreshness(familySunSpec, block.Freshness)
+		o.Meter = &block
+	}
 	if o.HuaweiStorage != nil {
 		block := *o.HuaweiStorage
 		block.Freshness = withDefaultBatteryFreshness(block.Freshness)
@@ -98,12 +105,25 @@ func (o tcpOptions) withDefaults() tcpOptions {
 		block.Freshness = withDefaultMeterFreshness(o.Family, block.Freshness)
 		o.HuaweiMeter = &block
 	}
-	return o.withFormedHuaweiBlocks()
+	return o.withFormedSunSpecBlocks().withFormedHuaweiBlocks()
 }
 
-// withDefaultMeterFreshness fills an absent Huawei meter policy with the
-// telemetry policy of the family, so that the values of one read cycle age
-// together.
+// withFormedSunSpecBlocks forms the battery and meter blocks of a SunSpec
+// endpoint whose options hold no PV, storage or meter block. A formed block
+// names no resource: the publishers take each storage and meter model of the
+// chain and anchor it on the unit and its position. An endpoint that holds a
+// block publishes what its blocks state.
+func (o tcpOptions) withFormedSunSpecBlocks() tcpOptions {
+	if o.Family != familySunSpec || !o.PV.formed || o.Storage != nil || o.Meter != nil {
+		return o
+	}
+	o.Storage = &sunSpecStorageOptions{Freshness: withDefaultBatteryFreshness(semreg.FreshnessPolicy{}), formed: true}
+	o.Meter = &sunSpecMeterOptions{Freshness: withDefaultMeterFreshness(o.Family, semreg.FreshnessPolicy{}), formed: true}
+	return o
+}
+
+// withDefaultMeterFreshness fills an absent meter policy with the telemetry
+// policy of the family, so that the values of one read cycle age together.
 func withDefaultMeterFreshness(family string, policy semreg.FreshnessPolicy) semreg.FreshnessPolicy {
 	if policy != (semreg.FreshnessPolicy{}) {
 		return policy
@@ -142,9 +162,10 @@ func (o tcpOptions) withFormedHuaweiBlocks() tcpOptions {
 }
 
 // connectionOnlySunSpec reports a SunSpec endpoint whose options hold no PV,
-// storage or meter block.
+// storage or meter block. A formed block is not one the options hold.
 func (o tcpOptions) connectionOnlySunSpec() bool {
-	return o.Family == familySunSpec && o.PV != nil && o.PV.formed && o.Storage == nil && o.Meter == nil
+	return o.Family == familySunSpec && o.PV != nil && o.PV.formed &&
+		(o.Storage == nil || o.Storage.formed) && (o.Meter == nil || o.Meter.formed)
 }
 
 // sunSpecAcquisitionPlan returns the plan of the endpoint's chain walk. A

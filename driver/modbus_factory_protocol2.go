@@ -31,6 +31,12 @@ type resolvedProtocolII struct {
 }
 
 func planProtocolII(config semdriver.Config, options protocolIIOptions) (semdriver.InstancePlan, resolvedProtocolII, error) {
+	// The one member cannot carry the three PV policies of a SunSpec endpoint,
+	// so an absent one takes their telemetry policy.
+	if options.Freshness == (semreg.FreshnessPolicy{}) {
+		defaults, _ := defaultPVFreshness(familySunSpec)
+		options.Freshness = defaults.Telemetry
+	}
 	entry := profiles.GrowattProtocolIICatalog()
 	provider, ok := growatt.LookupProtocolIIProvider([]growatt.ProtocolIICatalogEntry{growatt.ProtocolIICatalogEntry(entry)}, profiles.GrowattProtocolIIRuntimeIdentity)
 	if !ok {
