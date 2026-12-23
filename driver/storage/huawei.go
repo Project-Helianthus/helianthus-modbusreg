@@ -120,7 +120,7 @@ func (p *Publisher) PublishHuawei(ctx context.Context, obs HuaweiObservation) er
 	return p.publish(ctx, func(st stamp) (plan, error) { return p.huaweiPlan(obs) })
 }
 
-// HuaweiAttachments returns the batteries configured on each child unit of the
+// HuaweiAttachments returns the batteries of each child unit of the
 // observation, with their interfaces. A unit that shows no battery has none.
 func (p *Publisher) HuaweiAttachments(obs HuaweiObservation) ([]Attachment, error) {
 	var out []Attachment
@@ -156,7 +156,7 @@ func (p *Publisher) huaweiPlan(obs HuaweiObservation) (plan, error) {
 	for _, c := range obs.Children {
 		byUnit[c.Unit] = c
 	}
-	for _, cfg := range p.cfg.Huawei {
+	for _, cfg := range p.huaweiBatteries(obs) {
 		child, ok := byUnit[cfg.Unit]
 		if !ok {
 			continue
@@ -171,6 +171,41 @@ func (p *Publisher) huaweiPlan(obs HuaweiObservation) (plan, error) {
 		}
 	}
 	return pl, nil
+}
+
+// huaweiBatteries lists the batteries to publish: the configured ones, or
+// without a list one for each child whose battery facts are admitted and whose
+// words show a unit. A child without a battery then gives no resource.
+func (p *Publisher) huaweiBatteries(obs HuaweiObservation) []HuaweiBattery {
+	if p.cfg.HuaweiChildSlot == "" {
+		return p.cfg.Huawei
+	}
+	var out []HuaweiBattery
+	for _, child := range obs.Children {
+		if !child.BatteryAdmitted {
+			continue
+		}
+		facts := indexFacts(child.Facts)
+		if _, first := facts.unitState(1); !first {
+			if _, second := facts.unitState(2); !second {
+				continue
+			}
+		}
+		out = append(out, HuaweiBattery{Unit: child.Unit, Battery: p.cfg.HuaweiChildSlot + "/" + strconv.Itoa(int(child.Unit))})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Unit < out[j].Unit })
+	return out
+}
+
+// unitState is the running-state word of a storage unit, when it shows a unit:
+// a zero word is no battery.
+func (f huaweiFacts) unitState(unit int) (hw.SUN2000Fact, bool) {
+	offset := uint16(37000)
+	if unit == 2 {
+		offset = 37741
+	}
+	fact, ok := f[offset]
+	return fact, ok && fact.Availability == hw.FactValue && fact.Value.Coefficient != 0
 }
 
 func (p *Publisher) battery(pl *plan, slot string) int {
@@ -243,8 +278,8 @@ func (p *Publisher) huaweiChild(pl *plan, cfg HuaweiBattery, child HuaweiChild) 
 		if unit == 2 {
 			state = 37741
 		}
-		sf, hasState := facts[state]
-		if !hasState || sf.Availability != hw.FactValue || sf.Value.Coefficient == 0 {
+		sf, shown := facts.unitState(unit)
+		if !shown {
 			continue
 		}
 		anyUnit = true

@@ -755,8 +755,8 @@ func TestExplicitOperandsAreStillValidated(t *testing.T) {
 			}
 		})
 	}
-	if options := planDefaultOptions(t, `{"label":"east","family":"huawei.emma"}`); options.PV != nil {
-		t.Fatal("a family the gateway does not publish received a PV block")
+	if options := planDefaultOptions(t, `{"label":"east","family":"huawei.emma"}`); options.PV == nil || !options.PV.formed {
+		t.Fatal("an EMMA without a PV block did not form one")
 	}
 }
 

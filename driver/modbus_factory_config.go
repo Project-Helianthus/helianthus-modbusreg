@@ -34,6 +34,10 @@ type huaweiStorageOptions struct {
 	Batteries []huaweiBatteryOption  `json:"batteries"`
 	EMMASite  string                 `json:"emma_site"`
 	Freshness semreg.FreshnessPolicy `json:"freshness"`
+
+	// formed marks a block the options did not hold. It publishes the battery
+	// of each child that has one and starts no setting owner.
+	formed bool
 }
 
 type huaweiBatteryOption struct {
@@ -47,6 +51,10 @@ type huaweiMeterOptions struct {
 	Meters          []huaweiMeterOption     `json:"meters"`
 	GridPoints      []huaweiGridPointOption `json:"grid_points"`
 	Freshness       semreg.FreshnessPolicy  `json:"freshness"`
+
+	// formed marks a block the options did not hold. It publishes each meter
+	// that is read, without a role.
+	formed bool
 }
 
 type huaweiMeterOption struct {

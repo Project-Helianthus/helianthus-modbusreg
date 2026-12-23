@@ -17,21 +17,24 @@ import (
 
 // Config is the configuration of one producer instance. System and Battery are
 // the configured slots of the storage system and its battery; an empty System
-// states no system. First selects the identifiers of the first incarnation of
-// the RS-485 family: a successor leaves it unset and scopes the binding by its
-// epoch and generation.
+// states no system. Huawei lists the configured battery of each unit;
+// HuaweiChildSlot, when set, instead gives every child unit that shows a battery
+// its own, anchored on that slot and the unit. First selects the identifiers of
+// the first incarnation of the RS-485 family: a successor leaves it unset and
+// scopes the binding by its epoch and generation.
 type Config struct {
-	Installation string
-	Driver       driver.DriverKind
-	Instance     driver.InstanceKey
-	Bridge       driver.BridgeID
-	System       string
-	Battery      string
-	SunSpec      []SunSpecStorage
-	Huawei       []HuaweiBattery
-	EMMASite     string
-	Freshness    semreg.FreshnessPolicy
-	First        bool
+	Installation    string
+	Driver          driver.DriverKind
+	Instance        driver.InstanceKey
+	Bridge          driver.BridgeID
+	System          string
+	Battery         string
+	SunSpec         []SunSpecStorage
+	Huawei          []HuaweiBattery
+	HuaweiChildSlot string
+	EMMASite        string
+	Freshness       semreg.FreshnessPolicy
+	First           bool
 }
 
 // Publisher publishes the storage pack through one driver session.

@@ -14,16 +14,17 @@ const (
 	familySunSpec     = "sunspec"
 	familySmartLogger = "huawei.smartlogger"
 	familySDongle     = "huawei.sdongle"
+	familyEMMA        = "huawei.emma"
 )
 
 func defaultPolicy(id semreg.PolicyID, fresh, retain semreg.Uint64) semreg.FreshnessPolicy {
 	return semreg.FreshnessPolicy{PolicyID: id, Version: "1.0.0", FreshForNS: fresh, RetainForNS: retain, MaxWallUncertaintyNS: "0"}
 }
 
-// defaultPVFreshness returns the policies helianthus-gateway publishes for the
-// PV values of a family. It holds SunSpec values to a policy per value kind and
-// every Huawei value to one telemetry policy. A family it does not publish has
-// no default.
+// defaultPVFreshness returns the policies of the PV values of a family.
+// helianthus-gateway holds SunSpec values to a policy per value kind and every
+// Huawei value to one telemetry policy; the values of an EMMA take that
+// telemetry policy too. Another family has no default.
 func defaultPVFreshness(family string) (pv.FreshnessByKind, bool) {
 	switch family {
 	case familySunSpec:
@@ -32,7 +33,7 @@ func defaultPVFreshness(family string) (pv.FreshnessByKind, bool) {
 			Accumulator: defaultPolicy("pv.accumulator.v1", "900000000000", "86400000000000"),
 			Status:      defaultPolicy("pv.status.v1", "60000000000", "600000000000"),
 		}, true
-	case familySmartLogger, familySDongle:
+	case familySmartLogger, familySDongle, familyEMMA:
 		telemetry := defaultPolicy("pv.telemetry.fast.v1", "60000000000", "300000000000")
 		return pv.FreshnessByKind{Telemetry: telemetry, Accumulator: telemetry, Status: telemetry}, true
 	}
@@ -59,6 +60,7 @@ func validateHeldFreshness(options json.RawMessage) error {
 		PV            block `json:"pv"`
 		Storage       block `json:"storage"`
 		HuaweiStorage block `json:"huawei_storage"`
+		HuaweiMeter   block `json:"huawei_meter"`
 		Growatt       block `json:"growatt_bms_rs485"`
 		SunSpecRTU    struct {
 			PV block `json:"pv"`
@@ -67,7 +69,7 @@ func validateHeldFreshness(options json.RawMessage) error {
 	if err := json.Unmarshal(options, &held); err != nil {
 		return errors.New("invalid Modbus configuration object")
 	}
-	for _, operand := range []block{held.PV, held.Storage, held.HuaweiStorage, held.Growatt, held.SunSpecRTU.PV} {
+	for _, operand := range []block{held.PV, held.Storage, held.HuaweiStorage, held.HuaweiMeter, held.Growatt, held.SunSpecRTU.PV} {
 		if operand.Freshness != nil {
 			if err := operand.Freshness.Validate(); err != nil {
 				return err
@@ -90,6 +92,51 @@ func (o tcpOptions) withDefaults() tcpOptions {
 		block := *o.HuaweiStorage
 		block.Freshness = withDefaultBatteryFreshness(block.Freshness)
 		o.HuaweiStorage = &block
+	}
+	if o.HuaweiMeter != nil {
+		block := *o.HuaweiMeter
+		block.Freshness = withDefaultMeterFreshness(o.Family, block.Freshness)
+		o.HuaweiMeter = &block
+	}
+	return o.withFormedHuaweiBlocks()
+}
+
+// withDefaultMeterFreshness fills an absent Huawei meter policy with the
+// telemetry policy of the family, so that the values of one read cycle age
+// together.
+func withDefaultMeterFreshness(family string, policy semreg.FreshnessPolicy) semreg.FreshnessPolicy {
+	if policy != (semreg.FreshnessPolicy{}) {
+		return policy
+	}
+	defaults, _ := defaultPVFreshness(family)
+	return defaults.Telemetry
+}
+
+// siteSlot is the slot of the site battery and of the grid point of an EMMA
+// endpoint whose options name none.
+func siteSlot(label string) string { return label + "/site" }
+
+// withFormedHuaweiBlocks forms the battery and meter blocks a Huawei endpoint
+// does not hold. A formed block names no resource: the publishers take each
+// battery and meter of the read cycle and anchor it on the endpoint label and
+// its unit. An EMMA also takes its site battery and grid point.
+func (o tcpOptions) withFormedHuaweiBlocks() tcpOptions {
+	switch o.Family {
+	case familySmartLogger, familySDongle, familyEMMA:
+	default:
+		return o
+	}
+	if o.HuaweiStorage == nil {
+		o.HuaweiStorage = &huaweiStorageOptions{Freshness: withDefaultBatteryFreshness(semreg.FreshnessPolicy{}), formed: true}
+		if o.Family == familyEMMA {
+			o.HuaweiStorage.EMMASite = siteSlot(o.Label)
+		}
+	}
+	if o.HuaweiMeter == nil {
+		o.HuaweiMeter = &huaweiMeterOptions{Freshness: withDefaultMeterFreshness(o.Family, semreg.FreshnessPolicy{}), formed: true}
+		if o.Family == familyEMMA {
+			o.HuaweiMeter.GridPoints = []huaweiGridPointOption{{Slot: siteSlot(o.Label)}}
+		}
 	}
 	return o
 }
@@ -120,23 +167,30 @@ func (o growattOptions) withDefaults() growattOptions {
 	return o
 }
 
+// takesDefaults reports whether absent PV operands take the defaults of the
+// family. An EMMA takes them only without a PV block: a block it holds states
+// its own freshness, and without a system its children stay on the instance key.
+func (o pvOptions) takesDefaults(family string) bool {
+	_, publishes := defaultPVFreshness(family)
+	return publishes && (family != familyEMMA || o.formed)
+}
+
 func (o pvOptions) validateFreshness(family string) error {
-	if _, publishes := defaultPVFreshness(family); publishes && o.Freshness == (semreg.FreshnessPolicy{}) {
+	if o.takesDefaults(family) && o.Freshness == (semreg.FreshnessPolicy{}) {
 		return nil
 	}
 	return o.Freshness.Validate()
 }
 
 // configure completes a producer configuration with the PV operands. Without a
-// system operand the resources take the slots helianthus-gateway anchors them
-// on, so an installation keeps their identifiers: a SunSpec system shares the
-// slot of its inverter's Common identity, and a Huawei child is anchored on the
-// endpoint label and its unit.
+// system operand the resources take the default slots, which an installation
+// keeps across restarts: a SunSpec system shares the slot of its inverter's
+// Common identity, and a Huawei child is anchored on the endpoint label and its
+// unit.
 func (o pvOptions) configure(family, label string, config pv.Config) pv.Config {
 	config.System, config.Freshness = o.System, o.Freshness
-	defaults, publishes := defaultPVFreshness(family)
-	config.FreshnessByKind = defaults
-	if publishes && family != familySunSpec && o.System == "" {
+	config.FreshnessByKind, _ = defaultPVFreshness(family)
+	if o.takesDefaults(family) && family != familySunSpec && o.System == "" {
 		config.ChildSlot = label
 	}
 	return config

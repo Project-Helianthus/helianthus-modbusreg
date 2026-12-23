@@ -14,6 +14,8 @@ type feeder struct {
 	slot string
 	node driver.NodeRef
 	grid *driver.NodeRef
+	// native names the node of the native points; empty, the slot does.
+	native string
 }
 
 // meter publishes the resource of a configured meter and, for the role
@@ -38,7 +40,11 @@ func (r *run) meter(slot string, role Role, gcSlot string) (*feeder, error) {
 }
 
 func (f *feeder) member(rd reading, d semreg.Decimal) {
-	f.r.member(f.slot, rd.field, rd.native(d))
+	node := f.native
+	if node == "" {
+		node = f.slot
+	}
+	f.r.member(node, rd.field, rd.native(d))
 }
 
 // feed publishes one reading: the native value always, the element of the table

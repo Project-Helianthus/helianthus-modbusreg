@@ -3,6 +3,7 @@ package meter
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,6 +60,13 @@ func (r *run) huawei() error {
 			}
 		}
 	}
+	for _, c := range cycles {
+		for _, m := range r.readMeters(c) {
+			if err := r.huaweiMeter(m, c.Cycle); err != nil {
+				return err
+			}
+		}
+	}
 	for _, gp := range r.p.cfg.GridPoints {
 		for _, c := range cycles {
 			if c.Path == gp.Path {
@@ -69,6 +77,26 @@ func (r *run) huawei() error {
 		}
 	}
 	return nil
+}
+
+// readMeters lists, when the configuration gives a child slot, one meter
+// without a role for each unit of the cycle with a decoded meter value. A
+// refused or unanswered group alone shows no meter.
+func (r *run) readMeters(c HuaweiCycle) []HuaweiMeter {
+	if r.p.cfg.HuaweiChildSlot == "" {
+		return nil
+	}
+	var out []HuaweiMeter
+	seen := map[uint8]bool{}
+	for _, g := range c.Cycle.Meter {
+		if seen[g.UnitID] || g.Refused || !slices.ContainsFunc(g.Facts, func(f huawei.ProviderMeterFact) bool { return f.Availability == huawei.FactValue }) {
+			continue
+		}
+		seen[g.UnitID] = true
+		slot := r.p.cfg.HuaweiChildSlot + "/" + strconv.Itoa(int(g.UnitID))
+		out = append(out, HuaweiMeter{Path: c.Path, Unit: g.UnitID, Slot: slot, native: slot + "/meter"})
+	}
+	return out
 }
 
 func (r *run) huaweiMeter(m HuaweiMeter, c huawei.ProviderCycle) error {
@@ -85,6 +113,7 @@ func (r *run) huaweiMeter(m HuaweiMeter, c huawei.ProviderCycle) error {
 	if err != nil {
 		return err
 	}
+	f.native = m.native
 	for _, g := range groups {
 		direction := groupPolarity(g)
 		for _, fact := range g.Facts {
