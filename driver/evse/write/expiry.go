@@ -2,6 +2,7 @@ package write
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
@@ -31,11 +32,13 @@ const maxLifetimeSeconds = 86399
 // once it was sent and the station did not reject it, and replaces the end time
 // of a charging permission as any other request does.
 func (w *Writer) ApplyAllocatedCurrentWithExpiry(ctx context.Context, guard operation.GuardClaims, amps semreg.Quantity, expiry time.Time) Result {
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	if ctx == nil {
 		return refused(ReasonCancelled)
 	}
+	if reason := w.lockFor(ctx); reason != "" {
+		return refused(reason)
+	}
+	defer w.mu.Unlock()
 	if reason := w.admit(ctx, guard); reason != "" {
 		return refused(reason)
 	}
@@ -51,7 +54,24 @@ func (w *Writer) ApplyAllocatedCurrentWithExpiry(ctx context.Context, guard oper
 		return refused(reason)
 	}
 	request := tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: n, LimitTimeoutSeconds: lifetime, InhibitCharging: n == 0}
+	// A wait for the line shortens the lifetime, so that the limit still ends at
+	// the expiry, and ends the command once the expiry has passed.
+	ctx, end, stop := w.waitUntil(ctx, expiry, ReasonExpiryPassed)
+	defer stop()
+	ctx = tesla.WithTeslaLimitEnd(ctx, end)
 	return w.held(guard, request, w.send(ctx, guard, request, n, Result{}, confirmCurrent), statedLifetime)
+}
+
+// waitUntil bounds the wait of a command for the line by the writer and, where
+// until is set, by that time of the writer's clock; reason answers a command
+// whose time passed. It also returns until on the axis of the system clock.
+func (w *Writer) waitUntil(ctx context.Context, until time.Time, reason string) (context.Context, time.Time, context.CancelFunc) {
+	if until.IsZero() {
+		return tesla.WithTeslaLineWaitEnd(ctx, w.runCtx), time.Time{}, func() {}
+	}
+	end := time.Now().Add(until.Sub(w.clock.Now()))
+	bound, stop := context.WithDeadlineCause(w.runCtx, end, errors.New(reason))
+	return tesla.WithTeslaLineWaitEnd(ctx, bound), end, stop
 }
 
 // lifetimeUntil is the lifetime of a t25 that ends at the expiry.

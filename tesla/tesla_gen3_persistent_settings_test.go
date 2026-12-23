@@ -3,6 +3,7 @@ package tesla
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -113,13 +114,14 @@ func TestTeslaPersistentSettingsDeadlineAndReservation(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, err := h.acquisition.Acquire(ctx, FC100OperationWCGetVitals); done <- err }()
 	<-started
-	busy, err := h.acquisition.ConfigurePersistentCurrent(ctx, input)
+	input.Deadline = time.Now().Add(20 * time.Millisecond)
+	expired, err := h.acquisition.ConfigurePersistentCurrent(ctx, input)
 	close(release)
 	if pollErr := <-done; pollErr != nil {
 		t.Fatal(pollErr)
 	}
-	if err != ErrTeslaGen3ReadAcquisitionBusy || !busy.NoSend {
-		t.Fatalf("busy=%+v, %v", busy, err)
+	if !errors.Is(err, ErrTeslaLineWait) || !expired.NoSend {
+		t.Fatalf("expired while waiting=%+v, %v", expired, err)
 	}
 	input.Deadline = time.Now().Add(40 * time.Millisecond)
 	teslaPushSettings(h, 8, 32)

@@ -263,9 +263,9 @@ func logRenewalPrior(t *testing.T, r *rig, name string, rawCurrent uint32, wantA
 	}
 }
 
-// A tick that meets a read holding the reservation sends no t25; the limit is
-// still in force and the next tick sends it again.
-func TestATickThatSendsNothingLeavesTheRenewalArmed(t *testing.T) {
+// A tick that meets a running read waits for it, sends the limit once after it
+// and leaves the renewal armed.
+func TestATickThatMeetsAReadSendsAfterIt(t *testing.T) {
 	r := newRig(t)
 	setAndHold(t, r, 32)
 	waitFor(t, "the renewal to wait", func() bool { return r.clk.waiting() == 1 })
@@ -277,16 +277,16 @@ func TestATickThatSendsNothingLeavesTheRenewalArmed(t *testing.T) {
 		done <- err
 	}()
 	<-hold
+	r.exchange(device(16, 900, false), 1300, 1302)
 	r.clk.advance(RenewPeriod)
-	waitFor(t, "the renewal to wait again", func() bool { return r.clk.waiting() == 1 })
+	time.Sleep(nothing)
 	r.wantLog("t25(16,900,false)", "t27", "poll")
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	r.exchange(device(16, 900, false), 1300, 1302)
-	r.clk.advance(RenewPeriod)
 	r.wantRequests(5)
+	waitFor(t, "the renewal to wait again", func() bool { return r.clk.waiting() == 1 })
 	r.wantLog("t25(16,900,false)", "t27", "poll", "t25(16,900,false)", "t27")
 }
 

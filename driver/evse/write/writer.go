@@ -44,7 +44,7 @@ type Writer struct {
 
 	// mu is the lifecycle lock: one exchange runs at a time, and the guard is
 	// checked under it immediately before each first send.
-	mu         sync.Mutex
+	mu         turn
 	session    driver.Session
 	running    bool
 	unregister func()
@@ -73,10 +73,47 @@ func NewWriter(cfg Config) (*Writer, error) {
 	if clock == nil {
 		clock = systemClock{}
 	}
-	runCtx, runCancel := context.WithCancel(context.Background())
+	runCtx, cancelRun := context.WithCancelCause(context.Background())
+	// The cause is what a command that waits for the line is answered with.
+	runCancel := func() { cancelRun(errors.New(ReasonStopped)) }
 	p := cfg.Publication
 	id := identity{asset: p.Asset, source: p.Source, epoch: p.Epoch, generation: semreg.Uint64(strconv.FormatUint(p.Generation, 10))}
-	return &Writer{cfg: cfg, acq: cfg.Reader.Acquisition(), clock: clock, origin: clock.Now(), runCtx: runCtx, runCancel: runCancel, id: id}, nil
+	return &Writer{cfg: cfg, acq: cfg.Reader.Acquisition(), clock: clock, origin: clock.Now(), runCtx: runCtx, runCancel: runCancel, id: id,
+		mu: make(turn, 1)}, nil
+}
+
+// turn is a lock whose waiting callers are served in the order they arrived, as
+// the blocked senders of a channel are.
+type turn chan struct{}
+
+// Lock takes the turn.
+func (t turn) Lock() { t <- struct{}{} }
+
+// Unlock passes the turn on.
+func (t turn) Unlock() { <-t }
+
+// lockFor takes the lifecycle lock for a command. Where another call holds it,
+// the wait ends with the context of the command or with the writer; the reason
+// is then returned and the lock is not held.
+func (w *Writer) lockFor(ctx context.Context) string {
+	select {
+	case w.mu <- struct{}{}:
+		return ""
+	default:
+	}
+	select {
+	case w.mu <- struct{}{}:
+		if ctx.Err() == nil && w.runCtx.Err() == nil {
+			return ""
+		}
+		w.mu.Unlock()
+	case <-ctx.Done():
+	case <-w.runCtx.Done():
+	}
+	if w.runCtx.Err() != nil {
+		return ReasonStopped
+	}
+	return ReasonLineWait
 }
 
 func (w *Writer) capability() reader.Capability { return reader.SetAllocated }
@@ -107,6 +144,7 @@ func (w *Writer) guardMatches(g operation.GuardClaims) bool {
 // admit answers, before any send, whether the writer may send for the guard. The
 // caller holds the lifecycle lock.
 func (w *Writer) admit(ctx context.Context, guard operation.GuardClaims) string {
+	state := w.acq.State()
 	switch {
 	case !w.running || w.fenced.Load():
 		return ReasonStopped
@@ -114,7 +152,9 @@ func (w *Writer) admit(ctx context.Context, guard operation.GuardClaims) string 
 		return ReasonGuard
 	case !w.cfg.Reader.CurrentLimitWritable():
 		return ReasonNotWritable
-	case w.acq.State() != tesla.Gen3ReadLifecycleReady:
+	// A lifecycle is recovering only inside a running exchange, which a command
+	// waits for; the setter checks the state again once it has the line.
+	case state != tesla.Gen3ReadLifecycleReady && state != tesla.Gen3ReadLifecycleRecovering:
 		return ReasonNotReady
 	case ctx.Err() != nil:
 		return ReasonCancelled
@@ -129,14 +169,17 @@ func (w *Writer) admit(ctx context.Context, guard operation.GuardClaims) string 
 // guard of another epoch or generation and a lifecycle that is not ready are
 // answered before anything is sent. Release is never selected from a number.
 func (w *Writer) ApplyAllocatedCurrent(ctx context.Context, guard operation.GuardClaims, amps semreg.Quantity) Result {
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	if ctx == nil {
 		return refused(ReasonCancelled)
 	}
+	if reason := w.lockFor(ctx); reason != "" {
+		return refused(reason)
+	}
+	defer w.mu.Unlock()
 	if reason := w.admit(ctx, guard); reason != "" {
 		return refused(reason)
 	}
+	ctx = tesla.WithTeslaLineWaitEnd(ctx, w.runCtx)
 	n, reason := wholeAmps(amps)
 	switch {
 	case reason != "":

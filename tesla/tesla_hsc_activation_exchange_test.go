@@ -635,7 +635,9 @@ func TestTeslaHSCActivationConcurrentCallers(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	if _, err := harness.acquisition.Acquire(context.Background(), FC100OperationWCGetVitals); !errors.Is(err, ErrTeslaGen3ReadAcquisitionBusy) {
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := harness.acquisition.Acquire(ended, FC100OperationWCGetVitals); !errors.Is(err, ErrTeslaLineWait) {
 		t.Fatalf("concurrent acquire = %v", err)
 	}
 	if err := harness.acquisition.Restart(context.Background()); !errors.Is(err, ErrTeslaGen3ReadAcquisitionBusy) {
