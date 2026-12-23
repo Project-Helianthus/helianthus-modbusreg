@@ -104,8 +104,8 @@ func TestMixedCatalogClosurePinsParticipantsAndFailClosedPolicy(t *testing.T) {
 	}{
 		{"sunspec.direct-inverter", "PRIMARY", "CONDITIONAL_CAPABILITY", sunspec.ThreePhaseMonitoringCapabilityID, ""},
 		{"growatt.direct-inverter", "PRIMARY_CANDIDATE", "OFFLINE_IDENTITY_ADMITTED", profiles.GrowattProtocolIIRuntimeIdentity, "profiles/vendors/growatt/disposition.json"},
-		{"huawei.smartlogger", "PRIMARY_CANDIDATE", "NO_ADMISSIBLE_PROFILE", "", "profiles/vendors/huawei/smartlogger-disposition.json"},
-		{"huawei.sdongle", "PRIMARY_CANDIDATE", "PRE_LIVE_INSUFFICIENT_EVIDENCE", "", "profiles/vendors/huawei/sdongle-disposition.json"},
+		{"huawei.smartlogger", "PRIMARY_CANDIDATE", "OFFLINE_IDENTITY_ADMITTED", "", "profiles/vendors/huawei/smartlogger-disposition.json"},
+		{"huawei.sdongle", "PRIMARY_CANDIDATE", "OFFLINE_IDENTITY_ADMITTED", "", "profiles/vendors/huawei/sdongle-disposition.json"},
 		{"huawei.emma", "PRIMARY_CANDIDATE", "OFFLINE_IDENTITY_ADMITTED", "", "profiles/vendors/huawei/emma-disposition.json"},
 	}
 	if len(closure.Participants) != len(wantParticipants) {

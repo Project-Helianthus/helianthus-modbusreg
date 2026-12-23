@@ -132,10 +132,11 @@ ESN-shaped, address-shaped and time-shaped values.
 ## Dispositions
 
 The SmartLogger disposition moves to schema v2. Its identity status is
-superseded for the observed tuple (`observed_identity`). Its profile outcome
-stays `NO_ADMISSIBLE_PROFILE`, because only part of the overlap gap closes: the
-EMMA probes read at the SmartLogger endpoint are rejected, while the SmartLogger
-probes at an EMMA endpoint have no evidence. The two gaps that the fixtures
+superseded for the observed tuple (`observed_identity`). Its outcome is
+`OFFLINE_IDENTITY_ADMITTED` and its monitoring `MONITORING_BY_CONTRACT`. Only
+part of the overlap gap closes: the EMMA probes read at the SmartLogger endpoint
+are rejected, while the SmartLogger probes at an EMMA endpoint have no evidence.
+The two gaps that the fixtures
 close leave `missing_evidence` and `reopen_requires`; the partly closed gap
 stays in both. The documentary candidate and the observed entry are separate
 entries with software floors and no exact firmware tuple: `software_selection`

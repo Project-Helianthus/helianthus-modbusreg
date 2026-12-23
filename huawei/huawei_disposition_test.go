@@ -116,7 +116,7 @@ func TestHuaweiV1FamilyDispositionsRetainFailClosedContracts(t *testing.T) {
 			path:         "../profiles/vendors/huawei/smartlogger-disposition.json",
 			schema:       "helianthus-modbusreg-huawei-smartlogger-disposition/v2",
 			profile:      "huawei.smartlogger",
-			outcome:      "NO_ADMISSIBLE_PROFILE",
+			outcome:      "OFFLINE_IDENTITY_ADMITTED",
 			docsMergeSHA: smartLoggerDocsMergeSHA,
 			admission: func(t *testing.T, admission map[string]any) {
 				t.Helper()
@@ -163,7 +163,7 @@ func TestHuaweiV1FamilyDispositionsRetainFailClosedContracts(t *testing.T) {
 			path:         "../profiles/vendors/huawei/sdongle-disposition.json",
 			schema:       "helianthus-modbusreg-huawei-sdongle-disposition/v2",
 			profile:      "huawei.sdongle",
-			outcome:      "PRE_LIVE_INSUFFICIENT_EVIDENCE",
+			outcome:      "OFFLINE_IDENTITY_ADMITTED",
 			docsMergeSHA: sdongleDocsMergeSHA,
 			admission: func(t *testing.T, admission map[string]any) {
 				t.Helper()

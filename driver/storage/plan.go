@@ -113,6 +113,9 @@ type plan struct {
 	identity     int
 	legacyIDs    bool
 	accuracy     map[int]references.Query
+	// restated marks a plan whose every reading states all its elements: a
+	// published fact the reading no longer states is withdrawn.
+	restated bool
 }
 
 func (pl *plan) node(n nodeDecl) int {

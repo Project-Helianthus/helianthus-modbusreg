@@ -145,19 +145,25 @@ func memberLocal(p *Publisher, local string) (Native, bool) {
 
 func TestSunSpecModel714PortEnergyStaysNativeWithoutAPortType(t *testing.T) {
 	pack := packResource("battery-a", "pack-1")
-	ports := []portEnergy{{1, 10, 40}, {2, 25, 70}, {0, 3, 4}}
+	ports := []portEnergy{{0xffff, 10, 40}, {7, 25, 70}, {8, 3, 4}}
 	// Occurrence 2, three port indexes, and the fixed aggregate are separate
-	// identities. Treating a raw port type as a storage port, or the fixed
+	// identities. Treating an unstated or undefined port type as storage, or the fixed
 	// aggregate as the pack total, publishes a fact and fails.
 	p, s := publishChain(t, sunspec.ModelsRevisionV2, model714(99, 88, ports))
 	requireNoPackEnergy(t, s.k)
-	requireWithheld(t, p, pack, reasonPortTypeUnnamed)
+	requireWithheld(t, p, pack, reasonPortTypeUnstated)
 	requireNativeDecimal(t, memberValue(t, p, "model_714.occurrence_2.der.dc.energy.injected"), "99")
 	requireNativeDecimal(t, memberValue(t, p, "model_714.occurrence_2.der.dc.energy.absorbed"), "88")
 	for i, port := range ports {
 		group := "model_714.occurrence_2.group_" + string(rune('1'+i))
 		requireNativeDecimal(t, memberValue(t, p, group+".der.dc.port.energy.injected"), big.NewInt(int64(port.injected)).String())
 		requireNativeDecimal(t, memberValue(t, p, group+".der.dc.port.energy.absorbed"), big.NewInt(int64(port.absorbed)).String())
+		if port.typ == 0xffff {
+			if _, ok := memberLocal(p, group+".der.dc.port.type"); ok {
+				t.Fatalf("port %d states a type", i)
+			}
+			continue
+		}
 		got := memberValue(t, p, group+".der.dc.port.type")
 		if got.Text != "raw_words=["+big.NewInt(int64(port.typ)).String()+"]" {
 			t.Fatalf("port %d type %q", i, got.Text)
@@ -167,7 +173,7 @@ func TestSunSpecModel714PortEnergyStaysNativeWithoutAPortType(t *testing.T) {
 	r := sunRegistry(t, sunspec.ModelsRevisionV2)
 	later, laterSession := publishChain(t, sunspec.ModelsRevisionV2, base802(t, r), model714(99, 88, ports))
 	requireNoPackEnergy(t, laterSession.k)
-	requireWithheld(t, later, pack, reasonPortTypeUnnamed)
+	requireWithheld(t, later, pack, reasonPortTypeUnstated)
 	requireNativeDecimal(t, memberValue(t, later, "model_714.occurrence_3.group_1.der.dc.port.energy.injected"), "10")
 	if _, ok := memberLocal(later, "model_714.occurrence_2.group_1.der.dc.port.energy.injected"); ok {
 		t.Fatal("the later ports kept the earlier occurrence")
@@ -180,7 +186,7 @@ func TestSunSpecModel714PortEnergyStaysNativeWithoutAPortType(t *testing.T) {
 	requireNativeDecimal(t, memberValue(t, moved, "model_714.occurrence_2.group_1.der.dc.port.energy.absorbed"), "70")
 	requireNativeDecimal(t, memberValue(t, moved, "model_714.occurrence_2.group_2.der.dc.port.energy.injected"), "10")
 	requireNativeDecimal(t, memberValue(t, moved, "model_714.occurrence_2.group_2.der.dc.port.energy.absorbed"), "40")
-	if memberValue(t, moved, "model_714.occurrence_2.group_1.der.dc.port.type").Text != "raw_words=[2]" {
+	if memberValue(t, moved, "model_714.occurrence_2.group_1.der.dc.port.type").Text != "raw_words=[7]" {
 		t.Fatal("the swapped port type did not move with its energy")
 	}
 }

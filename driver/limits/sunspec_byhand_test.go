@@ -316,6 +316,7 @@ func (f *handFlip) ReadHolding(ctx context.Context, unit uint8, address, quantit
 }
 
 func TestSunSpecByHandEachPointWritesOnceAndRereads(t *testing.T) {
+	t.Parallel()
 	link := listenHand(t)
 	rt, family := openHand(t, link)
 	if len(link.peer.writtenFrames()) != 0 {

@@ -486,6 +486,7 @@ func TestSunSpecStorageFirstEchoIsNotConfirmed(t *testing.T) {
 }
 
 func TestSunSpecStorageLaterRejectionGuardAndLoss(t *testing.T) {
+	t.Parallel()
 	t.Run("rejection", func(t *testing.T) {
 		bank := &storageBank{units: map[uint8][]uint16{1: storageCells("controls")}, mode: "reject-second"}
 		family := openStorage(t, bank, []Battery{storageBattery()})
@@ -670,6 +671,7 @@ func TestSunSpecStorageContradictingReadbackIsConflict(t *testing.T) {
 }
 
 func TestSunSpecStorageModeContradictionIsConflict(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		op   semreg.DefinitionID

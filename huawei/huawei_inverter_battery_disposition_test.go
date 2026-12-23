@@ -209,20 +209,80 @@ func TestHuaweiInverterBatteryDispositionsKeepAuthorityClosed(t *testing.T) {
 	}
 }
 
-func TestHuaweiBatteryGroupsArePresentButNotAdmitted(t *testing.T) {
+func TestHuaweiBatteryRecordStatesWhatTheCodeReadsAndWrites(t *testing.T) {
 	luna := huaweiObject(t, decodeHuaweiObject(t, "../profiles/vendors/huawei/luna2000-disposition.json")["battery_groups"])
-	requireHuaweiKeys(t, luna, "status", "groups", "answered_with_data_on", "presence_grade", "meanings_grade", "zero_word_rule_grade",
-		"presence_word_grade", "facts_admitted", "port_definitions")
-	var groups []string
-	for _, value := range h03Array(t, luna["groups"]) {
-		group := huaweiObject(t, value)
-		groups = append(groups, fmt.Sprintf("%d/%d", huaweiInt(t, group["offset"]), huaweiInt(t, group["quantity"])))
+	requireHuaweiKeys(t, luna, "status", "groups", "not_read", "answered_with_data_on", "presence_grade", "meanings_grade", "zero_word_rule_grade",
+		"presence_word_grade", "facts_admitted", "decoded_by_inverter_cards", "published_when", "settings_written", "port_definitions")
+	extents := func(key string) []string {
+		var out []string
+		for _, value := range h03Array(t, luna[key]) {
+			group := huaweiObject(t, value)
+			out = append(out, fmt.Sprintf("%d/%d", huaweiInt(t, group["offset"]), huaweiInt(t, group["quantity"])))
+		}
+		return out
 	}
-	if luna["status"] != "PRESENT_NOT_ADMITTED" || !reflect.DeepEqual(groups, []string{"37000/30", "37066/4", "47000/1"}) ||
+	if luna["status"] != "MONITORING_BY_CONTRACT" || !reflect.DeepEqual(extents("groups"), []string{"37000/30", "37066/4", "47000/1"}) ||
+		!reflect.DeepEqual(extents("not_read"), []string{"47000/1"}) ||
 		!reflect.DeepEqual(huaweiStringSlice(t, luna["answered_with_data_on"]), []string{"SUN2000 MAP0 series"}) ||
-		luna["presence_grade"] != "PROVEN" || luna["meanings_grade"] != "UNKNOWN" || luna["zero_word_rule_grade"] != "HYPOTHESIS" ||
-		luna["presence_word_grade"] != "UNKNOWN" || luna["facts_admitted"] != false {
+		luna["presence_grade"] != "PROVEN" || luna["meanings_grade"] != "HYPOTHESIS" || luna["zero_word_rule_grade"] != "HYPOTHESIS" ||
+		luna["presence_word_grade"] != "UNKNOWN" || luna["facts_admitted"] != true ||
+		luna["published_when"] != "the child unit of the inverter shows a storage unit, and either huawei_storage names that child unit or, on a SmartLogger, S-Dongle or EMMA endpoint, the options hold no huawei_storage block" {
 		t.Fatalf("LUNA2000 battery groups: %#v", luna)
+	}
+
+	// The decoders and the bound setting rows of every catalogue card.
+	profiles, err := CatalogMonitoringProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, settings := map[string]int{}, map[string][]int{}
+	for _, profile := range profiles {
+		reading, err := profile.Decode(1, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fact := range reading.Facts() {
+			if strings.Contains(fact.Key, "."+huaweiBatteryFieldKey) {
+				facts[profile.Card()]++
+			}
+		}
+		for _, step := range profile.Plan(1) {
+			if step.Offset <= 47000 && 47000 < step.Offset+step.Quantity {
+				t.Fatalf("card %s reads the offset recorded as not read", profile.Card())
+			}
+		}
+		rows, err := Bound(profile.Card())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			settings[profile.Card()] = append(settings[profile.Card()], int(row.Offset))
+		}
+	}
+	recorded := map[string]int{}
+	for _, value := range h03Array(t, luna["decoded_by_inverter_cards"]) {
+		entry := huaweiObject(t, value)
+		requireHuaweiKeys(t, entry, "cards", "facts")
+		for _, card := range huaweiStringSlice(t, entry["cards"]) {
+			recorded[card] = huaweiInt(t, entry["facts"])
+		}
+	}
+	if !reflect.DeepEqual(recorded, facts) {
+		t.Fatalf("recorded battery facts %v, decoders deliver %v", recorded, facts)
+	}
+	written := huaweiObject(t, luna["settings_written"])
+	requireHuaweiKeys(t, written, "cards", "offsets", "when")
+	wanted := map[string][]int{}
+	for _, card := range huaweiStringSlice(t, written["cards"]) {
+		for _, offset := range h03Array(t, written["offsets"]) {
+			wanted[card] = append(wanted[card], huaweiInt(t, offset))
+		}
+	}
+	for card := range settings {
+		sort.Ints(settings[card])
+	}
+	if !reflect.DeepEqual(wanted, settings) || written["when"] != "huawei_storage names the child unit and a system, and the child shows a battery" {
+		t.Fatalf("recorded settings %v, bound rows %v", wanted, settings)
 	}
 	sun := decodeHuaweiObject(t, "../profiles/vendors/huawei/sun2000-disposition.json")
 	battery := huaweiObject(t, sun["battery_groups"])

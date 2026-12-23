@@ -61,7 +61,7 @@ func TestH03SmartLoggerDispositionSupersedesIdentityStatusAndKeepsProfileClosed(
 		"automatic_runtime_admission", "support_claim", "write_authority", "production_provider", "reopen_requires", "qualified", "hardware_test",
 	)
 	if record["schema"] != "helianthus-modbusreg-huawei-smartlogger-disposition/v2" || record["profile"] != "huawei.smartlogger" ||
-		record["profile_version"] != "1.0.0" || record["outcome"] != "NO_ADMISSIBLE_PROFILE" || record["catalog_registered"] != false ||
+		record["profile_version"] != "1.0.0" || record["outcome"] != "OFFLINE_IDENTITY_ADMITTED" || record["catalog_registered"] != false ||
 		record["automatic_runtime_admission"] != false || record["support_claim"] != false || record["write_authority"] != false ||
 		len(h03Array(t, record["decoder_keys"])) != 0 {
 		t.Fatalf("unexpected SmartLogger disposition: %#v", record)
@@ -75,7 +75,7 @@ func TestH03SmartLoggerDispositionSupersedesIdentityStatusAndKeepsProfileClosed(
 		t.Fatalf("unexpected SmartLogger evidence: %#v", evidence)
 	}
 	// Only the gaps that the fixtures close leave the open list; the partly
-	// closed gap stays on reopen_requires, so the profile outcome cannot move.
+	// closed gap stays on reopen_requires.
 	stillMissing := []string{"pairwise_negative_overlap_with_emma_fixture"}
 	if !reflect.DeepEqual(huaweiStringSlice(t, record["reopen_requires"]), stillMissing) {
 		t.Fatalf("unexpected reopen list: %#v", record["reopen_requires"])
@@ -173,7 +173,7 @@ func TestH03SmartLoggerDispositionSupersedesIdentityStatusAndKeepsProfileClosed(
 	}
 	profile := huaweiObject(t, observed["profile_status"])
 	requireHuaweiKeys(t, profile, "outcome", "monitoring")
-	if profile["outcome"] != "NO_ADMISSIBLE_PROFILE" || profile["monitoring"] != "NOT_ADMITTED" {
+	if profile["outcome"] != "OFFLINE_IDENTITY_ADMITTED" || profile["monitoring"] != "MONITORING_BY_CONTRACT" {
 		t.Fatalf("unexpected profile status: %#v", profile)
 	}
 	h03RequireFiles(t, h03FixturePaths)

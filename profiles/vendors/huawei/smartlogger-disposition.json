@@ -2,7 +2,7 @@
   "schema": "helianthus-modbusreg-huawei-smartlogger-disposition/v2",
   "profile": "huawei.smartlogger",
   "profile_version": "1.0.0",
-  "outcome": "NO_ADMISSIBLE_PROFILE",
+  "outcome": "OFFLINE_IDENTITY_ADMITTED",
   "evidence": {
     "docs_merge_sha": "2abcb26a06ffa71149177de2cc2817a24d82081f",
     "candidate_id": "huawei.smartlogger.v1",
@@ -227,8 +227,8 @@
       "testdata/huawei/identity/sun2000_routed_identity.json"
     ],
     "profile_status": {
-      "outcome": "NO_ADMISSIBLE_PROFILE",
-      "monitoring": "NOT_ADMITTED"
+      "outcome": "OFFLINE_IDENTITY_ADMITTED",
+      "monitoring": "MONITORING_BY_CONTRACT"
     }
   },
   "change_counter": {
@@ -290,9 +290,7 @@
     ],
     "units": "GATEWAY_UNIT_0_AND_LISTED_ALLOWLISTED_INVERTER_AND_METER_UNITS",
     "never_read": [
-      "planned_logger_plant_groups",
       "refused_groups",
-      "battery_offsets",
       "units_without_class_contract",
       "meter_number_and_configuration_groups",
       "plc_unit"

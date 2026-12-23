@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 )
 
 const batteryRevision = sunspec.ModelsRevisionV2
@@ -143,10 +144,16 @@ func TestSunSpecBatteryModelsPackFactsAndNativeOccurrences(t *testing.T) {
 			}
 		}
 	}
+	// Only the battery's own highest and lowest cell voltage of model 802 are on
+	// cells: the modules of this chain name cell 0, which names no cell.
+	cells := map[semreg.DefinitionID]int{}
 	for _, c := range k.facts {
 		if c.Key.Dimensions[0].ID == dimCell {
-			t.Errorf("%s published for a cell the pages do not identify", c.Key.FactID)
+			cells[c.Key.FactID]++
 		}
+	}
+	if len(cells) != 2 || cells["storage.cell.voltage_maximum"] != 1 || cells["storage.cell.voltage_minimum"] != 1 {
+		t.Errorf("cell facts %v", cells)
 	}
 }
 

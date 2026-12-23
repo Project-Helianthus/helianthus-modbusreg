@@ -201,7 +201,7 @@
         "identification_scheme": "none_listed",
         "parent_kind": null,
         "evidence": [
-          "registry_disposition:battery_groups_present_not_admitted",
+          "registry_disposition:battery_groups_monitoring_by_contract",
           "relaying_path:no_battery_anchor_key_source",
           "native_owner_token_stability:no_battery_token_on_the_relaying_path",
           "identification_scheme:none_listed_for_family"

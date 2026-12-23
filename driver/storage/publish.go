@@ -569,12 +569,10 @@ func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransa
 		}
 	}
 	for id, candidate := range p.published {
-		for _, replaced := range pl.supersede {
-			if candidate.Key.FactID == replaced && !upserted[id] && !withdrawn[id] {
-				b.FactWithdrawals = append(b.FactWithdrawals, id)
-				out.withdrawn = append(out.withdrawn, id)
-				withdrawn[id] = true
-			}
+		if !upserted[id] && !withdrawn[id] && pl.removes(candidate) {
+			b.FactWithdrawals = append(b.FactWithdrawals, id)
+			out.withdrawn = append(out.withdrawn, id)
+			withdrawn[id] = true
 		}
 	}
 	sortBatch(b, claims)
@@ -600,6 +598,24 @@ func (p *Publisher) reviseFact(candidate semreg.FactCandidate, orderedReceipt bo
 		}
 	}
 	return candidate
+}
+
+// removes reports a published candidate that the plan takes away without
+// naming its node: a superseded element, or one a restating reading leaves out.
+func (pl plan) removes(candidate semreg.FactCandidate) bool {
+	for _, replaced := range pl.supersede {
+		if candidate.Key.FactID == replaced {
+			return true
+		}
+	}
+	return pl.restated && !receivedAfter(candidate, pl.receipt)
+}
+
+// receivedAfter reports a candidate whose receipt is later than the reading's on
+// the same clock, as a setting's readback can be.
+func receivedAfter(candidate semreg.FactCandidate, reading Receipt) bool {
+	at := candidate.Times.ReceiptMonotonic
+	return string(at.ClockEpochID) == reading.ClockEpoch && revisionOf(at.Nanoseconds) > uint64(reading.Mono.Nanoseconds())
 }
 
 // sortBatch orders the records and claims so that a replay yields the same bytes.

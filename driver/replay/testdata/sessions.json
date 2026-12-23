@@ -6246,6 +6246,72 @@
         }
       },
       {
+        "field": "/publications/0/facts/storage.status.warning",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "storage.status.warning",
+            "token": "clear"
+          }
+        }
+      },
+      {
+        "field": "/publications/0/facts/storage.status.protection",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "storage.status.protection",
+            "token": "clear"
+          }
+        }
+      },
+      {
+        "field": "/publications/1/facts/storage.status.warning",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "storage.status.warning",
+            "token": "clear"
+          }
+        }
+      },
+      {
+        "field": "/publications/1/facts/storage.status.protection",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "storage.status.protection",
+            "token": "clear"
+          }
+        }
+      },
+      {
+        "field": "/publications/2/facts/storage.status.warning",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "storage.status.warning",
+            "token": "clear"
+          }
+        }
+      },
+      {
+        "field": "/publications/2/facts/storage.status.protection",
+        "new": {
+          "kind": "symbol",
+          "symbol": {
+            "known": true,
+            "namespace": "storage.status.protection",
+            "token": "clear"
+          }
+        }
+      },
+      {
         "field": "/publications/3",
         "new": {
           "step": "mcp-publish4",
@@ -6358,6 +6424,22 @@
                   "exponent10": -2
                 },
                 "unit": "unit.volt"
+              }
+            },
+            "storage.status.warning": {
+              "kind": "symbol",
+              "symbol": {
+                "known": true,
+                "namespace": "storage.status.warning",
+                "token": "clear"
+              }
+            },
+            "storage.status.protection": {
+              "kind": "symbol",
+              "symbol": {
+                "known": true,
+                "namespace": "storage.status.protection",
+                "token": "clear"
               }
             },
             "storage.status.charge_direction": {

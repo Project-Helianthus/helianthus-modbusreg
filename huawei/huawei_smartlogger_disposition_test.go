@@ -17,7 +17,7 @@ func TestHuaweiSmartLoggerDispositionPinsFloorCandidateAndNoSend(t *testing.T) {
 	)
 	if record["schema"] != "helianthus-modbusreg-huawei-smartlogger-disposition/v2" ||
 		record["profile"] != "huawei.smartlogger" || record["profile_version"] != "1.0.0" ||
-		record["outcome"] != "NO_ADMISSIBLE_PROFILE" || record["catalog_registered"] != false ||
+		record["outcome"] != "OFFLINE_IDENTITY_ADMITTED" || record["catalog_registered"] != false ||
 		record["automatic_runtime_admission"] != false || record["support_claim"] != false ||
 		len(record["decoder_keys"].([]any)) != 0 {
 		t.Fatalf("unexpected SmartLogger disposition: %#v", record)
@@ -99,4 +99,30 @@ func TestHuaweiPublicEvidenceIncludesCurrentCandidateContract(t *testing.T) {
 	if !found {
 		t.Fatal("Huawei public evidence does not include the current docs-modbus contract")
 	}
+}
+
+// The record lists what the provider never reads. The provider reads both plant
+// groups of the gateway, and the battery words of a child whose card decodes
+// them, so neither is listed.
+func TestHuaweiSmartLoggerRecordListsOnlyWhatIsNeverRead(t *testing.T) {
+	record := decodeHuaweiObject(t, "../profiles/vendors/huawei/smartlogger-disposition.json")
+	row := huaweiObject(t, record["production_provider"])
+	if got := huaweiStringSlice(t, row["never_read"]); !reflect.DeepEqual(got, []string{"refused_groups", "units_without_class_contract", "meter_number_and_configuration_groups", "plc_unit"}) {
+		t.Fatalf("never_read: %v", got)
+	}
+	for _, group := range huaweiSmartLoggerPlant.groups {
+		if group.quantity == 0 || len(group.fields) == 0 {
+			t.Fatalf("plant group is not read: %+v", group)
+		}
+	}
+	profiles, err := CatalogMonitoringProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, profile := range profiles {
+		if profile.Card() == "MA-V200" && len(profile.battery.fields) != 0 {
+			return
+		}
+	}
+	t.Fatal("card MA-V200 decodes no battery word")
 }
