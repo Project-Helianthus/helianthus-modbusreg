@@ -14,6 +14,8 @@ import (
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
@@ -200,6 +202,113 @@ func TestManagedEMMAPublishesQualifiedSiteFactsFromTCP(t *testing.T) {
 	assertEMMASitePublication(t, ctx, session)
 	if close := instance.Stop(ctx); !close.Confirmed || close.Err != nil {
 		t.Fatalf("stop: %+v", close)
+	}
+}
+
+// A peer that closes after some answers of the first cycle ends Start with a
+// confirmed close, so that the next instance can open the connection again.
+func TestHuaweiPeerClosingInTheFirstCycleEndsStartWithAConfirmedClose(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	ctx := managedStepContext(t)
+	transport, err := json.Marshal(tcpOperand{Endpoint: "tcp://" + listener.Addr().String(), DialTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	factory := new(Factory)
+	plans, err := factory.Plan(semdriver.Config{
+		Instance: "emma-a", Enabled: true, Transport: transport,
+		Options: json.RawMessage(`{"label":"emma-a","family":"huawei.emma","units":[3],"pv":{"system":"solar-east","freshness":{"policy_id":"test.pv","version":"1.0.0","fresh_for_ns":"10000000","retain_for_ns":"20000000","max_wall_uncertainty_ns":"0"}}}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// start runs a new instance against a peer that answers the exchanges and
+	// then closes.
+	start := func(exchanges []huaweiExchange) (semdriver.Instance, error) {
+		instance, err := factory.Construct(ctx, plans[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		served := make(chan error, 1)
+		go func() {
+			peer, err := listener.Accept()
+			if err != nil {
+				served <- err
+				return
+			}
+			defer func() { _ = peer.Close() }()
+			served <- serveHuaweiExchanges(peer, exchanges)
+		}()
+		session := &recordingTCPTestSession{
+			growattTestSession: growattTestSession{instance: "emma-a", members: map[string]semdriver.NativeReader{}},
+			methods:            map[semdriver.MemberID]semdriver.NativeMethod{},
+		}
+		startErr := instance.Start(ctx, session)
+		if err := <-served; err != nil {
+			t.Fatal(err)
+		}
+		return instance, startErr
+	}
+	replay := emmaSiteWireReplay()
+	for _, answered := range []int{0, 3, len(replay) - 1} {
+		instance, err := start(replay[:answered])
+		var failure semdriver.DetailedFailure
+		if !errors.As(err, &failure) {
+			t.Fatalf("after %d answers: start = %v", answered, err)
+		}
+		if detail := failure.FailureDetail(); detail.Class != semdriver.FailureTransportClosed || detail.Cause != causeClosed {
+			t.Fatalf("after %d answers: detail = %+v", answered, detail)
+		}
+		assertStartErrorDecision(t, err, true)
+		if report := instance.Stop(ctx); !report.Confirmed || report.Err != nil {
+			t.Fatalf("after %d answers: stop = %+v", answered, report)
+		}
+	}
+	instance, err := start(replay)
+	if err != nil {
+		t.Fatalf("start after the closes: %v", err)
+	}
+	if report := instance.Stop(ctx); !report.Confirmed || report.Err != nil {
+		t.Fatalf("stop: %+v", report)
+	}
+}
+
+// The host has its default start budget: the closed connection ends the first
+// cycle before the remaining reads and their cadence can use it up.
+func TestManagedHuaweiPeerClosingInTheFirstCycleIsRetried(t *testing.T) {
+	served := emmaSiteWireReplay()[:3]
+	peer := newStartPeer(t, peerAnswers, func(conn net.Conn) { _ = serveHuaweiExchanges(conn, served) })
+	config := tcpStartConfig(t, "emma-a", peer.address,
+		`{"label":"emma-a","family":"huawei.emma","units":[3],`+startPVFreshness+`}`)
+	ctx := managedStepContext(t)
+	host, err := runtime.OpenHost(ctx, life.Installation{
+		Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
+		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
+	}, runtime.HostOptions{}, new(Factory))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := host.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := host.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	status := awaitStartStatus(t, ctx, host, config, func(status life.Status) bool {
+		if status.ObservedState == life.ObservedFailed || status.ObservedState == life.ObservedRunning {
+			t.Fatalf("want a retry, got %s (%s), quarantined %t", status.ObservedState, status.Reason, status.SafetyQuarantined)
+		}
+		return status.ObservedState == life.ObservedBackoff
+	})
+	assertStartBackoff(t, status, semdriver.FailureTransportClosed, causeClosed)
+	if status.SafetyQuarantined {
+		t.Fatal("the close was not confirmed")
 	}
 }
 

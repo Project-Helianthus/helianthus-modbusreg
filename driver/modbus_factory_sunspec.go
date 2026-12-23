@@ -130,7 +130,7 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 		if options := i.config.options.Storage; options != nil {
 			storagePublisher, err = makeSunSpecStoragePublisher(session, identity, stamp, options)
 			if err != nil {
-				return err
+				return rejectedConfiguration(err)
 			}
 		}
 		if options := i.config.options.PV; options != nil {
@@ -140,13 +140,13 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 				Endpoint: i.config.options.Label,
 			}), identity)
 			if err != nil {
-				return err
+				return rejectedConfiguration(err)
 			}
 		}
 		if options := i.config.options.Meter; options != nil {
 			meterPublisher, err = makeSunSpecMeterPublisher(identity, i.config.options.Units[0], options)
 			if err != nil {
-				return err
+				return rejectedConfiguration(err)
 			}
 		}
 		sourceEpoch = string(stamp.SourceEpochID)
@@ -169,14 +169,14 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 	}
 	if sourceEpoch == "" {
 		if startErr := i.writer.Start(ctx, session); startErr != nil {
-			err = fmt.Errorf("start SunSpec native settings: %w", startErr)
+			err = deviceFailure(fmt.Errorf("start SunSpec native settings: %w", startErr))
 		}
 	} else {
 		err = i.startSunSpec(ctx, publication, storagePublisher, pvPublisher, meterPublisher, sourceEpoch)
 	}
 	if err != nil {
 		i.FenceWithdrawal()
-		return errors.Join(err, i.close(ctx))
+		return errors.Join(transportFailure(err), i.close(ctx))
 	}
 	return nil
 }
@@ -185,7 +185,7 @@ func (i *sunSpecInstance) startSunSpec(ctx context.Context, session *endpointPub
 	first := time.Now()
 	snapshot, err := i.acquireSunSpec(ctx)
 	if err != nil {
-		return err
+		return deviceFailure(err)
 	}
 	receipt := sunSpecReceipt(snapshot, sourceEpoch, time.Now(), i.access.connectedAt)
 	settings, err := i.nativeSettingsSnapshot(snapshot)

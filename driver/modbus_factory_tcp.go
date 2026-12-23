@@ -44,11 +44,11 @@ func openTCPRegisterAccess(ctx context.Context, resolved resolvedTCP, scope stri
 	}
 	endpoint, err := modbus.NewTCPEndpoint(config)
 	if err != nil {
-		return nil, err
+		return nil, rejectedConfiguration(err)
 	}
 	connection, err := endpoint.DialConnection(ctx, resolved.tcp.DialTimeout)
 	if err != nil {
-		return nil, errors.Join(err, endpoint.Close())
+		return nil, dialFailure(errors.Join(err, endpoint.Close()))
 	}
 	connected := time.Now()
 	return &tcpRegisterAccess{

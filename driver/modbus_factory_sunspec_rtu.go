@@ -65,6 +65,7 @@ func planSunSpecRTU(config semdriver.Config, options sunSpecRTUOptions) (semdriv
 		Transports: []semdriver.TransportClaim{{
 			Provider: "helianthus-modbus", ConfigKey: serial.SerialPath, AccessDomain: "serial", Share: semdriver.ShareExclusive,
 		}},
+		RetryPolicy: startRetry(0, 0),
 	}
 	if err := plan.Validate(); err != nil {
 		return semdriver.InstancePlan{}, resolvedSunSpecRTU{}, err
@@ -128,7 +129,7 @@ func (i *sunSpecRTUInstance) Start(ctx context.Context, session semdriver.Sessio
 		Endpoint: string(i.instance),
 	}), identity)
 	if err != nil {
-		return err
+		return rejectedConfiguration(err)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -139,9 +140,9 @@ func (i *sunSpecRTUInstance) Start(ctx context.Context, session semdriver.Sessio
 	if err != nil {
 		var pathError *fs.PathError
 		if errors.As(err, &pathError) {
-			return fmt.Errorf("%s SunSpec RTU endpoint: %w", pathError.Op, pathError.Err)
+			err = fmt.Errorf("%s SunSpec RTU endpoint: %w", pathError.Op, pathError.Err)
 		}
-		return err
+		return serialOpenFailure(err)
 	}
 	i.endpoint = endpoint
 	observe := func(ctx context.Context) error {
@@ -154,7 +155,7 @@ func (i *sunSpecRTUInstance) Start(ctx context.Context, session semdriver.Sessio
 		}
 		snapshot, evidence, err := i.acquireSunSpecRTU(ctx)
 		if err != nil {
-			return err
+			return deviceFailure(err)
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -169,7 +170,7 @@ func (i *sunSpecRTUInstance) Start(ctx context.Context, session semdriver.Sessio
 		i.FenceWithdrawal()
 		i.closeErr = i.endpoint.Close()
 		i.endpoint = nil
-		return errors.Join(err, i.closeErr)
+		return errors.Join(transportFailure(err), i.closeErr)
 	}
 	i.refresh = observe
 	i.poll = startTCPPoll(i.config.options.Pacing.Cycle, first, &i.fenced, nil, func(ctx context.Context) {

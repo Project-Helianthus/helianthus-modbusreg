@@ -128,7 +128,7 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 	}
 	if !charger.CurrentLimitWritable() || identity == nil {
 		if err := charger.Start(ctx, session); err != nil {
-			return err
+			return describeChargerFailure(err)
 		}
 		return i.registerChargerMethods(ctx, session, charger)
 	}
@@ -145,7 +145,7 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 		return errors.New("the Gen3 instance has been fenced")
 	}
 	if err := charger.StartWithSetting(ctx, session, writer.Start); err != nil {
-		return err
+		return describeChargerFailure(err)
 	}
 	return i.registerChargerMethods(ctx, session, charger)
 }
