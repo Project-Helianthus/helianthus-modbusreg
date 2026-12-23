@@ -55,7 +55,7 @@ required facts.
 | --- | --- |
 | `sunspec.inverter.three_phase.monitoring@1.0.0` | `EvaluateThreePhaseMonitoring`: three-phase inverter models 103 and 113, with the required monitoring set and valid optional inverter facts. |
 | `sunspec.inverter.monitoring` | Single-, split-, and three-phase inverters (101–103 and 111–113). Reports only the phases the model defines, along with decoded AC, DC, temperature, state, and event facts. |
-| `sunspec.der.state` | DER models 120–123: nameplate ratings, settings, connection status, and observed controls. |
+| `sunspec.der.state` | DER models 120–123: nameplate ratings, settings, connection status, and observed controls. Model 702: the active power rating `WMaxRtg`, under the identifier of the model 120 rating; its other points stay native. |
 | `sunspec.mppt.monitoring` | One entry per model 160 module, with its index and available identifier, label, and measurements. The module role is unknown; a label alone does not establish it. |
 | `sunspec.storage.monitoring` | Storage nameplate ratings and state or control facts (models 120 and 124), V2 storage capacity (713), and battery facts (802–805). |
 | `sunspec.meter.monitoring` | Meter models 201–204 and 211–214. Retains each meter occurrence and the native sign convention of its measurements. |

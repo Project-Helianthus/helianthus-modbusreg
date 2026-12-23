@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,6 +88,7 @@ func TestManagedDonglePublishesQualifiedChildThroughTCP(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
+	requireDongleNameplate(t, session.batches, "8800")
 	if !hasDongleFact(session.batches, "pv.system.active_power") || !hasDongleFact(session.batches, "pv.ac.aggregate_active_power") || !hasDongleFact(session.batches, "storage.state.soc") {
 		t.Fatalf("qualified dongle replay did not publish plant power, inverter power, and storage SOC: %d batches", len(session.batches))
 	}
@@ -122,6 +124,28 @@ func hasDongleFact(batches []semreg.PublicationBatch, id semreg.DefinitionID) bo
 	return false
 }
 
+// requireDongleNameplate checks the nameplate of the one inverter in watts.
+func requireDongleNameplate(t *testing.T, batches []semreg.PublicationBatch, watts string) {
+	t.Helper()
+	found := 0
+	for _, batch := range batches {
+		for _, fact := range batch.FactUpserts {
+			if fact.Key.FactID != "pv.nameplate.production_nominal_maximum" {
+				continue
+			}
+			quantity := fact.Value.Quantity
+			got := quantity.Number.Coefficient + strings.Repeat("0", int(quantity.Number.Exponent10))
+			if quantity.Unit != "unit.watt" || got != watts {
+				t.Fatalf("nameplate %s %s, want %s unit.watt", got, quantity.Unit, watts)
+			}
+			found++
+		}
+	}
+	if found != 1 {
+		t.Fatalf("%d nameplate facts, want one", found)
+	}
+}
+
 func dongleChildReplay(t *testing.T) []huaweiExchange {
 	t.Helper()
 	const gateway = 100
@@ -146,6 +170,9 @@ func dongleChildReplay(t *testing.T) []huaweiExchange {
 		dongleWords(child, 30070, 428),
 		dongleText(child, 30050, "V100R001C00SPC100"),
 		dongleText(child, 30035, "V100R001C00SPC100"),
+		// The maximum active power, 8.8 kW, and the rated power, 8 kW.
+		dongleWords(child, 30075, 0, 8800),
+		dongleWords(child, 30073, 0, 8000),
 	}
 	profiles := huawei.SUN2000MonitoringProfiles()
 	for _, profile := range profiles {

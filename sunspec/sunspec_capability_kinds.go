@@ -81,6 +81,7 @@ type capabilityRule struct {
 var (
 	inverterCapabilityRule       = capabilityRule{InverterMonitoringCapabilityID, projectInverterCapability}
 	stateCapabilityRule          = capabilityRule{DERStateCapabilityID, projectDERState}
+	capacityCapabilityRule       = capabilityRule{DERStateCapabilityID, projectDERCapacity}
 	storageCapabilityRule        = capabilityRule{StorageMonitoringCapabilityID, projectStorage}
 	meterCapabilityRule          = capabilityRule{MeterMonitoringCapabilityID, projectMeter}
 	batteryCapabilityRule        = capabilityRule{StorageMonitoringCapabilityID, projectBatteryCapability}
@@ -94,7 +95,7 @@ var monitoringCapabilityRules = map[uint16][]capabilityRule{
 	124: {storageCapabilityRule}, 160: {{MPPTMonitoringCapabilityID, projectMPPT}},
 	201: {meterCapabilityRule}, 202: {meterCapabilityRule}, 203: {meterCapabilityRule}, 204: {meterCapabilityRule},
 	211: {meterCapabilityRule}, 212: {meterCapabilityRule}, 213: {meterCapabilityRule}, 214: {meterCapabilityRule},
-	701: {derMeasurementCapabilityRule}, 713: {batteryCapabilityRule}, 714: {derMeasurementCapabilityRule},
+	701: {derMeasurementCapabilityRule}, 702: {capacityCapabilityRule}, 713: {batteryCapabilityRule}, 714: {derMeasurementCapabilityRule},
 	802: {batteryCapabilityRule}, 803: {batteryCapabilityRule}, 804: {batteryCapabilityRule}, 805: {batteryCapabilityRule},
 }
 

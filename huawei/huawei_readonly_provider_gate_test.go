@@ -314,10 +314,20 @@ func TestH06ProductionProviderRowsMatchTheProviders(t *testing.T) {
 			_, cycles := h06RunFixture(t, test.fixture)
 			var sent []string
 			words := map[uint16]string{30070: "model_identifier", 30050: "software_text", 30035: "firmware_text"}
+			var ratings []string
 			for _, exchange := range cycles[0].Exchanges {
 				if exchange.UnitID == 1 && exchange.Function == 0x03 && exchange.Offset > huaweiSUN2000ModelOffset && exchange.Offset < 32000 {
-					sent = append(sent, fmt.Sprintf("%d/%d %s", exchange.Offset, exchange.Quantity, words[exchange.Offset]))
+					read := fmt.Sprintf("%d/%d %s", exchange.Offset, exchange.Quantity, words[exchange.Offset])
+					if exchange.Offset == huaweiMaxActivePowerOffset || exchange.Offset == huaweiRatedPowerOffset {
+						ratings = append(ratings, read)
+						continue
+					}
+					sent = append(sent, read)
 				}
+			}
+			// The rating reads follow the identity reads; they admit nothing.
+			if !reflect.DeepEqual(ratings, []string{"30075/2 ", "30073/2 "}) {
+				t.Fatalf("rating reads %v", ratings)
 			}
 			if huaweiInt(t, admission["issue"]) != 365 || admission["model_text"] != test.modelText || !reflect.DeepEqual(reads, sent) ||
 				!reflect.DeepEqual(reads, []string{"30070/1 model_identifier", "30050/15 software_text", "30035/15 firmware_text"}) ||

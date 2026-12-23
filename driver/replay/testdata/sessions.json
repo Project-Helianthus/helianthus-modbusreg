@@ -197,6 +197,20 @@
           "response_pdu_hex": "8302"
         },
         {
+          "after": 14,
+          "step": "refresh-identification",
+          "unit": 1,
+          "pdu_hex": "03757b0002",
+          "response_pdu_hex": "030400002260"
+        },
+        {
+          "after": 14,
+          "step": "refresh-identification",
+          "unit": 1,
+          "pdu_hex": "0375790002",
+          "response_pdu_hex": "030400001f40"
+        },
+        {
           "after": 18,
           "unit": 1,
           "pdu_hex": "0390880005",
@@ -1148,24 +1162,24 @@
       {
         "field": "/acquisitions/31",
         "new": {
-          "after": 18,
+          "after": 14,
           "answered": true,
-          "response_pdu_hex": "8303",
-          "step": "",
+          "response_pdu_hex": "030400002260",
+          "step": "refresh-identification",
           "unit": 1
         },
-        "run": "full"
+        "rule": "SUN2000 ratings 30073 and 30075 are read once for each inverter at admission"
       },
       {
         "field": "/acquisitions/32",
         "new": {
-          "after": 18,
+          "after": 14,
           "answered": true,
-          "response_pdu_hex": "8303",
-          "step": "",
+          "response_pdu_hex": "030400001f40",
+          "step": "refresh-identification",
           "unit": 1
         },
-        "run": "full"
+        "rule": "SUN2000 ratings 30073 and 30075 are read once for each inverter at admission"
       },
       {
         "field": "/acquisitions/33",
@@ -1610,16 +1624,27 @@
       {
         "field": "/acquisitions/73",
         "new": {
-          "after": 19,
+          "after": 18,
           "answered": true,
-          "response_pdu_hex": "8302",
+          "response_pdu_hex": "8303",
           "step": "",
-          "unit": 100
+          "unit": 1
         },
         "run": "full"
       },
       {
         "field": "/acquisitions/74",
+        "new": {
+          "after": 18,
+          "answered": true,
+          "response_pdu_hex": "8303",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/75",
         "new": {
           "after": 19,
           "answered": true,
@@ -1630,7 +1655,18 @@
         "run": "full"
       },
       {
-        "field": "/acquisitions/75",
+        "field": "/acquisitions/76",
+        "new": {
+          "after": 19,
+          "answered": true,
+          "response_pdu_hex": "8302",
+          "step": "",
+          "unit": 100
+        },
+        "run": "full"
+      },
+      {
+        "field": "/acquisitions/77",
         "new": {
           "after": 24,
           "answered": true,
@@ -1641,7 +1677,7 @@
         "run": "full"
       },
       {
-        "field": "/acquisitions/76",
+        "field": "/acquisitions/78",
         "new": {
           "after": 24,
           "answered": true,
@@ -1850,6 +1886,51 @@
         "run": "full"
       },
       {
+        "field": "/publications/0/facts/1~1pv.nameplate.production_nominal_maximum~1resource.inverter:1#1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "88",
+              "exponent10": 2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "run": "full",
+        "rule": "The maximum active power of register 30075 is the inverter nameplate, in watts"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.nameplate.production_nominal_maximum~1resource.inverter:1#1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "88",
+              "exponent10": 2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "run": "full",
+        "rule": "The maximum active power of register 30075 is the inverter nameplate, in watts"
+      },
+      {
+        "field": "/publications/2/facts/1~1pv.nameplate.production_nominal_maximum~1resource.inverter:1#1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "88",
+              "exponent10": 2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "run": "full",
+        "rule": "The maximum active power of register 30075 is the inverter nameplate, in watts"
+      },
+      {
         "field": "/sends/29",
         "new": {
           "after": 11,
@@ -1870,28 +1951,28 @@
       {
         "field": "/sends/31",
         "new": {
-          "after": 18,
-          "pdu_hex": "0390880005",
-          "step": "",
+          "after": 14,
+          "pdu_hex": "03757b0002",
+          "step": "refresh-identification",
           "unit": 1
         },
-        "run": "full"
+        "rule": "SUN2000 ratings 30073 and 30075 are read once for each inverter at admission"
       },
       {
         "field": "/sends/32",
         "new": {
-          "after": 18,
-          "pdu_hex": "03908e0005",
-          "step": "",
+          "after": 14,
+          "pdu_hex": "0375790002",
+          "step": "refresh-identification",
           "unit": 1
         },
-        "run": "full"
+        "rule": "SUN2000 ratings 30073 and 30075 are read once for each inverter at admission"
       },
       {
         "field": "/sends/33",
         "new": {
           "after": 18,
-          "pdu_hex": "0390960005",
+          "pdu_hex": "0390880005",
           "step": "",
           "unit": 1
         },
@@ -1901,7 +1982,7 @@
         "field": "/sends/34",
         "new": {
           "after": 18,
-          "pdu_hex": "03909d0002",
+          "pdu_hex": "03908e0005",
           "step": "",
           "unit": 1
         },
@@ -1911,7 +1992,7 @@
         "field": "/sends/35",
         "new": {
           "after": 18,
-          "pdu_hex": "0390a10001",
+          "pdu_hex": "0390960005",
           "step": "",
           "unit": 1
         },
@@ -1921,7 +2002,7 @@
         "field": "/sends/36",
         "new": {
           "after": 18,
-          "pdu_hex": "0390b60004",
+          "pdu_hex": "03909d0002",
           "step": "",
           "unit": 1
         },
@@ -1931,7 +2012,7 @@
         "field": "/sends/37",
         "new": {
           "after": 18,
-          "pdu_hex": "0390ca0004",
+          "pdu_hex": "0390a10001",
           "step": "",
           "unit": 1
         },
@@ -1941,7 +2022,7 @@
         "field": "/sends/38",
         "new": {
           "after": 18,
-          "pdu_hex": "03936d0001",
+          "pdu_hex": "0390b60004",
           "step": "",
           "unit": 1
         },
@@ -1951,7 +2032,7 @@
         "field": "/sends/39",
         "new": {
           "after": 18,
-          "pdu_hex": "03936f0002",
+          "pdu_hex": "0390ca0004",
           "step": "",
           "unit": 1
         },
@@ -1961,7 +2042,7 @@
         "field": "/sends/40",
         "new": {
           "after": 18,
-          "pdu_hex": "039372000b",
+          "pdu_hex": "03936d0001",
           "step": "",
           "unit": 1
         },
@@ -1971,7 +2052,7 @@
         "field": "/sends/41",
         "new": {
           "after": 18,
-          "pdu_hex": "03937e0003",
+          "pdu_hex": "03936f0002",
           "step": "",
           "unit": 1
         },
@@ -1981,7 +2062,7 @@
         "field": "/sends/42",
         "new": {
           "after": 18,
-          "pdu_hex": "0393820005",
+          "pdu_hex": "039372000b",
           "step": "",
           "unit": 1
         },
@@ -1991,7 +2072,7 @@
         "field": "/sends/43",
         "new": {
           "after": 18,
-          "pdu_hex": "0393940008",
+          "pdu_hex": "03937e0003",
           "step": "",
           "unit": 1
         },
@@ -2001,7 +2082,7 @@
         "field": "/sends/44",
         "new": {
           "after": 18,
-          "pdu_hex": "0394200006",
+          "pdu_hex": "0393820005",
           "step": "",
           "unit": 1
         },
@@ -2011,7 +2092,7 @@
         "field": "/sends/45",
         "new": {
           "after": 18,
-          "pdu_hex": "0395540002",
+          "pdu_hex": "0393940008",
           "step": "",
           "unit": 1
         },
@@ -2021,7 +2102,7 @@
         "field": "/sends/46",
         "new": {
           "after": 18,
-          "pdu_hex": "0395590004",
+          "pdu_hex": "0394200006",
           "step": "",
           "unit": 1
         },
@@ -2031,7 +2112,7 @@
         "field": "/sends/47",
         "new": {
           "after": 18,
-          "pdu_hex": "03955e0004",
+          "pdu_hex": "0395540002",
           "step": "",
           "unit": 1
         },
@@ -2041,7 +2122,7 @@
         "field": "/sends/48",
         "new": {
           "after": 18,
-          "pdu_hex": "03957e0002",
+          "pdu_hex": "0395590004",
           "step": "",
           "unit": 1
         },
@@ -2051,7 +2132,7 @@
         "field": "/sends/49",
         "new": {
           "after": 18,
-          "pdu_hex": "0395830004",
+          "pdu_hex": "03955e0004",
           "step": "",
           "unit": 1
         },
@@ -2061,7 +2142,7 @@
         "field": "/sends/50",
         "new": {
           "after": 18,
-          "pdu_hex": "0395880004",
+          "pdu_hex": "03957e0002",
           "step": "",
           "unit": 1
         },
@@ -2071,7 +2152,7 @@
         "field": "/sends/51",
         "new": {
           "after": 18,
-          "pdu_hex": "0395a80002",
+          "pdu_hex": "0395830004",
           "step": "",
           "unit": 1
         },
@@ -2081,7 +2162,7 @@
         "field": "/sends/52",
         "new": {
           "after": 18,
-          "pdu_hex": "0395ad0004",
+          "pdu_hex": "0395880004",
           "step": "",
           "unit": 1
         },
@@ -2091,7 +2172,7 @@
         "field": "/sends/53",
         "new": {
           "after": 18,
-          "pdu_hex": "0395b20004",
+          "pdu_hex": "0395a80002",
           "step": "",
           "unit": 1
         },
@@ -2101,7 +2182,7 @@
         "field": "/sends/54",
         "new": {
           "after": 18,
-          "pdu_hex": "0395d20002",
+          "pdu_hex": "0395ad0004",
           "step": "",
           "unit": 1
         },
@@ -2111,7 +2192,7 @@
         "field": "/sends/55",
         "new": {
           "after": 18,
-          "pdu_hex": "0395d70004",
+          "pdu_hex": "0395b20004",
           "step": "",
           "unit": 1
         },
@@ -2121,7 +2202,7 @@
         "field": "/sends/56",
         "new": {
           "after": 18,
-          "pdu_hex": "0395dc0004",
+          "pdu_hex": "0395d20002",
           "step": "",
           "unit": 1
         },
@@ -2131,7 +2212,7 @@
         "field": "/sends/57",
         "new": {
           "after": 18,
-          "pdu_hex": "0395fc0002",
+          "pdu_hex": "0395d70004",
           "step": "",
           "unit": 1
         },
@@ -2141,7 +2222,7 @@
         "field": "/sends/58",
         "new": {
           "after": 18,
-          "pdu_hex": "0396010004",
+          "pdu_hex": "0395dc0004",
           "step": "",
           "unit": 1
         },
@@ -2151,7 +2232,7 @@
         "field": "/sends/59",
         "new": {
           "after": 18,
-          "pdu_hex": "0396060004",
+          "pdu_hex": "0395fc0002",
           "step": "",
           "unit": 1
         },
@@ -2161,7 +2242,7 @@
         "field": "/sends/60",
         "new": {
           "after": 18,
-          "pdu_hex": "0396260002",
+          "pdu_hex": "0396010004",
           "step": "",
           "unit": 1
         },
@@ -2171,7 +2252,7 @@
         "field": "/sends/61",
         "new": {
           "after": 18,
-          "pdu_hex": "03962b0004",
+          "pdu_hex": "0396060004",
           "step": "",
           "unit": 1
         },
@@ -2181,7 +2262,7 @@
         "field": "/sends/62",
         "new": {
           "after": 18,
-          "pdu_hex": "0396300004",
+          "pdu_hex": "0396260002",
           "step": "",
           "unit": 1
         },
@@ -2191,7 +2272,7 @@
         "field": "/sends/63",
         "new": {
           "after": 18,
-          "pdu_hex": "0396340002",
+          "pdu_hex": "03962b0004",
           "step": "",
           "unit": 1
         },
@@ -2201,7 +2282,7 @@
         "field": "/sends/64",
         "new": {
           "after": 18,
-          "pdu_hex": "0396360002",
+          "pdu_hex": "0396300004",
           "step": "",
           "unit": 1
         },
@@ -2211,7 +2292,7 @@
         "field": "/sends/65",
         "new": {
           "after": 18,
-          "pdu_hex": "0396380002",
+          "pdu_hex": "0396340002",
           "step": "",
           "unit": 1
         },
@@ -2221,7 +2302,7 @@
         "field": "/sends/66",
         "new": {
           "after": 18,
-          "pdu_hex": "03963a0002",
+          "pdu_hex": "0396360002",
           "step": "",
           "unit": 1
         },
@@ -2231,7 +2312,7 @@
         "field": "/sends/67",
         "new": {
           "after": 18,
-          "pdu_hex": "03963c0002",
+          "pdu_hex": "0396380002",
           "step": "",
           "unit": 1
         },
@@ -2241,7 +2322,7 @@
         "field": "/sends/68",
         "new": {
           "after": 18,
-          "pdu_hex": "03963e0002",
+          "pdu_hex": "03963a0002",
           "step": "",
           "unit": 1
         },
@@ -2251,7 +2332,7 @@
         "field": "/sends/69",
         "new": {
           "after": 18,
-          "pdu_hex": "0390ec0001",
+          "pdu_hex": "03963c0002",
           "step": "",
           "unit": 1
         },
@@ -2261,7 +2342,7 @@
         "field": "/sends/70",
         "new": {
           "after": 18,
-          "pdu_hex": "0390ed0018",
+          "pdu_hex": "03963e0002",
           "step": "",
           "unit": 1
         },
@@ -2271,7 +2352,7 @@
         "field": "/sends/71",
         "new": {
           "after": 18,
-          "pdu_hex": "0391050001",
+          "pdu_hex": "0390ec0001",
           "step": "",
           "unit": 1
         },
@@ -2281,7 +2362,7 @@
         "field": "/sends/72",
         "new": {
           "after": 18,
-          "pdu_hex": "039106000d",
+          "pdu_hex": "0390ed0018",
           "step": "",
           "unit": 1
         },
@@ -2289,6 +2370,26 @@
       },
       {
         "field": "/sends/73",
+        "new": {
+          "after": 18,
+          "pdu_hex": "0391050001",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/74",
+        "new": {
+          "after": 18,
+          "pdu_hex": "039106000d",
+          "step": "",
+          "unit": 1
+        },
+        "run": "full"
+      },
+      {
+        "field": "/sends/75",
         "new": {
           "after": 19,
           "pdu_hex": "03927a0008",
@@ -2298,7 +2399,7 @@
         "run": "full"
       },
       {
-        "field": "/sends/74",
+        "field": "/sends/76",
         "new": {
           "after": 19,
           "pdu_hex": "03928c0002",
@@ -2308,7 +2409,7 @@
         "run": "full"
       },
       {
-        "field": "/sends/75",
+        "field": "/sends/77",
         "new": {
           "after": 24,
           "pdu_hex": "03927a0008",
@@ -2318,7 +2419,7 @@
         "run": "full"
       },
       {
-        "field": "/sends/76",
+        "field": "/sends/78",
         "new": {
           "after": 24,
           "pdu_hex": "03928c0002",
@@ -3059,6 +3160,34 @@
           "unit": 0,
           "pdu_hex": "039e700004",
           "response_pdu_hex": "8302"
+        },
+        {
+          "after": 20,
+          "step": "refresh-identification",
+          "unit": 1,
+          "pdu_hex": "03757b0002",
+          "response_pdu_hex": "030400002260"
+        },
+        {
+          "after": 20,
+          "step": "refresh-identification",
+          "unit": 1,
+          "pdu_hex": "0375790002",
+          "response_pdu_hex": "030400001f40"
+        },
+        {
+          "after": 27,
+          "step": "refresh-identification",
+          "unit": 2,
+          "pdu_hex": "03757b0002",
+          "response_pdu_hex": "030400002260"
+        },
+        {
+          "after": 27,
+          "step": "refresh-identification",
+          "unit": 2,
+          "pdu_hex": "0375790002",
+          "response_pdu_hex": "030400001f40"
         },
         {
           "after": 30,
@@ -4628,6 +4757,50 @@
       {
         "field": "/acquisitions/40",
         "new": {
+          "after": 20,
+          "answered": true,
+          "response_pdu_hex": "030400002260",
+          "step": "refresh-identification",
+          "unit": 1
+        },
+        "rule": "SUN2000 ratings 30073 and 30075 are read once for each inverter at admission"
+      },
+      {
+        "field": "/acquisitions/41",
+        "new": {
+          "after": 20,
+          "answered": true,
+          "response_pdu_hex": "030400001f40",
+          "step": "refresh-identification",
+          "unit": 1
+        },
+        "rule": "SUN2000 ratings 30073 and 30075 are read once for each inverter at admission"
+      },
+      {
+        "field": "/acquisitions/42",
+        "new": {
+          "after": 27,
+          "answered": true,
+          "response_pdu_hex": "030400002260",
+          "step": "refresh-identification",
+          "unit": 2
+        },
+        "rule": "SUN2000 ratings 30073 and 30075 are read once for each inverter at admission"
+      },
+      {
+        "field": "/acquisitions/43",
+        "new": {
+          "after": 27,
+          "answered": true,
+          "response_pdu_hex": "030400001f40",
+          "step": "refresh-identification",
+          "unit": 2
+        },
+        "rule": "SUN2000 ratings 30073 and 30075 are read once for each inverter at admission"
+      },
+      {
+        "field": "/acquisitions/44",
+        "new": {
           "after": 30,
           "answered": true,
           "response_pdu_hex": "034280000065000059d9000059da000b000c000d000e000f0010ffffff850000007c0000007dfffffb2e0011001200130014ff0600000000000000000000000000000000",
@@ -4637,7 +4810,7 @@
         "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
-        "field": "/acquisitions/41",
+        "field": "/acquisitions/45",
         "new": {
           "after": 30,
           "answered": true,
@@ -4648,58 +4821,48 @@
         "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
-        "field": "/acquisitions/42",
-        "new": {
-          "after": 30,
-          "answered": true,
-          "response_pdu_hex": "030400001388",
-          "step": "",
-          "unit": 1
-        }
-      },
-      {
-        "field": "/acquisitions/43",
-        "new": {
-          "after": 30,
-          "answered": true,
-          "response_pdu_hex": "030400001388",
-          "step": "",
-          "unit": 2
-        }
-      },
-      {
-        "field": "/acquisitions/44",
-        "new": {
-          "after": 30,
-          "answered": true,
-          "response_pdu_hex": "030400001388",
-          "step": "",
-          "unit": 1
-        }
-      },
-      {
-        "field": "/acquisitions/45",
-        "new": {
-          "after": 30,
-          "answered": true,
-          "response_pdu_hex": "030400001388",
-          "step": "",
-          "unit": 2
-        }
-      },
-      {
         "field": "/acquisitions/46",
         "new": {
-          "after": 31,
+          "after": 30,
           "answered": true,
-          "response_pdu_hex": "8302",
+          "response_pdu_hex": "030400001388",
           "step": "",
-          "unit": 0
+          "unit": 1
         }
       },
       {
         "field": "/acquisitions/47",
         "new": {
+          "after": 30,
+          "answered": true,
+          "response_pdu_hex": "030400001388",
+          "step": "",
+          "unit": 2
+        }
+      },
+      {
+        "field": "/acquisitions/48",
+        "new": {
+          "after": 30,
+          "answered": true,
+          "response_pdu_hex": "030400001388",
+          "step": "",
+          "unit": 1
+        }
+      },
+      {
+        "field": "/acquisitions/49",
+        "new": {
+          "after": 30,
+          "answered": true,
+          "response_pdu_hex": "030400001388",
+          "step": "",
+          "unit": 2
+        }
+      },
+      {
+        "field": "/acquisitions/50",
+        "new": {
           "after": 31,
           "answered": true,
           "response_pdu_hex": "8302",
@@ -4708,7 +4871,17 @@
         }
       },
       {
-        "field": "/acquisitions/48",
+        "field": "/acquisitions/51",
+        "new": {
+          "after": 31,
+          "answered": true,
+          "response_pdu_hex": "8302",
+          "step": "",
+          "unit": 0
+        }
+      },
+      {
+        "field": "/acquisitions/52",
         "new": {
           "after": 38,
           "answered": true,
@@ -4719,7 +4892,7 @@
         "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
-        "field": "/acquisitions/49",
+        "field": "/acquisitions/53",
         "new": {
           "after": 38,
           "answered": true,
@@ -4906,6 +5079,46 @@
       {
         "field": "/sends/40",
         "new": {
+          "after": 20,
+          "pdu_hex": "03757b0002",
+          "step": "refresh-identification",
+          "unit": 1
+        },
+        "rule": "SUN2000 ratings 30073 and 30075 are read once for each inverter at admission"
+      },
+      {
+        "field": "/sends/41",
+        "new": {
+          "after": 20,
+          "pdu_hex": "0375790002",
+          "step": "refresh-identification",
+          "unit": 1
+        },
+        "rule": "SUN2000 ratings 30073 and 30075 are read once for each inverter at admission"
+      },
+      {
+        "field": "/sends/42",
+        "new": {
+          "after": 27,
+          "pdu_hex": "03757b0002",
+          "step": "refresh-identification",
+          "unit": 2
+        },
+        "rule": "SUN2000 ratings 30073 and 30075 are read once for each inverter at admission"
+      },
+      {
+        "field": "/sends/43",
+        "new": {
+          "after": 27,
+          "pdu_hex": "0375790002",
+          "step": "refresh-identification",
+          "unit": 2
+        },
+        "rule": "SUN2000 ratings 30073 and 30075 are read once for each inverter at admission"
+      },
+      {
+        "field": "/sends/44",
+        "new": {
           "after": 30,
           "pdu_hex": "037e040021",
           "step": "",
@@ -4914,7 +5127,7 @@
         "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
-        "field": "/sends/41",
+        "field": "/sends/45",
         "new": {
           "after": 30,
           "pdu_hex": "037e4f001e",
@@ -4924,43 +5137,43 @@
         "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
-        "field": "/sends/42",
-        "new": {
-          "after": 30,
-          "pdu_hex": "039cbe0002",
-          "step": "",
-          "unit": 1
-        }
-      },
-      {
-        "field": "/sends/43",
-        "new": {
-          "after": 30,
-          "pdu_hex": "039cbe0002",
-          "step": "",
-          "unit": 2
-        }
-      },
-      {
-        "field": "/sends/44",
-        "new": {
-          "after": 30,
-          "pdu_hex": "03b9380002",
-          "step": "",
-          "unit": 1
-        }
-      },
-      {
-        "field": "/sends/45",
-        "new": {
-          "after": 30,
-          "pdu_hex": "03b9380002",
-          "step": "",
-          "unit": 2
-        }
-      },
-      {
         "field": "/sends/46",
+        "new": {
+          "after": 30,
+          "pdu_hex": "039cbe0002",
+          "step": "",
+          "unit": 1
+        }
+      },
+      {
+        "field": "/sends/47",
+        "new": {
+          "after": 30,
+          "pdu_hex": "039cbe0002",
+          "step": "",
+          "unit": 2
+        }
+      },
+      {
+        "field": "/sends/48",
+        "new": {
+          "after": 30,
+          "pdu_hex": "03b9380002",
+          "step": "",
+          "unit": 1
+        }
+      },
+      {
+        "field": "/sends/49",
+        "new": {
+          "after": 30,
+          "pdu_hex": "03b9380002",
+          "step": "",
+          "unit": 2
+        }
+      },
+      {
+        "field": "/sends/50",
         "new": {
           "after": 31,
           "pdu_hex": "039e490006",
@@ -4969,7 +5182,7 @@
         }
       },
       {
-        "field": "/sends/47",
+        "field": "/sends/51",
         "new": {
           "after": 31,
           "pdu_hex": "039e700004",
@@ -4978,7 +5191,7 @@
         }
       },
       {
-        "field": "/sends/48",
+        "field": "/sends/52",
         "new": {
           "after": 38,
           "pdu_hex": "037e040021",
@@ -4988,7 +5201,7 @@
         "rule": "SmartLogger routes AC and energy reads to each listed and allowlisted meter"
       },
       {
-        "field": "/sends/49",
+        "field": "/sends/53",
         "new": {
           "after": 38,
           "pdu_hex": "037e4f001e",
@@ -5002,6 +5215,62 @@
         "new": 2,
         "run": "driven",
         "rule": "SmartLogger pacing item 4 suppresses routed reads on a changed listing counter and re-enumerates in the next cycle"
+      },
+      {
+        "field": "/publications/0/facts/1~1pv.nameplate.production_nominal_maximum~1resource.inverter:1#1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "88",
+              "exponent10": 2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "The maximum active power of register 30075 is the inverter nameplate, in watts"
+      },
+      {
+        "field": "/publications/0/facts/2~1pv.nameplate.production_nominal_maximum~1resource.inverter:2#1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "88",
+              "exponent10": 2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "The maximum active power of register 30075 is the inverter nameplate, in watts"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.nameplate.production_nominal_maximum~1resource.inverter:1#1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "88",
+              "exponent10": 2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "The maximum active power of register 30075 is the inverter nameplate, in watts"
+      },
+      {
+        "field": "/publications/1/facts/2~1pv.nameplate.production_nominal_maximum~1resource.inverter:2#1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "88",
+              "exponent10": 2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "The maximum active power of register 30075 is the inverter nameplate, in watts"
       }
     ],
     "open_comparisons": [
