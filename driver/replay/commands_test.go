@@ -652,6 +652,11 @@ func replayChargerPause(t *testing.T, fixture chargerFeed, generation int, gap t
 	const node byte = 16
 	wire := make([]rtuExchange, 0, len(fixture.Exchanges))
 	for _, entry := range fixture.Exchanges {
+		// A set reads no bound: the station expects the pause directly after the
+		// first poll, so it refuses a settings query sent before it.
+		if entry.Name == "installation-current" {
+			continue
+		}
 		wire = append(wire, rtuExchange{Name: entry.Name,
 			Request: hex.EncodeToString(feedRTUFrame(append([]byte{node, 100}, mustHex(t, entry.Request)...))),
 			Reply:   hex.EncodeToString(feedRTUFrame(append([]byte{node, 100}, mustHex(t, entry.Reply)...)))})
