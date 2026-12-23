@@ -21,12 +21,14 @@ import (
 // inhibit false. Without a usable configured current on these two, no t25 is
 // sent, the renewal ends and the limit in force runs out by itself.
 func (w *Writer) release(ctx context.Context, guard operation.GuardClaims) Result {
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	if ctx == nil {
 		return refused(ReasonCancelled)
 	}
-	return w.releaseLocked(ctx, guard, nil, confirmNone)
+	if reason := w.lockFor(ctx); reason != "" {
+		return Result{Level: LevelFailedNoContact, Reason: reason, Release: true}
+	}
+	defer w.mu.Unlock()
+	return w.releaseLocked(tesla.WithTeslaLineWaitEnd(ctx, w.runCtx), guard, nil, confirmNone)
 }
 
 // releaseLocked is the release for a caller that holds the lifecycle lock. A

@@ -274,7 +274,9 @@ func TestTeslaGen3ReadAcquisitionSingleFlightFailsFast(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	if _, err := harness.acquisition.Acquire(context.Background(), FC100OperationWCGetLifetimeStats); !errors.Is(err, ErrTeslaGen3ReadAcquisitionBusy) {
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := harness.acquisition.Acquire(ended, FC100OperationWCGetLifetimeStats); !errors.Is(err, ErrTeslaLineWait) {
 		t.Fatalf("concurrent acquire error = %v", err)
 	}
 	if _, err := harness.acquisition.PollOnce(context.Background()); !errors.Is(err, ErrTeslaGen3ReadAcquisitionBusy) {

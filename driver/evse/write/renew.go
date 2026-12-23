@@ -170,8 +170,9 @@ func (w *Writer) renewOnce(r *renewal, guard operation.GuardClaims, request tesl
 	result := w.send(w.runCtx, guard, request, 0, Result{}, confirmNone)
 	switch {
 	case !result.LimitRequestSent():
-		// Nothing was handed to the peer, for example a read held the
-		// reservation: the limit is as it was and the next tick sends again.
+		// Nothing was handed to the peer, for example the lifecycle was
+		// restarted while the tick waited for the line: the limit is as it was
+		// and the next tick sends again.
 		return true
 	case !result.Matches:
 		w.disarm()

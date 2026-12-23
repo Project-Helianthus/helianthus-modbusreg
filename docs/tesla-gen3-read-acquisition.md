@@ -48,9 +48,34 @@ Admission binds the owned endpoint instance, node, endpoint label, exact
 planned payload and transport generation. Modbus owns framing, integrity,
 single-attempt exchanges and bounded recovery. The lifecycle owns admission,
 decoding and retained evidence. Concurrent acquisitions, restart and native
-mutations contend for the same single-flight reservation. Observation retries
-stay within `MaxAttempts` and `AcquisitionDeadline`. Mutation exchanges and
-their reserved reads do not retry or cross into a successor generation.
+mutations contend for the same single-flight reservation, the line. Observation
+retries stay within `MaxAttempts` and `AcquisitionDeadline`. Mutation exchanges
+and their reserved reads do not retry or cross into a successor generation.
+
+## Who waits for the line
+
+| Call | Line taken |
+| --- | --- |
+| `PollOnce`, `Run`, `Start` | returns `ErrTeslaGen3ReadAcquisitionBusy` at once |
+| `Acquire`, `ConfigurePersistentCurrent`, `SetProvisionalCurrentLimit`, native commands | waits, in the order of arrival |
+| `Restart` | busy while no command waits; otherwise ends the waits, then waits for the running exchange |
+
+A wait ends with the context of the call, and for the stored current also with
+`input.Deadline`; no other limit applies to it. It then sends nothing and returns
+an error that matches `ErrTeslaLineWait` and the context's error.
+`AcquisitionDeadline` starts when the call takes the line, except for the stored
+current, whose deadline is its own. The checks of a command keep their order and
+run once it has the line. Before each operation `PollOnce` gives way to the
+waiting commands and continues after the last of them.
+
+`Close` ends every wait with `ErrTeslaGen3ReadAcquisitionClosed`. `Restart` ends
+it with `ErrTeslaLineWaitRestarted`, also for a command that finds the line taken
+while the restart runs. `Withdraw` ends it with the reason of the owner and
+refuses every later command; the charger reader calls it when it stops.
+`WithTeslaLineWaitEnd` adds a second end to the wait of one call, which the
+current-limit writer uses for its stop and for a stated end time.
+`WithTeslaLimitEnd` states that end for a limit: after a wait the setter sends
+the seconds then left.
 
 ## Vitals
 

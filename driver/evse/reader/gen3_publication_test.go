@@ -3,7 +3,6 @@ package reader
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -77,12 +76,8 @@ func pushMutation(c *charger, readback scalars, setWall, readbackWall int64) {
 
 func settle(t *testing.T, reader *ChargerReader, request tesla.ProvisionalCurrentLimitRequest) tesla.ProvisionalCurrentLimitResult {
 	t.Helper()
-	var result tesla.ProvisionalCurrentLimitResult
-	waitFor(t, "the setter to be free", func() bool {
-		var err error
-		result, err = reader.Acquisition().SetProvisionalCurrentLimit(context.Background(), request)
-		return err == nil || result.Reason != tesla.ErrTeslaGen3ReadAcquisitionBusy.Error()
-	})
+	// The setter waits for a running poll; its refusals are in the result.
+	result, _ := reader.Acquisition().SetProvisionalCurrentLimit(context.Background(), request)
 	return result
 }
 
@@ -147,12 +142,10 @@ func TestSetAnchoredExpiryAtSixtyAndSeventySeconds(t *testing.T) {
 func TestStandaloneReadbackExpiryUsesItsOwnReceipt(t *testing.T) {
 	reader, _, c, clk := startMutation(t)
 	c.endpoint.push(step{echo: true, terminal: terminal(6, 28, readbackBody(scalars{limit: u(6), timeout: u(60), inhibit: b(false), configured: u(32)})), wall: 990})
-	var standaloneRead tesla.Gen3ReadRecord
-	waitFor(t, "the standalone read", func() bool {
-		var err error
-		standaloneRead, err = reader.Acquisition().Acquire(context.Background(), tesla.FC100OperationWCGetProvisional)
-		return !errors.Is(err, tesla.ErrTeslaGen3ReadAcquisitionBusy)
-	})
+	standaloneRead, err := reader.Acquisition().Acquire(context.Background(), tesla.FC100OperationWCGetProvisional)
+	if err != nil {
+		t.Fatal(err)
+	}
 	pushMutation(c, scalars{limit: u(12), timeout: u(900), inhibit: b(false), configured: u(32)}, 1000, 1070)
 	result := settle(t, reader, tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900})
 	clk.set(time.Unix(1070, 0))

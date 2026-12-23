@@ -247,13 +247,11 @@ func (d donorSequence) replay(t *testing.T, in replayInput) (sequence2, sequence
 
 func persistentResult(t *testing.T, reader *ChargerReader, identity string, frame donorFrame, request int32) tesla.PersistentSettingsResult {
 	t.Helper()
-	var result tesla.PersistentSettingsResult
-	waitFor(t, "t7/t8 "+identity, func() bool {
-		var err error
-		result, err = reader.Acquisition().ConfigurePersistentCurrent(context.Background(), tesla.PersistentSettingsRequest{
-			MaxOutputCurrentAmps: request, OperationIdentity: identity, Deadline: time.Now().Add(5 * time.Second)})
-		return err == nil || result.Reason != tesla.ErrTeslaGen3ReadAcquisitionBusy.Error()
-	})
+	result, err := reader.Acquisition().ConfigurePersistentCurrent(context.Background(), tesla.PersistentSettingsRequest{
+		MaxOutputCurrentAmps: request, OperationIdentity: identity, Deadline: time.Now().Add(5 * time.Second)})
+	if err != nil {
+		t.Fatalf("t7/t8 %s: %v", identity, err)
+	}
 	return result
 }
 

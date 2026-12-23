@@ -139,13 +139,15 @@ func (result ProvisionalCurrentLimitResult) reject(reason error) (ProvisionalCur
 // SetProvisionalCurrentLimit sends one t25 and reads it back in the same
 // generation. It is admitted from firmware 24.44.3 on and reads no bound before
 // the t25: the station decides about the current and the lifetime, and its
-// status reply is the result of the set.
+// status reply is the result of the set. A taken line is waited for until
+// parent ends; the acquisition deadline starts when the line is taken.
 func (acquisition *Gen3ReadAcquisition) SetProvisionalCurrentLimit(parent context.Context, input ProvisionalCurrentLimitRequest) (ProvisionalCurrentLimitResult, error) {
 	result := ProvisionalCurrentLimitResult{Requested: input, Comparison: CurrentLimitUnknown}
 	if parent == nil {
 		return result.reject(modbusreg.ErrQualifiedFunctionNoSend)
 	}
-	if err := acquisition.reserve(); err != nil {
+	waited, err := acquisition.reserveCommand(parent)
+	if err != nil {
 		return result.reject(err)
 	}
 	defer acquisition.release()
@@ -158,6 +160,13 @@ func (acquisition *Gen3ReadAcquisition) SetProvisionalCurrentLimit(parent contex
 	}
 	if _, ok := acquisition.windows[FC100OperationWCGetProvisional]; !ok {
 		return result.reject(fmt.Errorf("%w: t27/t28 capability or window missing", modbusreg.ErrQualifiedFunctionNoSend))
+	}
+	if end := teslaLineBoundsOf(parent).limitEnd; waited && !end.IsZero() {
+		left := time.Until(end)
+		if left <= 0 {
+			return result.reject(fmt.Errorf("%w: the end of the limit passed while the line was in use", modbusreg.ErrQualifiedFunctionNoSend))
+		}
+		input.LimitTimeoutSeconds = min(input.LimitTimeoutSeconds, uint32((left+time.Second-1)/time.Second))
 	}
 	encoded, body, err := provisionalRequestBody(layout, input)
 	if err != nil {

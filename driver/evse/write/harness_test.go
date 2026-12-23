@@ -87,6 +87,8 @@ type scriptedEndpoint struct {
 	requests   []modbus.PrivateFunctionRequest
 	fenced     bool
 	closed     bool
+	// recovering, where set, runs before a recovery.
+	recovering func()
 }
 
 func (e *scriptedEndpoint) push(s ...step) {
@@ -188,6 +190,9 @@ func (e *scriptedEndpoint) ExchangePrivateFunction(ctx context.Context, unit byt
 }
 
 func (e *scriptedEndpoint) Recover(context.Context) error {
+	if e.recovering != nil {
+		e.recovering()
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.generation++
