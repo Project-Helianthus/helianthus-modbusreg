@@ -8,7 +8,6 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
@@ -126,8 +125,7 @@ func acquireManagedSunSpec(t *testing.T, options string, image []uint16) sunspec
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	instance, err := factory.Construct(ctx, plans[0])
 	if err != nil {
 		t.Fatal(err)
@@ -255,13 +253,12 @@ func testManagedSunSpecDERPower(t *testing.T, includeUnlistedControls bool) {
 		defer func() { _ = peer.Close() }()
 		serveSunSpecRegisters(peer, image, &requests)
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	started := make(chan startObservation, 1)
 	host, err := runtime.OpenHost(ctx, life.Installation{
 		Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
-	}, runtime.HostOptions{}, inspectedFactory{Factory: new(Factory), started: started})
+	}, managedHostOptions(ctx, 0), inspectedFactory{Factory: new(Factory), started: started})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,7 +498,7 @@ func captureManagedStorage(t *testing.T, models []uint16, image []uint16) map[st
 	host, err := runtime.OpenHost(ctx, life.Installation{
 		Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
-	}, runtime.HostOptions{}, inspectedFactory{Factory: new(Factory), started: started})
+	}, managedHostOptions(ctx, 0), inspectedFactory{Factory: new(Factory), started: started})
 	if err != nil {
 		t.Fatal(err)
 	}

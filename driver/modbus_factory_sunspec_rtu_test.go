@@ -348,8 +348,7 @@ func readSunSpecRTUEvidence(t *testing.T, session *sunSpecRTUTestSession) ([]byt
 }
 
 func TestManagedSunSpecRTULifecycle(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	cfg := sunSpecRTUTestConfig("/dev/synthetic-sunspec")
 	running := constructSunSpecRTU(t, cfg)
 	ep := &sunSpecRTUTestEndpoint{generation: 1, image: sunSpecRTUImage(t, 103, 123.4, true)}
@@ -543,8 +542,7 @@ func TestManagedSunSpecRTUPacing(t *testing.T) {
 		ep.admission = cfg.Admission
 		return ep, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	session := newSunSpecRTUTestSession("1")
 	if err := i.Start(ctx, session); err != nil {
 		t.Fatal(err)

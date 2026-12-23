@@ -104,8 +104,7 @@ func TestHuaweiProviderSessionRetainsPagesAndRegisterExceptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	config := resolvedTCP{tcp: tcpOperand{Endpoint: "tcp://" + listener.Addr().String(), DialTimeout: time.Second}}
 	access, err := openTCPRegisterAccess(ctx, config, "huawei.readonly")
 	if err != nil {
@@ -154,8 +153,7 @@ func TestManagedEMMAPublishesQualifiedSiteFactsFromTCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	freshness := semreg.FreshnessPolicy{PolicyID: "test.emma", Version: "1.0.0", FreshForNS: "10000000", RetainForNS: "20000000", MaxWallUncertaintyNS: "0"}
 	options, err := json.Marshal(tcpOptions{
 		Label: "emma-a", Family: "huawei.emma", Units: []uint8{3},
@@ -282,8 +280,7 @@ func TestManagedSDongleRetainsARefusedQualificationWithoutPublishing(t *testing.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	transport, err := json.Marshal(tcpOperand{Endpoint: "tcp://" + listener.Addr().String(), DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)

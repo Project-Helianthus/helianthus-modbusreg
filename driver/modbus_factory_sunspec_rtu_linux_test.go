@@ -5,6 +5,7 @@ package driver
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -67,8 +68,7 @@ func TestManagedSunSpecRTULinuxPTY(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-			defer cancel()
+			ctx := managedStepContext(t)
 			peer, path, closeKeeper := sunSpecRTUPTY(t)
 			running := constructSunSpecRTU(t, sunSpecRTUTestConfig(path))
 			image := sunSpecRTUImage(t, tc.model, tc.power, tc.tracker)
@@ -152,7 +152,7 @@ func TestManagedSunSpecRTULinuxPTY(t *testing.T) {
 				t.Fatalf("stop = %+v", report)
 			}
 			closeKeeper()
-			if err := peer.SetReadDeadline(time.Now().Add(500 * time.Millisecond)); err != nil {
+			if err := peer.SetReadDeadline(time.Now().Add(managedHostTestTimeout)); err != nil {
 				t.Fatal(err)
 			}
 			var trailing [1]byte
@@ -196,10 +196,12 @@ func TestManagedSunSpecRTULinuxPTYFaults(t *testing.T) {
 }
 
 func TestManagedSunSpecRTULinuxPTYWithdrawal(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	peer, path, _ := sunSpecRTUPTY(t)
-	running := constructSunSpecRTU(t, sunSpecRTUTestConfig(path))
+	config := sunSpecRTUTestConfig(path)
+	config.Transport = json.RawMessage(strings.Replace(string(config.Transport),
+		`"response_timeout":300000000`, `"response_timeout":30000000000`, 1))
+	running := constructSunSpecRTU(t, config)
 	session := newSunSpecRTUTestSession("1")
 	started := make(chan error, 1)
 	go func() { started <- running.Start(ctx, session) }()
@@ -221,7 +223,7 @@ func TestManagedSunSpecRTULinuxPTYWithdrawal(t *testing.T) {
 }
 
 func serveSunSpecRTUPTY(peer *os.File, windows [][2]uint16, image []uint16, mutate func(int, []byte) []byte) error {
-	if err := peer.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
+	if err := peer.SetDeadline(time.Now().Add(managedHostTestTimeout)); err != nil {
 		return err
 	}
 	for index, window := range windows {

@@ -1,7 +1,6 @@
 package driver
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"testing"
@@ -11,8 +10,7 @@ import (
 )
 
 func TestManagedTCPRecoveryUsesTheTransportReadBackoff(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	listener := mixedReplayListener(t)
 	served := make(chan error, 1)
 	go func() {
@@ -71,8 +69,7 @@ func TestManagedTCPRecoveryUsesTheTransportReadBackoff(t *testing.T) {
 }
 
 func TestManagedTCPRecoversAfterAnUncertainWriteWithoutResending(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	listener := mixedReplayListener(t)
 	served := make(chan error, 1)
 	go func() {

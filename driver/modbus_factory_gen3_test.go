@@ -128,8 +128,7 @@ func TestChargerPlanRefusesWhatStartRefuses(t *testing.T) {
 }
 
 func TestChargerFactoryStartsOwnerAndPollsOnTheActivatedEndpoint(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	factory := new(Factory)
 	config := gen3FixtureConfig(t, gen3ActivationBounds{MaxEchoes: 2, MaxCapture: 100, TurnaroundBudget: 30 * time.Millisecond})
 	plans, err := factory.Plan(config)

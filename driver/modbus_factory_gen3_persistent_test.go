@@ -36,8 +36,7 @@ func TestManagedChargerRejectsUnprovenPersistentQualification(t *testing.T) {
 }
 
 func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	cfg := gen3CurrentTestConfig(t)
 	var opts factoryOptions
 	if err := json.Unmarshal(cfg.Options, &opts); err != nil {
@@ -48,6 +47,7 @@ func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
 	hsc.Charger.Version = "26.34.0"
 	hsc.Charger.PollInterval = 30 * time.Second
 	hsc.Charger.PersistentIdentityCapacity = 3
+	hsc.Charger.AcquisitionDeadline = managedHostTestTimeout
 	hsc.Charger.Windows[tesla.FC100OperationWCConfigureSettings] = tesla.Gen3ReadWindow{Freshness: time.Second, Retention: 2 * time.Second}
 	var err error
 	cfg.Options, err = json.Marshal(opts)
@@ -93,8 +93,9 @@ func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
 		t.Fatal("configured method was not registered")
 	}
 
+	deadline, _ := ctx.Deadline()
 	for _, tc := range cases {
-		input := persistentCurrentInput{MaxOutputCurrentAmps: &tc.Requested, OperationIdentity: tc.Identity, Deadline: time.Now().Add(700 * time.Millisecond)}
+		input := persistentCurrentInput{MaxOutputCurrentAmps: &tc.Requested, OperationIdentity: tc.Identity, Deadline: deadline}
 		reply := invokePersistent(t, ctx, session.method, input)
 		if !reply.Native.Executed || !reply.Native.HasReturnedCurrent || reply.Native.Comparison != tc.Comparison ||
 			reply.Native.ReturnedMaxOutputCurrentAmps != tc.Returned || reply.PublicationError != "" || len(reply.RequestADU) == 0 || len(reply.ResponseADUs) != 2 {

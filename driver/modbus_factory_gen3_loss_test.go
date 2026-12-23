@@ -77,7 +77,7 @@ func startChargerLossHost(t *testing.T, ctx context.Context, line *chargerLossLi
 	host, err := runtime.OpenHost(ctx, life.Installation{
 		Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
-	}, runtime.HostOptions{}, factory)
+	}, managedHostOptions(ctx, 0), factory)
 	if err != nil {
 		t.Fatal(err)
 	}

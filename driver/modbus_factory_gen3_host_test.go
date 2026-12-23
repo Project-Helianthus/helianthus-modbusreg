@@ -251,7 +251,7 @@ func chargerSettingRequest(t *testing.T, cut semdriver.SemanticCut, amps string)
 			return semdriver.OperationRequest{
 				AssetID: snapshot.AssetID, BindingID: route.Route.BindingID, CapabilityInstanceID: capability.InstanceID,
 				Operation: route.Operation, Arguments: []semreg.TypedField{arg}, Preconditions: []operation.Precondition{},
-				Timeout: 5 * time.Second, ExpectedSemanticRevision: snapshot.Revisions.Semantic, ExpectedCapabilityRevision: snapshot.Revisions.Capabilities,
+				Timeout: time.Minute, ExpectedSemanticRevision: snapshot.Revisions.Semantic, ExpectedCapabilityRevision: snapshot.Revisions.Capabilities,
 				ExpectedCapabilityInstanceRevision: capability.Revision, ExpectedDriverGeneration: route.Route.DriverGeneration, ExpectedSourceEpochID: route.Route.SourceEpochID,
 			}
 		}

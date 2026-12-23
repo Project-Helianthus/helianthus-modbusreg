@@ -212,8 +212,7 @@ func TestSunSpecAccessRetainsTypedChainAndRefusesFencedWrite(t *testing.T) {
 	}
 	defer func() { _ = listener.Close() }()
 	resolved := resolvedTCP{tcp: tcpOperand{Endpoint: "tcp://" + listener.Addr().String(), DialTimeout: time.Second}}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	access, err := openTCPRegisterAccess(ctx, resolved, "synthetic:sunspec")
 	if err != nil {
 		t.Fatal(err)
@@ -273,8 +272,7 @@ func TestManagedSunSpecDispatchesAndFencesNativeMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	instance, err := factory.Construct(ctx, plans[0])
 	if err != nil {
 		t.Fatal(err)

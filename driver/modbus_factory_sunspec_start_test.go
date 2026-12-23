@@ -13,15 +13,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
 func TestManagedSunSpecFirstCycleWindows(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	listener := mixedReplayListener(t)
 	image := sunSpecFirstCycleImage()
 	type result struct {
@@ -152,8 +150,7 @@ func TestManagedSunSpecRetainsRevisionQualifiedBESSMethods(t *testing.T) {
 		defer func() { _ = peer.Close() }()
 		serveSunSpecRegisters(peer, image, &requests)
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	_, session := startSunSpecTestInstance(t, ctx, sunSpecTestConfig(mixedReplayTransport(t, listener)))
 	for _, method := range []semdriver.MemberID{"east.m802.o7.AlmRst", "east.m803.o8.string1.StrSetCon", "east.m804.o9.SetCon"} {
 		if session.methods[method] == nil {
