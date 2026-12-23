@@ -78,11 +78,13 @@ func hostFreshness(t *testing.T, snapshot semreg.Snapshot, at time.Time) map[sem
 	return out
 }
 
-// assertReceiptsAge checks every current candidate with a freshness window: it
-// is fresh after the cycle and stale at the end of its window.
-func assertReceiptsAge(t *testing.T, snapshot semreg.Snapshot) {
+// assertReceiptsAge checks every current candidate with a freshness window: its
+// receipt was taken on the local clock since the instance was opened, it is
+// fresh up to the end of its window and stale from then on. The instants follow
+// the receipt, so the time a host takes to publish does not decide the result.
+func assertReceiptsAge(t *testing.T, snapshot semreg.Snapshot, opened time.Time) {
 	t.Helper()
-	now := hostFreshness(t, snapshot, time.Now())
+	now := time.Now()
 	later := map[int64]map[semreg.CandidateID]semreg.Freshness{}
 	checked := 0
 	for _, envelope := range snapshot.Facts {
@@ -99,9 +101,6 @@ func assertReceiptsAge(t *testing.T, snapshot semreg.Snapshot) {
 			if times.ReceiptMonotonic.ClockEpochID == receiptHostEpoch {
 				t.Fatalf("%s: the receipt is on the host epoch", element)
 			}
-			if got := now[candidate.CandidateID]; got != semreg.FreshnessFresh {
-				t.Errorf("%s: %q after the cycle, want fresh", element, got)
-			}
 			received, err := strconv.ParseInt(string(times.ReceivedAt.UnixNanoseconds), 10, 64)
 			if err != nil {
 				t.Fatal(err)
@@ -110,9 +109,17 @@ func assertReceiptsAge(t *testing.T, snapshot semreg.Snapshot) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if received < opened.UnixNano() || received > now.UnixNano() {
+				t.Errorf("%s: received at %d, want between %d and %d", element, received, opened.UnixNano(), now.UnixNano())
+			}
 			end := received + window
-			if later[end] == nil {
-				later[end] = hostFreshness(t, snapshot, time.Unix(0, end))
+			for _, at := range []int64{end - 1, end} {
+				if later[at] == nil {
+					later[at] = hostFreshness(t, snapshot, time.Unix(0, at))
+				}
+			}
+			if got := later[end-1][candidate.CandidateID]; got != semreg.FreshnessFresh {
+				t.Errorf("%s: %q within its window, want fresh", element, got)
 			}
 			if got := later[end][candidate.CandidateID]; got != semreg.FreshnessStale {
 				t.Errorf("%s: %q at the end of its window, want stale", element, got)
@@ -267,6 +274,7 @@ func TestEveryModbusFamilyValueIsFreshForItsWindowOnTheHost(t *testing.T) {
 		t.Run(family.name, func(t *testing.T) {
 			t.Parallel()
 			var host *nativeTestHost
+			opened := time.Now()
 			if family.start != nil {
 				host = family.start(t, family.config(t))
 			} else {
@@ -276,7 +284,7 @@ func TestEveryModbusFamilyValueIsFreshForItsWindowOnTheHost(t *testing.T) {
 				}
 				host = openNativeTestHost(t, t.TempDir(), family.config(t), adapt)
 			}
-			assertReceiptsAge(t, receiptSnapshot(t, host, family.elements))
+			assertReceiptsAge(t, receiptSnapshot(t, host, family.elements), opened)
 		})
 	}
 }
