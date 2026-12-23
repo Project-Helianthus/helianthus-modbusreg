@@ -1,13 +1,20 @@
 package reader
 
 import (
+	"math/big"
+	"strings"
 	"sync"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 )
 
 // ElementConnection is the connector's connection state, fed from the vitals.
 const ElementConnection = "evse.status.connection"
+
+// ElementTotalActivePower is the charging power the station reports, fed from
+// the vitals: watts on the charger, positive from the supply into the vehicle.
+const ElementTotalActivePower = "evse.ac.total_active_power"
 
 // The symbols of the connection state.
 const (
@@ -23,12 +30,15 @@ type VitalsObservation struct {
 }
 
 // VitalsFeed turns acknowledged vitals replies into the connector's
-// connection state. It is safe for concurrent use.
+// connection state and the charger's power. It is safe for concurrent use.
 //
 // A reply that carries the vitals member states the connection: the vehicle
 // flag is true while a vehicle is connected and absent otherwise (TEDAPI
 // Specification §6.6.1), so an omitted flag reads as not connected. A reply
 // without the vitals member is never fed and leaves the state as it was.
+//
+// The power is stated only by a reply that carries its wrapper member, whose
+// absence means that there is no value (TEDAPI Specification §§1.4, 6.6.1).
 type VitalsFeed struct {
 	mu      sync.Mutex
 	current *VitalsObservation
@@ -72,7 +82,41 @@ func (f *VitalsFeed) View() View {
 	if f.current.Vitals.VehicleConnected.Present && f.current.Vitals.VehicleConnected.Value {
 		symbol = SymbolConnectionConnected
 	}
-	return View{Facts: []Fact{{Element: ElementConnection, Role: RoleConnector, Symbol: symbol, Receipt: f.current.Receipt}}}
+	facts := []Fact{{Element: ElementConnection, Role: RoleConnector, Symbol: symbol, Receipt: f.current.Receipt}}
+	if watts, ok := vitalsPowerWatts(f.current.Vitals); ok {
+		facts = append(facts, Fact{Element: ElementTotalActivePower, Role: RoleEVSE, Receipt: f.current.Receipt, watts: watts})
+	}
+	return View{Facts: facts}
+}
+
+// vitalsPowerWatts is the exact value of the binary32 power, the sign as read,
+// with no rounding into the canonical decimal's representation. An absent
+// member, a number that is not finite and a number that a canonical decimal
+// cannot hold give no value.
+func vitalsPowerWatts(vitals tesla.WCVitals) (semreg.Decimal, bool) {
+	power := vitals.InstantaneousPowerWatts
+	if !power.Present {
+		return semreg.Decimal{}, false
+	}
+	number := new(big.Rat).SetFloat64(float64(power.Value.Value))
+	if number == nil {
+		return semreg.Decimal{}, false
+	}
+	if number.Sign() == 0 {
+		return semreg.Decimal{Coefficient: "0"}, true
+	}
+	// The reduced denominator is a power of two, so this many decimal
+	// places is sufficient for its terminating expansion.
+	places := number.Denom().BitLen() - 1
+	digits, negative := strings.CutPrefix(number.FloatString(places), "-")
+	coefficient := strings.TrimLeft(strings.ReplaceAll(digits, ".", ""), "0")
+	canonical := strings.TrimRight(coefficient, "0")
+	trimmed := len(coefficient) - len(canonical)
+	if negative {
+		canonical = "-" + canonical
+	}
+	decimal := semreg.Decimal{Coefficient: canonical, Exponent10: int32(trimmed - places)}
+	return decimal, decimal.Validate() == nil
 }
 
 // NativeVitalsField is a vitals member that stays native: no admitted mapping
@@ -88,7 +132,6 @@ type NativeVitalsField struct {
 
 const (
 	reasonNoMapping    = "no admitted mapping assigns the member an EVSE fact"
-	reasonPower        = "power stays native in the current-limit mapping"
 	reasonNoPhase      = "the specification assigns no phase to the member"
 	reasonNoSession    = "no charging session is published"
 	reasonNoEnumerated = "the enumeration of the member is not specified or its association is provisional"
@@ -96,8 +139,8 @@ const (
 )
 
 // NativeOnlyVitals lists every member of the vitals that is not projected into
-// a fact. Together with ElementConnection's source it covers the whole of
-// tesla.WCVitals.
+// a fact. Together with the sources of ElementConnection and
+// ElementTotalActivePower it covers the whole of tesla.WCVitals.
 func NativeOnlyVitals() []NativeVitalsField {
 	return []NativeVitalsField{
 		{"UptimeSeconds", "s", reasonNoMapping},
@@ -116,7 +159,6 @@ func NativeOnlyVitals() []NativeVitalsField {
 		{"NeutralEarthVrms", "V (rms)", reasonNoPhase},
 		{"FaultStatus", "", reasonNoEnumerated},
 		{"VIN", "", reasonNoMapping},
-		{"InstantaneousPowerWatts", "W", reasonPower},
 		{"ScheduledChargingStatus", "", reasonNoEnumerated},
 		{"InstantaneousLineCurrent", "A (Provisional)", reasonNoPhase},
 		{"OCPPStatus", "", reasonNoMapping},

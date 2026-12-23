@@ -115,6 +115,7 @@ type Fact struct {
 	Symbol  string
 	Receipt Receipt
 	joules  semreg.Decimal
+	watts   semreg.Decimal
 }
 
 // Disposition names why an element has no value in the view.
