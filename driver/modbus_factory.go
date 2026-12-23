@@ -170,6 +170,7 @@ type growattInstance struct {
 	observeCancel atomic.Pointer[context.CancelFunc]
 	mu            sync.Mutex
 	endpoint      growattEndpoint
+	points        *retainedPoints
 	closeErr      error
 }
 
@@ -199,6 +200,7 @@ func (i *growattInstance) Start(ctx context.Context, session semdriver.Session) 
 	}
 	// A failed open can return a nil endpoint inside a non-nil interface.
 	i.endpoint = endpoint
+	i.points = newRetainedPoints(session, map[string]pointWindow{classBattery: bothKinds(i.config.options.Freshness)})
 	native := newRetainedNativeSession(session).Native()
 	_, err = i.observe(ctx, native, publisher)
 	if err == nil {
@@ -356,6 +358,9 @@ func (i *growattInstance) observe(ctx context.Context, registry semdriver.Native
 		return growattObservationResult{}, err
 	}
 	if err := registerStorageMembers(registry, growattStorageKind, publisher); err != nil {
+		return growattObservationResult{}, err
+	}
+	if err := i.points.holdGrowatt(status.Status, observation.Diagnostic, status.Receipt.Wall); err != nil {
 		return growattObservationResult{}, err
 	}
 	return growattObservationResult{NativeStatus: status, UnitID: unit, Profile: profile, Qualified: qualified}, nil

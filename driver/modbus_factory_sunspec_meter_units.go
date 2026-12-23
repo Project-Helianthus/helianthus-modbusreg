@@ -84,6 +84,13 @@ func (i *sunSpecInstance) publishExternalSunSpecMeters(ctx context.Context, sess
 		}
 		actual := snapshot.SourceViews()[0].Record().UnitID
 		receipt := sunSpecReceipt(snapshot, sourceEpoch, time.Now(), i.access.connectedAt)
+		// A meter unit takes its place after the inverter units.
+		place := len(i.config.options.Units) + 1 + slices.IndexFunc(i.config.meterUnits, func(configured sunspec.AllowlistedUnit) bool {
+			return configured.UnitID == actual
+		})
+		if err := i.points.holdSunSpec(snapshot, place, receipt.Wall); err != nil {
+			return fmt.Errorf("hold SunSpec meter unit %d points: %w", actual, err)
+		}
 		if err := i.publishSunSpecMeter(ctx, session, publisher, actual, snapshot, receipt, unit.Plan().SchemaRevision()); err != nil {
 			return fmt.Errorf("publish SunSpec meter unit %d: %w", actual, err)
 		}

@@ -12,6 +12,7 @@ import (
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
@@ -94,6 +95,7 @@ type sunSpecRTUInstance struct {
 	cycle        uint64
 	needsRecover bool
 	closeErr     error
+	points       *retainedPoints
 }
 
 func newSunSpecRTUInstance(instance semdriver.InstanceKey, config resolvedSunSpecRTU) *sunSpecRTUInstance {
@@ -145,6 +147,10 @@ func (i *sunSpecRTUInstance) Start(ctx context.Context, session semdriver.Sessio
 		return serialOpenFailure(err)
 	}
 	i.endpoint = endpoint
+	window := pvWindow(&i.config.options.PV, familySunSpec)
+	i.points = newRetainedPoints(session, map[string]pointWindow{classInverter: window,
+		classBattery: bothKinds(withDefaultBatteryFreshness(semreg.FreshnessPolicy{})),
+		classMeter:   bothKinds(withDefaultMeterFreshness(familySunSpec, semreg.FreshnessPolicy{}))})
 	observe := func(ctx context.Context) error {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
@@ -162,6 +168,9 @@ func (i *sunSpecRTUInstance) Start(ctx context.Context, session semdriver.Sessio
 		}
 		if i.fenced.Load() {
 			return context.Canceled
+		}
+		if err := i.points.holdSunSpec(snapshot, 1, evidence[len(evidence)-1].ReceiptWall); err != nil {
+			return err
 		}
 		return publishSunSpecRTU(ctx, publication, solar, i.config.options.UnitID, snapshot, evidence)
 	}
