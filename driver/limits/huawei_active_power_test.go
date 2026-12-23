@@ -420,11 +420,8 @@ func TestHuaweiActiveCapability(t *testing.T) {
 			continue
 		}
 		caps++
-		if len(capability.Constraints) != 1 || capability.Constraints[0].Value.Quantity == nil {
+		if capability.Constraints == nil || len(capability.Constraints) != 0 {
 			t.Fatalf("constraint %+v", capability.Constraints)
-		}
-		if capability.Constraints[0].Value.Quantity.Number.Coefficient != "5" || capability.Constraints[0].Value.Quantity.Number.Exponent10 != 3 {
-			t.Fatalf("constraint %+v", capability.Constraints[0].Value.Quantity.Number)
 		}
 		seen := false
 		for _, ev := range capability.ActivationEvidence {

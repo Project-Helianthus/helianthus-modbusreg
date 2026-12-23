@@ -63,8 +63,7 @@ type owner struct {
 }
 
 // SunSpecPv is the setting owner of pv.operation.set_active_power_limit while it runs.
-// A managed inverter admits watts against its documented current WMax.
-// Standalone fixed-value capabilities use the existing scalar constraint.
+// An inverter admits watts against its documented current WMax.
 type SunSpecPv struct {
 	cfg     Config
 	mu      sync.Mutex
@@ -81,9 +80,8 @@ type SunSpecPv struct {
 }
 
 type prepared struct {
-	owner      owner
-	local      driver.SettingRoute
-	constraint semreg.Decimal
+	owner owner
+	local driver.SettingRoute
 }
 
 // NewSunSpecPv constructs the family on the configured register access.
@@ -164,7 +162,7 @@ func (f *SunSpecPv) collect(ctx context.Context, session driver.Session, snapsho
 
 // prepare is false when the chain offers no active power limit.
 func (f *SunSpecPv) prepare(snap sunspec.ChainSnapshot, inv Inverter, root driver.NodeRef) (prepared, bool, error) {
-	_, _, grid, applied, ok := f.eligibility(snap, inv)
+	_, _, grid, ok := f.eligibility(snap, inv)
 	if !ok {
 		return prepared{}, false, nil
 	}
@@ -184,11 +182,7 @@ func (f *SunSpecPv) prepare(snap sunspec.ChainSnapshot, inv Inverter, root drive
 		Route:  operation.Route{CapabilityInstance: semreg.CapabilityInstanceID(capability), ServiceInstance: semreg.ServiceInstanceID(service), BindingID: semreg.NativeBindingID(binding), SourceID: "source:local", SourceEpochID: "epoch:local", DriverGeneration: "1"},
 		Limits: grid.limits("wmax"),
 	}
-	constraint := nativeDecimal(grid.bound)
-	if applied.Coefficient != "" {
-		constraint = applied
-	}
-	return prepared{owner: owner{inv: inv, resource: resource}, local: route, constraint: constraint}, true, nil
+	return prepared{owner: owner{inv: inv, resource: resource}, local: route}, true, nil
 }
 
 func (f *SunSpecPv) commit(ctx context.Context, session driver.Session, ready []prepared) error {
@@ -302,7 +296,7 @@ func (f *SunSpecPv) dispatch(ctx context.Context, d driver.Dispatch, own owner, 
 	if err != nil {
 		return NotSent(f.attempt(), f.tick(d), point, "model_absent"), nil
 	}
-	settings, controls, grid, _, ok := f.eligibility(snap, own.inv)
+	settings, controls, grid, ok := f.eligibility(snap, own.inv)
 	if !ok {
 		return NotSent(f.attempt(), f.tick(d), point, "model_absent"), nil
 	}
@@ -387,7 +381,7 @@ func (f *SunSpecPv) confirm(ctx context.Context, d driver.Dispatch, own owner, s
 	if err != nil {
 		return completed, nil
 	}
-	_, controls, grid, _, ok := f.eligibility(snap, own.inv)
+	_, controls, grid, ok := f.eligibility(snap, own.inv)
 	if !ok {
 		return completed, nil
 	}
@@ -506,9 +500,9 @@ func earlierReadings(cut driver.SemanticCut, own owner) []semreg.CandidateID {
 	return earlier
 }
 
-func (f *SunSpecPv) eligibility(snap sunspec.ChainSnapshot, inv Inverter) (settings, controls uint32, grid powerGrid, applied semreg.Decimal, ok bool) {
+func (f *SunSpecPv) eligibility(snap sunspec.ChainSnapshot, inv Inverter) (settings, controls uint32, grid powerGrid, ok bool) {
 	if inv.Resource != "" && len(snap.ByModelID(1)) != 1 {
-		return 0, 0, powerGrid{}, semreg.Decimal{}, false
+		return 0, 0, powerGrid{}, false
 	}
 	var controlsModel sunspec.DecodedModel
 	var haveControls bool
@@ -528,12 +522,9 @@ func (f *SunSpecPv) eligibility(snap sunspec.ChainSnapshot, inv Inverter) (setti
 		}
 	}
 	if settings == 0 || !haveControls || wmax.Coefficient <= 0 {
-		return 0, 0, powerGrid{}, semreg.Decimal{}, false
+		return 0, 0, powerGrid{}, false
 	}
-	if enabled(controlsModel) {
-		applied, _ = modelWatts(controlsModel, wmax)
-	}
-	return settings, controls, gridOf(controlsModel, fieldPctScale, wmax), applied, true
+	return settings, controls, gridOf(controlsModel, fieldPctScale, wmax), true
 }
 
 func (f *SunSpecPv) decode(occ sunspec.Occurrence) (sunspec.DecodedModel, error) {

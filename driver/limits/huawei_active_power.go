@@ -54,9 +54,8 @@ type activeOwner struct {
 }
 
 type activePrepared struct {
-	owner      activeOwner
-	local      driver.SettingRoute
-	constraint semreg.Decimal
+	owner activeOwner
+	local driver.SettingRoute
 }
 
 // FenceWithdrawal ends later sends without blocking.
@@ -123,11 +122,9 @@ func (f *HuaweiActive) collect(ctx context.Context, session driver.Session) ([]a
 		if err != nil {
 			return nil, err
 		}
-		decoded, err := huawei.DecodeActivePowerWatts(inv.Card, words)
-		if err != nil {
+		if _, err := huawei.DecodeActivePowerWatts(inv.Card, words); err != nil {
 			return nil, err
 		}
-		constraint := wattsDecimal(decoded)
 		resource := inv.Resource
 		if resource == "" {
 			resource = huaweiResourceID(inv.Label)
@@ -140,7 +137,7 @@ func (f *HuaweiActive) collect(ctx context.Context, session driver.Session) ([]a
 			Route:  operation.Route{CapabilityInstance: semreg.CapabilityInstanceID(capability), ServiceInstance: semreg.ServiceInstanceID(service), BindingID: semreg.NativeBindingID(binding), SourceID: "source:local", SourceEpochID: "epoch:local", DriverGeneration: "1"},
 			Limits: activeLimits(row, inv.QueriedMaximum),
 		}
-		ready = append(ready, activePrepared{owner: activeOwner{inv: inv, resource: resource}, local: route, constraint: constraint})
+		ready = append(ready, activePrepared{owner: activeOwner{inv: inv, resource: resource}, local: route})
 	}
 	return ready, nil
 }
@@ -444,7 +441,7 @@ func fillActive(b *semreg.PublicationBatch, ready []activePrepared, stamp batchS
 		b.CapabilityUpserts = append(b.CapabilityUpserts, semreg.CapabilityInstance{
 			InstanceID: semreg.CapabilityInstanceID(capability), AssetID: stamp.asset, ServiceInstance: semreg.ServiceInstanceID(service), Definition: pvDefinition(capDef), BindingID: semreg.NativeBindingID(binding),
 			SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
-			Constraints: pvSettingConstraints(item.owner.inv.Resource, argID, item.constraint), ActivationEvidence: ordered(anchor[0], recorded), Revision: "1",
+			Constraints: pvSettingConstraints(), ActivationEvidence: ordered(anchor[0], recorded), Revision: "1",
 		})
 	}
 }

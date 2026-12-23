@@ -229,23 +229,22 @@ func invokeStorage(t *testing.T, family *SunSpecStorage, opID semreg.DefinitionI
 	}
 	var snap semreg.Snapshot
 	var revision semreg.Uint64
-	var constraint semreg.Decimal
 	have := false
 	for _, item := range cut.Snapshots {
 		for _, capability := range item.Capabilities {
 			if capability.InstanceID != route.Route.CapabilityInstance || capability.AssetID != item.AssetID {
 				continue
 			}
-			if len(capability.Constraints) != 1 || capability.Constraints[0].Value.Quantity == nil {
+			if capability.Constraints == nil || len(capability.Constraints) != 0 {
 				t.Fatalf("constraint %+v", capability.Constraints)
 			}
-			snap, revision, constraint, have = item, capability.Revision, capability.Constraints[0].Value.Quantity.Number, true
+			snap, revision, have = item, capability.Revision, true
 		}
 	}
 	if !have {
 		t.Fatal("capability missing")
 	}
-	field := semreg.TypedField{ID: route.For.Key.FactID, Value: semreg.Value{Kind: semreg.ValueQuantity, Quantity: &semreg.Quantity{Number: constraint, Unit: wattUnit}}}
+	field := semreg.TypedField{ID: route.For.Key.FactID, Value: semreg.Value{Kind: semreg.ValueQuantity, Quantity: &semreg.Quantity{Number: semreg.Decimal{Coefficient: "8", Exponent10: 3}, Unit: wattUnit}}}
 	if arg != nil {
 		field = *arg
 	}
@@ -592,14 +591,14 @@ func TestSunSpecStorageDischargeUsesChargeMaximum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caps := map[semreg.DefinitionID]semreg.Decimal{}
+	caps := map[semreg.DefinitionID]bool{}
 	var held *semreg.Snapshot
 	for i := range cut.Snapshots {
 		for _, capability := range cut.Snapshots[i].Capabilities {
-			if len(capability.Constraints) != 1 || capability.Constraints[0].Value.Quantity == nil {
+			if capability.Constraints == nil || len(capability.Constraints) != 0 {
 				t.Fatalf("capability %+v", capability)
 			}
-			caps[capability.Definition.ID] = capability.Constraints[0].Value.Quantity.Number
+			caps[capability.Definition.ID] = true
 			held = &cut.Snapshots[i]
 		}
 	}
@@ -618,7 +617,7 @@ func TestSunSpecStorageDischargeUsesChargeMaximum(t *testing.T) {
 	if services != 1 {
 		t.Fatalf("services %d", services)
 	}
-	if len(caps) != 2 || caps[capDischargeLimit].Coefficient != "8" || caps[capChargeLimit].Coefficient != "8" {
+	if len(caps) != 2 || !caps[capDischargeLimit] || !caps[capChargeLimit] || len(cut.SettingRoutes) != 2 {
 		t.Fatalf("capabilities %+v", caps)
 	}
 	result := invokeStorage(t, family, opDischargeLimit, nil)
@@ -646,7 +645,8 @@ func TestSunSpecStorageSeparateDischargeMaximum(t *testing.T) {
 			t.Fatalf("charge limit %+v", route.Limits)
 		}
 	}
-	result := invokeStorage(t, family, opDischargeLimit, nil)
+	maximum := semreg.TypedField{ID: argDischargeLimit, Value: wattsValue(semreg.Decimal{Coefficient: "3", Exponent10: 3})}
+	result := invokeStorage(t, family, opDischargeLimit, &maximum)
 	if result.Status != "readback_confirmed" {
 		t.Fatalf("result %+v", result)
 	}
@@ -926,15 +926,15 @@ func TestSunSpecStorageRefusedLimitComparison(t *testing.T) {
 func TestSunSpecStorageExecutorsExistOnlyWhileRunning(t *testing.T) {
 	firstBank := &storageBank{units: map[uint8][]uint16{1: storageCells("controls")}}
 	first := openStorage(t, firstBank, []Battery{storageBattery()})
-	resource, constraint, limit := storageGraph(t, first)
-	if resource != storageResourceDigest("resource:sunspec-storage:", "sunspec-storage:battery-a") || constraint.Coefficient != "8" || limit.Coefficient != "8" {
-		t.Fatalf("graph %s %+v %+v", resource, constraint, limit)
+	resource, limit := storageGraph(t, first)
+	if resource != storageResourceDigest("resource:sunspec-storage:", "sunspec-storage:battery-a") || limit.Coefficient != "8" {
+		t.Fatalf("graph %s %+v", resource, limit)
 	}
 	secondBank := &storageBank{units: map[uint8][]uint16{1: storageCells("controls")}}
 	second := openStorage(t, secondBank, []Battery{storageBattery()})
-	otherResource, otherConstraint, otherLimit := storageGraph(t, second)
-	if otherResource != resource || otherConstraint != constraint || otherLimit != limit {
-		t.Fatalf("graphs differ %s %+v %+v and %s %+v %+v", resource, constraint, limit, otherResource, otherConstraint, otherLimit)
+	otherResource, otherLimit := storageGraph(t, second)
+	if otherResource != resource || otherLimit != limit {
+		t.Fatalf("graphs differ %s %+v and %s %+v", resource, limit, otherResource, otherLimit)
 	}
 	if len(second.owners) != 2 {
 		t.Fatalf("owners %d", len(second.owners))
@@ -980,14 +980,13 @@ func storageResourceDigest(prefix, material string) string {
 	return prefix + hex.EncodeToString(sum[:4])
 }
 
-func storageGraph(t *testing.T, family *SunSpecStorage) (string, semreg.Decimal, semreg.Decimal) {
+func storageGraph(t *testing.T, family *SunSpecStorage) (string, semreg.Decimal) {
 	t.Helper()
 	cut, err := family.session.SemanticInput().Capture(context.Background(), driver.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var resource string
-	var constraint semreg.Decimal
 	var limit semreg.Decimal
 	caps := 0
 	for _, snap := range cut.Snapshots {
@@ -998,7 +997,9 @@ func storageGraph(t *testing.T, family *SunSpecStorage) (string, semreg.Decimal,
 		}
 		for _, capability := range snap.Capabilities {
 			caps++
-			constraint = capability.Constraints[0].Value.Quantity.Number
+			if capability.Constraints == nil || len(capability.Constraints) != 0 {
+				t.Fatalf("constraint %+v", capability.Constraints)
+			}
 		}
 	}
 	if caps != 2 || len(cut.SettingRoutes) != 2 || cut.SettingRoutes[0].Limits == nil || cut.SettingRoutes[0].Limits.Max == nil {
@@ -1010,5 +1011,5 @@ func storageGraph(t *testing.T, family *SunSpecStorage) (string, semreg.Decimal,
 			t.Fatalf("limits differ %+v %+v", limit, route.Limits.Max.Number)
 		}
 	}
-	return resource, constraint, limit
+	return resource, limit
 }

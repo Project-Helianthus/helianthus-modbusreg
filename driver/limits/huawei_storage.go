@@ -144,21 +144,18 @@ func (f *Family) Start(ctx context.Context, session driver.Session) (err error) 
 	var capabilities []semreg.CapabilityInstance
 	var executors []*storageExecutor
 	for _, row := range rows {
-		var number semreg.Decimal
 		if f.Managed == nil {
 			constraint, ok := f.constraint(row.Operation)
 			if !ok {
 				return errors.New("limits: a bound operation has no watt constraint")
 			}
-			var err error
-			number, err = canonicalDecimal(constraint)
-			if err != nil {
+			if _, err := canonicalDecimal(constraint); err != nil {
 				return err
 			}
 		}
 		route := f.route(producer, row)
 		routes = append(routes, route)
-		capabilities = append(capabilities, f.capability(row, number))
+		capabilities = append(capabilities, f.capability(row))
 		executors = append(executors, &storageExecutor{family: f, row: row, route: route})
 	}
 	if f.Managed != nil {
@@ -367,17 +364,12 @@ func (f *Family) service() semreg.ServiceInstance {
 	}
 }
 
-func (f *Family) capability(row huawei.StorageRow, number semreg.Decimal) semreg.CapabilityInstance {
-	argument := semreg.DefinitionID(argumentID(row.Operation))
-	constraints := []semreg.TypedField{{ID: argument, Value: wattsValue(number)}}
-	if f.Managed != nil {
-		constraints = []semreg.TypedField{}
-	}
+func (f *Family) capability(row huawei.StorageRow) semreg.CapabilityInstance {
 	return semreg.CapabilityInstance{
 		InstanceID: f.storageCapability(row.Operation), ServiceInstance: f.storageService(),
 		Definition: definition(semreg.DefinitionID(capabilityID(row.Operation))), BindingID: f.storageBinding(),
 		Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
-		Constraints:        constraints,
+		Constraints:        []semreg.TypedField{},
 		ActivationEvidence: []semreg.EvidenceRef{evidence(verificationEvidence, row.Operation)},
 		Revision:           "1",
 	}

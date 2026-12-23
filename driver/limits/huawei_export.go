@@ -59,9 +59,8 @@ type exportOwner struct {
 }
 
 type exportPrepared struct {
-	owner      exportOwner
-	local      driver.SettingRoute
-	constraint semreg.Decimal
+	owner exportOwner
+	local driver.SettingRoute
 }
 
 // FenceWithdrawal ends later sends without blocking.
@@ -128,8 +127,7 @@ func (f *HuaweiExport) collect(ctx context.Context, session driver.Session) ([]e
 		if err != nil {
 			return nil, err
 		}
-		decoded, err := huawei.DecodeExportWatts(sys.Card, words)
-		if err != nil {
+		if _, err := huawei.DecodeExportWatts(sys.Card, words); err != nil {
 			return nil, err
 		}
 		resource := sys.Resource
@@ -144,7 +142,7 @@ func (f *HuaweiExport) collect(ctx context.Context, session driver.Session) ([]e
 			Route:  operation.Route{CapabilityInstance: semreg.CapabilityInstanceID(capability), ServiceInstance: semreg.ServiceInstanceID(service), BindingID: semreg.NativeBindingID(binding), SourceID: "source:local", SourceEpochID: "epoch:local", DriverGeneration: "1"},
 			Limits: exportLimits(lim),
 		}
-		ready = append(ready, exportPrepared{owner: exportOwner{sys: sys, resource: resource}, local: route, constraint: wattsDecimal(decoded)})
+		ready = append(ready, exportPrepared{owner: exportOwner{sys: sys, resource: resource}, local: route})
 	}
 	return ready, nil
 }
@@ -646,7 +644,7 @@ func fillExport(b *semreg.PublicationBatch, ready []exportPrepared, stamp batchS
 		b.CapabilityUpserts = append(b.CapabilityUpserts, semreg.CapabilityInstance{
 			InstanceID: semreg.CapabilityInstanceID(capability), AssetID: stamp.asset, ServiceInstance: semreg.ServiceInstanceID(service), Definition: pvDefinition(exportCap), BindingID: semreg.NativeBindingID(binding),
 			SourceEpochID: stamp.epoch, DriverGeneration: stamp.generation, Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
-			Constraints: pvSettingConstraints(item.owner.sys.Resource, exportArg, item.constraint), ActivationEvidence: ordered(anchor[0], recorded), Revision: "1",
+			Constraints: pvSettingConstraints(), ActivationEvidence: ordered(anchor[0], recorded), Revision: "1",
 		})
 	}
 }
