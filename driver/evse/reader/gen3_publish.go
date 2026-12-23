@@ -181,7 +181,7 @@ func evidenceKind(f Fact) semreg.DefinitionID {
 	if f.Role == roleStation {
 		return "native.tesla.wc3.lifetime_statistics"
 	}
-	if f.Element == ElementConnection {
+	if f.Element == ElementConnection || f.Element == ElementTotalActivePower {
 		return "native.tesla.wc3.vitals"
 	}
 	if f.Element == ElementConfiguredCurrent {
@@ -194,6 +194,8 @@ func (p ChargerPublication) value(f Fact) semreg.Value {
 	switch {
 	case f.Role == roleStation:
 		return semreg.Value{Kind: semreg.ValueQuantity, Quantity: &semreg.Quantity{Number: f.joules, Unit: "unit.joule"}}
+	case f.Element == ElementTotalActivePower:
+		return semreg.Value{Kind: semreg.ValueQuantity, Quantity: &semreg.Quantity{Number: f.watts, Unit: "unit.watt"}}
 	case f.Element == ElementAllocatedExpiry:
 		tp := p.wall(f.Time)
 		return semreg.Value{Kind: semreg.ValueTime, Time: &tp}

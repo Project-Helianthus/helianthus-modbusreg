@@ -4,11 +4,13 @@ import (
 	"context"
 	"math"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 )
 
 const (
@@ -99,6 +101,16 @@ func TestVitalsFeedIsEmptyBeforeAnyReply(t *testing.T) {
 	}
 }
 
+func powerMember(watts float32) []byte { return wrapperMember(22, floatBits(watts)) }
+
+// charging is a decoded reply with the vehicle flag and a power value.
+func charging(connected bool, watts float32) tesla.WCVitals {
+	v := vehicle(connected, true)
+	v.InstantaneousPowerWatts = tesla.WCVitalsField[tesla.WCVitalsField[float32]]{Present: true,
+		Value: tesla.WCVitalsField[float32]{Value: watts, Present: true}}
+	return v
+}
+
 // Generation replacement. The held reply is lifecycle 2, instance 3,
 // generation 4, request 10 at +10 s, connected. Every row changes one field of
 // the receipt and names the production change it catches.
@@ -125,14 +137,17 @@ func TestVitalsReplacementFollowsTheReceiptAxes(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := NewVitalsFeed()
-			f.Vitals(VitalsObservation{Vitals: vehicle(true, true), Receipt: held})
-			got := f.Vitals(VitalsObservation{Vitals: vehicle(false, true), Receipt: tc.receipt})
+			f.Vitals(VitalsObservation{Vitals: charging(true, 7400), Receipt: held})
+			got := f.Vitals(VitalsObservation{Vitals: charging(false, 3600), Receipt: tc.receipt})
 			if got != tc.replaces {
 				t.Fatalf("taken = %v, want %v", got, tc.replaces)
 			}
-			wantSymbol, wantReceipt := SymbolConnectionConnected, held
+			wantSymbol, wantReceipt, wantWatts := SymbolConnectionConnected, held, semreg.Decimal{Coefficient: "74", Exponent10: 2}
 			if tc.replaces {
-				wantSymbol, wantReceipt = SymbolConnectionDisconnected, tc.receipt
+				wantSymbol, wantReceipt, wantWatts = SymbolConnectionDisconnected, tc.receipt, semreg.Decimal{Coefficient: "36", Exponent10: 2}
+			}
+			if power, ok := f.View().Fact(ElementTotalActivePower); !ok || power.watts != wantWatts || power.Receipt != wantReceipt {
+				t.Fatalf("power %+v ok=%v, want %+v from %+v", power, ok, wantWatts, wantReceipt)
 			}
 			fact := connectionOf(t, f)
 			if fact.Symbol != wantSymbol || fact.Receipt != wantReceipt {
@@ -161,9 +176,10 @@ func TestVitalsReplacementOrdersByWallTimeAcrossClockEpochs(t *testing.T) {
 	}
 }
 
-// Units and phase identity. Every member is filled; only the connection is
-// published, on the connector, and no phase-subject fact or disposition exists.
-func TestVitalsProjectNothingButTheConnectionWhateverTheOtherMembersHold(t *testing.T) {
+// Units and phase identity. Every member is filled; only the connection, on the
+// connector, and the power, on the charger, are published, and no phase-subject
+// fact or disposition exists.
+func TestVitalsProjectOnlyConnectionAndPowerWhateverTheOtherMembersHold(t *testing.T) {
 	filled := tesla.WCVitals{}
 	v := reflect.ValueOf(&filled).Elem()
 	for i := 0; i < v.NumField(); i++ {
@@ -175,14 +191,73 @@ func TestVitalsProjectNothingButTheConnectionWhateverTheOtherMembersHold(t *test
 	filled.InstantaneousLineCurrent.Value = tesla.WCVitalsField[float32]{Value: 32, Present: true}
 	filled.VehicleAC.Value = tesla.WCVitalsVehicleAC{VoltageVrms: tesla.WCVitalsField[float32]{Value: 230, Present: true}}
 	f := NewVitalsFeed()
-	f.Vitals(VitalsObservation{Vitals: filled, Receipt: vitalsRcpt(1, 1, 1, 1, time.Second)})
+	receipt := vitalsRcpt(1, 1, 1, 1, time.Second)
+	f.Vitals(VitalsObservation{Vitals: filled, Receipt: receipt})
 	view := f.View()
-	if len(view.Facts) != 1 || len(view.Dispositions) != 0 {
+	want := []Fact{
+		{Element: ElementConnection, Role: RoleConnector, Symbol: SymbolConnectionConnected, Receipt: receipt},
+		{Element: ElementTotalActivePower, Role: RoleEVSE, Receipt: receipt, watts: semreg.Decimal{Coefficient: "74", Exponent10: 2}},
+	}
+	if !reflect.DeepEqual(view.Facts, want) || len(view.Dispositions) != 0 {
 		t.Fatalf("view %+v", view)
 	}
-	fact := view.Facts[0]
-	if fact.Element != ElementConnection || fact.Role != RoleConnector || fact.Amps != 0 || !fact.Time.IsZero() {
-		t.Fatalf("fact %+v", fact)
+}
+
+// The power is the exact value of the binary32 number, sign as read, up to the
+// 18 decimal places that a canonical decimal holds.
+func TestVitalsPowerIsTheExactBinary32Value(t *testing.T) {
+	for name, tc := range map[string]struct {
+		watts float32
+		want  semreg.Decimal
+	}{
+		"integer":                   {7400, semreg.Decimal{Coefficient: "74", Exponent10: 2}},
+		"fraction":                  {7400.5, semreg.Decimal{Coefficient: "74005", Exponent10: -1}},
+		"zero":                      {0, semreg.Decimal{Coefficient: "0"}},
+		"negative zero":             {float32(math.Copysign(0, -1)), semreg.Decimal{Coefficient: "0"}},
+		"negative":                  {-1.5, semreg.Decimal{Coefficient: "-15", Exponent10: -1}},
+		"negative integer":          {-200, semreg.Decimal{Coefficient: "-2", Exponent10: 2}},
+		"next number above 32":      {math.Nextafter32(32, 33), semreg.Decimal{Coefficient: "32000003814697265625", Exponent10: -18}},
+		"eighteen places":           {float32(math.Ldexp(1, -18)), semreg.Decimal{Coefficient: "3814697265625", Exponent10: -18}},
+		"eighteen places, negative": {float32(-math.Ldexp(1, -18)), semreg.Decimal{Coefficient: "-3814697265625", Exponent10: -18}},
+		"large":                     {float32(math.Ldexp(1, 100)), semreg.Decimal{Coefficient: "1267650600228229401496703205376"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := NewVitalsFeed()
+			f.Vitals(VitalsObservation{Vitals: charging(true, tc.watts), Receipt: vitalsRcpt(1, 1, 1, 1, time.Second)})
+			fact, ok := f.View().Fact(ElementTotalActivePower)
+			if !ok || fact.watts != tc.want {
+				t.Fatalf("power %+v ok=%v, want %+v", fact.watts, ok, tc.want)
+			}
+			if err := fact.watts.Validate(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// An absent wrapper, a number that is not finite and a number that a canonical
+// decimal cannot hold give no power; the connection of the same reply is stated
+// all the same.
+func TestVitalsWithoutAPublishablePowerKeepTheConnection(t *testing.T) {
+	absent := charging(true, 7400)
+	absent.InstantaneousPowerWatts.Present = false
+	for name, vitals := range map[string]tesla.WCVitals{
+		"absent wrapper":      absent,
+		"not a number":        charging(true, float32(math.NaN())),
+		"positive infinity":   charging(true, float32(math.Inf(1))),
+		"negative infinity":   charging(true, float32(math.Inf(-1))),
+		"nineteen places":     charging(true, float32(math.Ldexp(1, -19))),
+		"more places than 18": charging(true, 0.1),
+		"smallest, negative":  charging(true, -math.SmallestNonzeroFloat32),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := NewVitalsFeed()
+			f.Vitals(VitalsObservation{Vitals: vitals, Receipt: vitalsRcpt(1, 1, 1, 1, time.Second)})
+			view := f.View()
+			if len(view.Facts) != 1 || view.Facts[0].Element != ElementConnection || view.Facts[0].Symbol != SymbolConnectionConnected || len(view.Dispositions) != 0 {
+				t.Fatalf("view %+v", view)
+			}
+		})
 	}
 }
 
@@ -197,7 +272,7 @@ func TestVitalsNativeOnlyListNamesEveryOtherMemberOnce(t *testing.T) {
 	typ := reflect.TypeOf(tesla.WCVitals{})
 	for i := 0; i < typ.NumField(); i++ {
 		name := typ.Field(i).Name
-		if name == "VehicleConnected" {
+		if name == "VehicleConnected" || name == "InstantaneousPowerWatts" {
 			if seen[name] {
 				t.Fatalf("%s is projected and also listed as native", name)
 			}
@@ -220,8 +295,8 @@ func TestVitalsNativeOnlyMembersKeepTheirSpecifiedUnits(t *testing.T) {
 		"UptimeSeconds": "s", "SessionDurationSeconds": "s", "PCBATempC": "°C", "HandleTempC": "°C", "MCUTempC": "°C",
 		"InputThermopileV": "V", "ProxV": "V", "PilotHighV": "V", "PilotLowV": "V", "VehicleAC": "V (rms)",
 		"GroundResistanceOhms": "Ω", "LineEarthVrms": "V (rms)", "NeutralEarthVrms": "V (rms)",
-		"InstantaneousPowerWatts": "W", "InstantaneousLineCurrent": "A (Provisional)",
-		"ContactorClosed": "", "FaultStatus": "", "VIN": "", "ScheduledChargingStatus": "", "OCPPStatus": "",
+		"InstantaneousLineCurrent": "A (Provisional)",
+		"ContactorClosed":          "", "FaultStatus": "", "VIN": "", "ScheduledChargingStatus": "", "OCPPStatus": "",
 		"PowershareSessionState": "", "DryContactControlState": "", "SmartChargingReason": "",
 	}
 	for _, native := range NativeOnlyVitals() {
@@ -239,6 +314,11 @@ func TestVitalsNativeOnlyMembersKeepTheirSpecifiedUnits(t *testing.T) {
 // and the operations configured; push scripts the polls the first cycle makes.
 func vitalsRun(t *testing.T, build string, cfg ChargerConfig, push func(*scriptedEndpoint)) (*ChargerReader, *fakeSession, *charger, *clock) {
 	t.Helper()
+	return vitalsRunAs(t, build, cfg, syntheticPublication(), push)
+}
+
+func vitalsRunAs(t *testing.T, build string, cfg ChargerConfig, pub ChargerPublication, push func(*scriptedEndpoint)) (*ChargerReader, *fakeSession, *charger, *clock) {
+	t.Helper()
 	cfg.Version = build
 	c := newCharger(t)
 	clk := &clock{at: time.Unix(5, 0)}
@@ -251,7 +331,7 @@ func vitalsRun(t *testing.T, build string, cfg ChargerConfig, push func(*scripte
 		}
 		return endpoint, err
 	}
-	reader, err := NewChargerReader(cfg, syntheticPublication(), c.deps)
+	reader, err := NewChargerReader(cfg, pub, c.deps)
 	if err != nil || reader == nil {
 		t.Fatalf("reader %v err %v", reader, err)
 	}
@@ -291,7 +371,7 @@ func TestVitalsReadPublishesTheConnectionOnTheConnector(t *testing.T) {
 	for _, f := range session.committed()[0].FactUpserts {
 		published[string(f.Key.FactID)] = true
 	}
-	if len(published) != 1 || !published[ElementConnection] {
+	if len(published) != 2 || !published[ElementConnection] || !published[ElementTotalActivePower] {
 		t.Fatalf("published elements %v", published)
 	}
 	if last, ok := reader.Vitals().Last(); !ok || !last.Vitals.InstantaneousPowerWatts.Present || last.Vitals.InstantaneousPowerWatts.Value.Value != 7400 {
@@ -433,5 +513,195 @@ func TestVitalsAndReadbackFactsStayIndependent(t *testing.T) {
 	}
 	if fact, ok := reader.View().Fact(ElementConnection); !ok || fact.Symbol != SymbolConnectionConnected {
 		t.Fatalf("an unrelated feed changed the connection: %+v", fact)
+	}
+}
+
+// acquireAndIngest scripts one reply for the operation, reads it and hands the
+// record to the reader, and returns the one batch that this commits.
+func acquireAndIngest(t *testing.T, reader *ChargerReader, session *fakeSession, c *charger, op tesla.FC100Operation, reply []byte) semreg.PublicationBatch {
+	t.Helper()
+	before := len(session.committed())
+	c.endpoint.push(step{echo: true, terminal: reply})
+	record, err := reader.Acquisition().Acquire(context.Background(), op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.IngestPolled(context.Background(), record); err != nil {
+		t.Fatal(err)
+	}
+	batches := session.committed()
+	if len(batches) != before+1 {
+		t.Fatalf("batches %d, want %d", len(batches), before+1)
+	}
+	return batches[before]
+}
+
+func upsertsByElement(batch semreg.PublicationBatch) map[string][]semreg.FactCandidate {
+	out := map[string][]semreg.FactCandidate{}
+	for _, f := range batch.FactUpserts {
+		out[string(f.Key.FactID)] = append(out[string(f.Key.FactID)], f)
+	}
+	return out
+}
+
+func assertWatts(t *testing.T, candidate semreg.FactCandidate, number semreg.Decimal) {
+	t.Helper()
+	if candidate.Value == nil || candidate.Value.Quantity == nil || *candidate.Value.Quantity != (semreg.Quantity{Number: number, Unit: "unit.watt"}) {
+		t.Fatalf("power = %+v, want %+v W", candidate.Value, number)
+	}
+}
+
+func TestVitalsReadPublishesThePowerOnTheCharger(t *testing.T) {
+	pub := graphPublication()
+	reader, session, _, _ := vitalsRunAs(t, identifiedBuild, vitalsOnlyConfig(), pub, func(e *scriptedEndpoint) {
+		pushVitals(e, vitalsReply(flagMember(3, true), flagMember(4, true), powerMember(7400)))
+	})
+	waitFor(t, "the first batch", func() bool { return len(session.committed()) == 1 })
+	first := session.committed()[0]
+	var chargerResource semreg.ResourceID
+	for _, resource := range first.ResourceUpserts {
+		if resource.Kind == KindEVSE {
+			chargerResource = resource.ResourceID
+		}
+	}
+	upserts := upsertsByElement(first)
+	if len(upserts[ElementTotalActivePower]) != 1 || len(upserts[ElementConnection]) != 1 {
+		t.Fatalf("upserts %+v", upserts)
+	}
+	power, connection := upserts[ElementTotalActivePower][0], upserts[ElementConnection][0]
+	assertWatts(t, power, semreg.Decimal{Coefficient: "74", Exponent10: 2})
+	if len(power.Key.Dimensions) != 1 || power.Key.Dimensions[0].ID != "evse.dimension.evse" || chargerResource == "" || *power.Key.Dimensions[0].Value.Text != string(chargerResource) {
+		t.Fatalf("the power is not on the charger resource %q: %+v", chargerResource, power.Key)
+	}
+	last, ok := reader.Vitals().Last()
+	if !ok {
+		t.Fatal("no reply is held")
+	}
+	receipt := last.Receipt
+	evidence := reader.pub.evidence("native.tesla.wc3.vitals", string(pub.Asset), ElementTotalActivePower, strconv.FormatUint(receipt.Lifecycle, 10), strconv.FormatUint(receipt.Generation, 10), strconv.FormatUint(receipt.RequestID, 10))
+	if len(power.Evidence) != 1 || power.Evidence[0] != evidence {
+		t.Fatalf("evidence %+v, want %+v", power.Evidence, evidence)
+	}
+	if power.Times != connection.Times || power.Times.ReceivedAt != reader.pub.wall(receipt.Wall) ||
+		power.Times.ReceiptMonotonic != reader.pub.mono(reader.pub.receiptEpoch(receipt), receipt.Mono) {
+		t.Fatalf("receipt times %+v, want those of %+v", power.Times, receipt)
+	}
+	// The graph kernel with the EVSE pack admits the batches and holds the fact.
+	held := candidateByID(applyStationBatches(t, pub, session.committed()))
+	assertWatts(t, held[power.CandidateID], semreg.Decimal{Coefficient: "74", Exponent10: 2})
+}
+
+// Zero is a value. A later reply without the wrapper, or with a number that
+// gives no power, takes the power away and leaves the connection of that reply.
+func TestVitalsLaterReplyReplacesOrTakesAwayThePower(t *testing.T) {
+	pub := graphPublication()
+	reader, session, c, clk := vitalsRunAs(t, identifiedBuild, vitalsOnlyConfig(), pub, func(e *scriptedEndpoint) {
+		pushVitals(e, vitalsReply(flagMember(4, true), powerMember(7400)))
+	})
+	waitFor(t, "the first batch", func() bool { return len(session.committed()) == 1 })
+	id := candidateOf(t, session.committed(), ElementTotalActivePower).CandidateID
+	clk.set(time.Unix(100, 0))
+	connected := flagMember(4, true)
+	present := true
+	for _, tc := range []struct {
+		name  string
+		reply []byte
+		watts *semreg.Decimal
+		token string
+	}{
+		{"zero", vitalsReply(connected, powerMember(0)), &semreg.Decimal{Coefficient: "0"}, "connected"},
+		{"empty wrapper", vitalsReply(connected, wrapperMember(22, nil)), &semreg.Decimal{Coefficient: "0"}, "connected"},
+		{"no wrapper", vitalsReply(connected), nil, "connected"},
+		{"a value again", vitalsReply(connected, powerMember(3600)), &semreg.Decimal{Coefficient: "36", Exponent10: 2}, "connected"},
+		{"not a number", vitalsReply(connected, powerMember(float32(math.NaN()))), nil, "connected"},
+		{"a value after it", vitalsReply(connected, powerMember(11000)), &semreg.Decimal{Coefficient: "11", Exponent10: 3}, "connected"},
+		{"infinity", vitalsReply(connected, powerMember(float32(math.Inf(1)))), nil, "connected"},
+		{"a value once more", vitalsReply(connected, powerMember(5000)), &semreg.Decimal{Coefficient: "5", Exponent10: 3}, "connected"},
+		{"more places than 18", vitalsReply(connected, powerMember(0.1)), nil, "connected"},
+		{"no vehicle and no wrapper", vitalsReply(flagMember(3, false)), nil, "disconnected"},
+	} {
+		batch := acquireAndIngest(t, reader, session, c, tesla.FC100OperationWCGetVitals, terminal(6, 2, tc.reply))
+		upserts := upsertsByElement(batch)
+		if len(upserts[ElementConnection]) != 1 || upserts[ElementConnection][0].Value.Symbol.Token != tc.token {
+			t.Fatalf("%s: connection %+v", tc.name, upserts[ElementConnection])
+		}
+		if tc.watts != nil {
+			if len(upserts[ElementTotalActivePower]) != 1 || len(batch.FactWithdrawals) != 0 {
+				t.Fatalf("%s: %+v", tc.name, batch)
+			}
+			assertWatts(t, upserts[ElementTotalActivePower][0], *tc.watts)
+		} else {
+			want := []semreg.CandidateID{}
+			if present {
+				want = []semreg.CandidateID{id}
+			}
+			if len(upserts[ElementTotalActivePower]) != 0 || len(batch.FactWithdrawals) != len(want) || len(want) == 1 && batch.FactWithdrawals[0] != id {
+				t.Fatalf("%s: upserts %+v withdrawals %v", tc.name, upserts[ElementTotalActivePower], batch.FactWithdrawals)
+			}
+		}
+		present = tc.watts != nil
+		held, ok := candidateByID(applyStationBatches(t, pub, session.committed()))[id]
+		if ok != present {
+			t.Fatalf("%s: a current power candidate is held = %v, want %v", tc.name, ok, present)
+		}
+		if present {
+			assertWatts(t, held, *tc.watts)
+		}
+		if _, ok := reader.View().Fact(ElementTotalActivePower); ok != present {
+			t.Fatalf("%s: a power fact is in the view = %v", tc.name, ok)
+		}
+	}
+}
+
+// A vitals reply replaces the power and the connection and leaves the current
+// limits; a readback reply replaces the current limits and leaves both.
+func TestVitalsPowerAndCurrentLimitsReplaceEachOtherIndependently(t *testing.T) {
+	cfg := syntheticConfig(tesla.FC100OperationWCGetVitals, tesla.FC100OperationWCGetProvisional)
+	cfg.ProvisionalReadbackQualified = true
+	readback := func(limit uint32) []byte {
+		return terminal(6, 28, readbackBody(scalars{limit: u(limit), timeout: u(600), inhibit: b(false), configured: u(32)}))
+	}
+	reader, session, c, _ := vitalsRun(t, identifiedBuild, cfg, func(e *scriptedEndpoint) {
+		pushVitals(e, vitalsReply(flagMember(4, true), powerMember(7400)))
+		e.push(step{echo: true, terminal: readback(16)})
+	})
+	waitFor(t, "both publications", func() bool {
+		view := reader.View()
+		_, a := view.Fact(ElementTotalActivePower)
+		_, b := view.Fact(ElementAllocatedCurrent)
+		return a && b && len(session.committed()) == 2
+	})
+	power, _ := reader.View().Fact(ElementTotalActivePower)
+	connection, _ := reader.View().Fact(ElementConnection)
+
+	batch := acquireAndIngest(t, reader, session, c, tesla.FC100OperationWCGetProvisional, readback(12))
+	upserts := upsertsByElement(batch)
+	if len(upserts[ElementAllocatedCurrent]) != 1 || len(upserts[ElementTotalActivePower]) != 0 || len(upserts[ElementConnection]) != 0 || len(batch.FactWithdrawals) != 0 {
+		t.Fatalf("a readback reply changed the vitals facts: %+v", batch)
+	}
+	if got, ok := reader.View().Fact(ElementTotalActivePower); !ok || got != power {
+		t.Fatalf("power %+v", got)
+	}
+	if got, ok := reader.View().Fact(ElementConnection); !ok || got != connection {
+		t.Fatalf("connection %+v", got)
+	}
+	allocated, _ := reader.View().Fact(ElementAllocatedCurrent)
+
+	for _, tc := range []struct {
+		name               string
+		reply              []byte
+		power, withdrawals int
+	}{
+		{"a new power", vitalsReply(flagMember(4, true), powerMember(3600)), 1, 0},
+		{"no power", vitalsReply(flagMember(4, true)), 0, 1},
+	} {
+		batch = acquireAndIngest(t, reader, session, c, tesla.FC100OperationWCGetVitals, terminal(6, 2, tc.reply))
+		upserts = upsertsByElement(batch)
+		if len(batch.FactUpserts) != 1+tc.power || len(upserts[ElementConnection]) != 1 || len(upserts[ElementTotalActivePower]) != tc.power || len(batch.FactWithdrawals) != tc.withdrawals {
+			t.Fatalf("%s: %+v", tc.name, batch)
+		}
+		if got, ok := reader.View().Fact(ElementAllocatedCurrent); !ok || got != allocated {
+			t.Fatalf("%s: the current limit changed: %+v", tc.name, got)
+		}
 	}
 }
