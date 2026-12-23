@@ -200,3 +200,33 @@ func TestATimeThatPassesDuringAWaitSendsNothing(t *testing.T) {
 		})
 	}
 }
+
+// A renewal tick that waits for the line while the charging permission ends
+// sends no current; only the pause follows.
+func TestARenewalWhosePermissionEndsDuringAWaitSendsOnlyThePause(t *testing.T) {
+	r := newRig(t)
+	r.setFor(device(16, 900, false))
+	r.clk.set(unix(1001))
+	current := amperes("16", 0)
+	until := unix(1001).Add(RenewPeriod + 50*time.Millisecond)
+	if result := r.writer.ApplySupply(ctxb(), r.guard(), SupplyRequest{Current: &current, Until: until}); !result.Matches {
+		t.Fatalf("level %s (%s)", result.Level, result.Reason)
+	}
+	waitFor(t, "the renewal and the end to wait", func() bool { return r.clk.waiting() == 2 })
+	end := r.holdRead()
+	r.exchange(device(16, 900, false), 1300, 1302)
+	r.clk.advance(RenewPeriod)
+	// The permission ends while the read still holds the line.
+	time.Sleep(200 * time.Millisecond)
+	end()
+	waitFor(t, "the renewal to wait again", func() bool { return r.clk.waiting() == 2 })
+	r.wantLog("t25(16,900,false)", "t27", "poll")
+	// The steps scripted for a renewal were not used: replace them.
+	r.ep.mu.Lock()
+	r.ep.steps = nil
+	r.ep.mu.Unlock()
+	r.exchange(device(6, 900, true), 1302, 1304)
+	r.clk.advance(time.Second)
+	r.wantRequests(5)
+	r.wantLog("t25(16,900,false)", "t27", "poll", "t25(6,900,true)", "t27")
+}
