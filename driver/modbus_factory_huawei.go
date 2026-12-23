@@ -155,15 +155,24 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 	return nil
 }
 
+// huaweiSilentRequestLimit is the number of requests without any reply that
+// ends the first cycle of a path that tolerates a dropped first request: that
+// one and two more. Its full cadence of repeats lasts longer than the default
+// start budget of a host.
+const huaweiSilentRequestLimit = 3
+
 // readFirstCycle reads the cycle that Start needs. A lost connection ends it,
-// because no later read can use that connection.
+// because no later read can use that connection, and so does a silent S-Dongle.
 func (i *huaweiInstance) readFirstCycle(ctx context.Context, read *huaweiProviderSession) (huawei.ProviderCycle, error) {
 	cycleCtx, end := context.WithCancel(ctx)
 	defer end()
-	read.onLost = end
-	defer func() { read.onLost = nil }()
+	read.end = end
+	if i.config.options.Family == familySDongle {
+		read.silentLimit = huaweiSilentRequestLimit
+	}
+	defer func() { read.end, read.silentLimit = nil, 0 }()
 	cycle, err := i.refreshHuawei(cycleCtx, read)
-	if failure := read.firstCycleFailure(); failure != nil && (err == nil || read.lost != nil) {
+	if failure := read.firstCycleFailure(); failure != nil && (err == nil || read.lost != nil || read.gaveUp) {
 		return cycle, failure
 	}
 	return cycle, err

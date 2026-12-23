@@ -520,3 +520,43 @@ func TestTCPStartRetriesUntilThePeerAnswers(t *testing.T) {
 		}
 	}
 }
+
+// The S-Dongle cadence repeats one unanswered read for longer than the start
+// budget of a host with default options.
+func TestSilentSDongleStartIsRetriedWithinTheDefaultStartBudget(t *testing.T) {
+	t.Parallel()
+	peer := newStartPeer(t, peerStaysSilent, refuseEveryRequest)
+	var config semdriver.Config
+	for _, family := range tcpStartFamilies(t, peer.address) {
+		if family.name == "huawei.sdongle" {
+			config = family.config
+		}
+	}
+	if config.Instance == "" {
+		t.Fatal("no S-Dongle start family")
+	}
+	config.Transport = tcpStartConfig(t, config.Instance, peer.address, `{}`).Transport
+	ctx := managedStepContext(t)
+	host, err := runtime.OpenHost(ctx, life.Installation{
+		Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
+		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
+	}, runtime.HostOptions{}, new(Factory))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := host.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := host.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	status := awaitStartStatus(t, ctx, host, config, func(s life.Status) bool {
+		return s.SafetyQuarantined || s.ObservedState == life.ObservedBackoff || s.ObservedState == life.ObservedFailed
+	})
+	if status.SafetyQuarantined || status.ObservedState != life.ObservedBackoff || string(status.LastFailureClass) != string(semdriver.FailureTimeout) ||
+		status.LastFailureCause != causeNoAnswer || status.NextAttempt == 0 {
+		t.Fatalf("status=%+v", status)
+	}
+}

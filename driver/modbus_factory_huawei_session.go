@@ -21,14 +21,21 @@ type huaweiProviderSession struct {
 	connection modbus.TCPConnectionHandle
 	evidence   []string
 
+	// silentLimit, when set, is the number of requests without any reply that
+	// ends a cycle. silent counts them and gaveUp says that the limit ended it.
+	silentLimit int
+	silent      int
+	gaveUp      bool
+
 	// answered, unanswered and lost tell a first cycle that reached the device
 	// from one that did not. unanswered is the first failed exchange and lost
 	// the first one that found the connection closed.
 	answered   bool
 	unanswered error
 	lost       error
-	// onLost is called when lost is first set.
-	onLost func()
+	// end stops the running cycle: its connection is lost or silentLimit is
+	// reached.
+	end func()
 }
 
 func (s *huaweiProviderSession) noteFailure(err error) {
@@ -42,12 +49,21 @@ func (s *huaweiProviderSession) noteFailure(err error) {
 		return
 	case class == semdriver.FailureTransportClosed && s.lost == nil:
 		s.lost = err
-		if s.onLost != nil {
-			s.onLost()
-		}
+		s.endCycle()
 	}
 	if s.unanswered == nil {
 		s.unanswered = err
+	}
+	s.silent++
+	if !s.answered && s.silent == s.silentLimit {
+		s.gaveUp = true
+		s.endCycle()
+	}
+}
+
+func (s *huaweiProviderSession) endCycle() {
+	if s.end != nil {
+		s.end()
 	}
 }
 
