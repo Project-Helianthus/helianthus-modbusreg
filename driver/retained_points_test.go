@@ -386,6 +386,18 @@ func TestRetainedPointsOfAHuaweiEndpoint(t *testing.T) {
 	}
 }
 
+// An EMMA reads its built-in meter at its own unit, which no configured list
+// holds. Its points take no place among the configured units.
+func TestRetainedPointsOfTheBuiltInMeterOfAnEMMA(t *testing.T) {
+	began := time.Now()
+	host := openNativeTestHost(t, t.TempDir(), addressOnlyConfig(t, familyEMMA, "[3]", time.Hour, emmaAddressReplies(t)),
+		unpacedProvider(t, familyEMMA, 3))
+	assertPoints(t, readPoints(t, host), 0, time.Since(began), map[string]wantPoint{
+		"meter/phase_a_voltage": {"230.02", "unit.volt"},
+		"meter/phase_a_current": {"4.1", "unit.ampere"},
+	})
+}
+
 func TestRetainedPointsOfASunSpecChainOnRTU(t *testing.T) {
 	began := time.Now()
 	endpoint := &sunSpecRTUTestEndpoint{generation: 1, image: sunSpecRTUImage(t, 103, 123.4, true)}

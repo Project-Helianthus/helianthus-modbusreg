@@ -616,6 +616,11 @@ func huaweiMeterReadings(cycle huawei.ProviderCycle, units []uint8) []huaweiRead
 	var readings []huaweiReading
 	for _, group := range cycle.Meter {
 		place := slices.Index(units, group.UnitID) + 1
+		// Unit 0 is the built-in meter of the gateway itself, an EMMA. No
+		// configured list holds it, and its points take no place.
+		if group.UnitID == 0 {
+			place = 1
+		}
 		if place == 0 {
 			continue
 		}

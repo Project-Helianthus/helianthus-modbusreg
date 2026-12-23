@@ -42,6 +42,9 @@ places after its inverter units. A second or later occurrence of one model in a
 SunSpec chain adds its place among them, as in `m203.o2.W`. These names change
 when the configured order of units, or the order of models in a chain, changes.
 
+The built-in meter of a Huawei EMMA belongs to the EMMA itself, which the unit
+list does not hold: its points add no place.
+
 ## Left out
 
 - Texts, identifiers, states, modes and bit words.
