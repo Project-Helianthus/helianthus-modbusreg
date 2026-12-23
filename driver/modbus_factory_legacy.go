@@ -260,11 +260,6 @@ func (p *legacyPublisher) publish(ctx context.Context, obs reader.LegacyObservat
 	now := time.Now()
 	template := tcpFactTemplate(stamp, evidence, storage.Receipt{Wall: now, Mono: now.Sub(p.started), ClockEpoch: p.clock})
 	template.FreshnessPolicy = p.freshness
-	// Values age on the installation's wall clock: a receipt under another
-	// clock name has an unknown freshness at the host.
-	if clock := stamp.ObservedAt.ClockID; clock != "" {
-		template.Times.ReceivedAt.ClockID, template.Times.EvaluatedAt.ClockID = clock, clock
-	}
 	template.Quality.Reasons = []semreg.DefinitionID{}
 	binding := tcpBinding("tesla-legacy", stamp.SourceEpochID, stamp.DriverGeneration, obs.Connector)
 	template.BindingID, template.Origin.BindingID = &binding, &binding

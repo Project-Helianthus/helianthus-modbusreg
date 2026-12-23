@@ -89,6 +89,17 @@ type batteryReplayProvider interface {
 	LastComplete() (huawei.ProviderCycle, bool)
 }
 
+// hostTimedProvider stamps a finished cycle with the clock of the host, as the
+// real provider does. The clock of a replay provider skips the pacing waits and
+// runs ahead, and no receipt of a device is later than the clock of its host.
+type hostTimedProvider struct{ huaweiReadProvider }
+
+func (p hostTimedProvider) Refresh(ctx context.Context) (huawei.ProviderCycle, error) {
+	cycle, err := p.huaweiReadProvider.Refresh(ctx)
+	cycle.CompletedAt = time.Now()
+	return cycle, err
+}
+
 type batteryReplayFactory struct {
 	*Factory
 	started  chan startObservation
@@ -113,14 +124,14 @@ func (f batteryReplayFactory) Construct(ctx context.Context, plan semdriver.Inst
 		if err != nil {
 			return nil, err
 		}
-		huaweiInstance.provider = provider
+		huaweiInstance.provider = hostTimedProvider{provider}
 		f.provider <- provider
 	} else {
 		provider, err := huawei.NewSmartLoggerReadOnlyProvider(options)
 		if err != nil {
 			return nil, err
 		}
-		huaweiInstance.provider = provider
+		huaweiInstance.provider = hostTimedProvider{provider}
 		f.provider <- provider
 	}
 	return inspectedInstance{Instance: instance, started: f.started}, nil

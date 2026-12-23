@@ -145,7 +145,7 @@ func (s *replaySession) Prepare(mutate func(*sem.PublicationBatch)) (sem.Publica
 	batch := sem.PublicationBatch{
 		AssetID: "asset:replay", SourceID: "source:replay", SourceEpochID: s.epoch, DriverGeneration: s.generation,
 		Sequence: sem.Uint64(strconv.Itoa(count + 1)), ExpectedSemanticRevision: sem.Uint64(strconv.Itoa(count)),
-		ObservedAt: sem.TimePoint{UnixNanoseconds: sem.Int64(strconv.FormatInt(time.Now().UnixNano(), 10)), ClockID: "wall.utc", UncertaintyNS: "0"},
+		ObservedAt: sem.TimePoint{UnixNanoseconds: sem.Int64(strconv.FormatInt(time.Now().UnixNano(), 10)), ClockID: "clock.utc", UncertaintyNS: "0"},
 	}
 	if mutate != nil {
 		mutate(&batch)

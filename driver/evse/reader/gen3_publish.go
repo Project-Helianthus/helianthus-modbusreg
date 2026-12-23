@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/internal/receipttime"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 )
 
@@ -112,18 +113,6 @@ func (p ChargerPublication) uint64(n uint64) semreg.Uint64 {
 	return semreg.Uint64(strconv.FormatUint(n, 10))
 }
 
-func wall(t time.Time) semreg.TimePoint {
-	return semreg.TimePoint{UnixNanoseconds: semreg.Int64(strconv.FormatInt(t.UTC().UnixNano(), 10)), ClockID: "wall.utc", UncertaintyNS: "0"}
-}
-
-func (p ChargerPublication) wall(t time.Time) semreg.TimePoint {
-	point := wall(t)
-	if p.SourceStartedAt.ClockID != "" {
-		point.ClockID = "clock.utc"
-	}
-	return point
-}
-
 func (p ChargerPublication) mono(epoch semreg.ClockEpochID, d time.Duration) semreg.MonotonicPoint {
 	return semreg.MonotonicPoint{ClockEpochID: epoch, Nanoseconds: semreg.Uint64(strconv.FormatInt(d.Nanoseconds(), 10))}
 }
@@ -200,7 +189,7 @@ func (p ChargerPublication) value(f Fact) semreg.Value {
 	case f.Element == ElementTotalActivePower:
 		return semreg.Value{Kind: semreg.ValueQuantity, Quantity: &semreg.Quantity{Number: f.watts, Unit: "unit.watt"}}
 	case f.Element == ElementAllocatedExpiry:
-		tp := p.wall(f.Time)
+		tp := receipttime.At(f.Time)
 		return semreg.Value{Kind: semreg.ValueTime, Time: &tp}
 	case f.Symbol != "":
 		return symbolValue(f.Symbol)
@@ -227,8 +216,8 @@ func (p ChargerPublication) candidate(f Fact, evaluated At, revision uint64) sem
 	value := &v
 	return semreg.FactCandidate{
 		CandidateID: id, Key: key, Value: value, Quality: quality,
-		Times: semreg.Times{ReceivedAt: p.wall(f.Receipt.Wall), ReceiptMonotonic: p.mono(p.receiptEpoch(f.Receipt), f.Receipt.Mono),
-			EvaluatedAt: p.wall(evaluated.Wall), EvaluateMonotonic: p.mono(p.ClockEpoch, evaluated.Mono)},
+		Times: semreg.Times{ReceivedAt: receipttime.At(f.Receipt.Wall), ReceiptMonotonic: p.mono(p.receiptEpoch(f.Receipt), f.Receipt.Mono),
+			EvaluatedAt: receipttime.At(evaluated.Wall), EvaluateMonotonic: p.mono(p.ClockEpoch, evaluated.Mono)},
 		FreshnessPolicy: p.Policy, BindingID: &binding, SourceEpochID: &epoch, DriverGeneration: &generation,
 		Origin: semreg.OriginRef{OriginID: p.originID(id, revision), Kind: semreg.OriginNativeObservation,
 			SourceID: &source, SourceEpochID: &epoch, BindingID: &binding, Evidence: []semreg.EvidenceRef{ev}},

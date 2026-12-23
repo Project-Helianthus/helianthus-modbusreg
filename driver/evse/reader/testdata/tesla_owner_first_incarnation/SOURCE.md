@@ -1,7 +1,13 @@
 # Source of these files
 
-The six `sequence*` files are byte copies of the gateway's characterization of its first
+The six `sequence*` files are copies of the gateway's characterization of its first
 Wall Connector Gen 3 incarnation. They are compared, never regenerated.
+
+One difference is applied to the canonical and public files: the receipt clock is
+`clock.utc` where the gateway wrote another name, because the driver publishes its receipts
+on that clock. `snapshot_id` and `evaluation_digest` are recomputed from the content as it
+now reads; each `last_batch_digest` stays as the gateway wrote it, since the batch it covers
+is not among these files.
 
 - Repository: gateway (`helianthus-ebusgateway`).
 - Source directory: `cmd/gateway/testdata/characterization/tesla_owner_first_incarnation/`.
@@ -9,8 +15,8 @@ Wall Connector Gen 3 incarnation. They are compared, never regenerated.
   `sequence3.canonical.json`, `sequence2.public.json`, `sequence3.public.json`.
 - Revision: the gateway revision named by the `source` entry of the docs-semantic index
   `acceptance/vectors/current/gateway-goldens.json`, which is release v0.6.32 plus 496
-  commits, committed on 2026-11-18. The index lists the byte digest of each file; the copies
-  here equal the indexed bytes.
+  commits, committed on 2026-11-18. The index lists the byte digest of each file; the two
+  `ids.json` copies equal the indexed bytes, and the other four differ as stated above.
 - Producing test: `TestTeslaCharacterizationOwnerFirstIncarnationLegacyIdentityAndPublicBytes`
   in `cmd/gateway/tesla_hsc_retained_owner_test.go`.
 

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/internal/receipttime"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
@@ -314,10 +314,6 @@ func (p *Publisher) candidateID(st stamp, pl plan, binding semreg.NativeBindingI
 	return semreg.CandidateID("candidate:" + family + ":" + h)
 }
 
-func wall(t time.Time) semreg.TimePoint {
-	return semreg.TimePoint{UnixNanoseconds: semreg.Int64(strconv.FormatInt(t.UTC().UnixNano(), 10)), ClockID: "wall.utc", UncertaintyNS: "0"}
-}
-
 func factKey(dim semreg.DefinitionID, element semreg.DefinitionID, node allocated) semreg.FactKey {
 	return semreg.FactKey{PackID: packID, PackVersion: packVersion, FactID: element,
 		Dimensions: []semreg.Dimension{{ID: dim, Value: text(string(node.ref.ID))}}}
@@ -343,11 +339,7 @@ func (p *Publisher) observedCandidate(st stamp, pl plan, binding semreg.NativeBi
 	family, h := p.candidateHash(st, pl, binding, n, f.element)
 	id := semreg.CandidateID("candidate:" + family + ":" + h)
 	mono := semreg.MonotonicPoint{ClockEpochID: semreg.ClockEpochID(pl.receipt.ClockEpoch), Nanoseconds: semreg.Uint64(strconv.FormatInt(pl.receipt.Mono.Nanoseconds(), 10))}
-	received := wall(pl.receipt.Wall)
-	// SunSpec polling and readback use the same local UTC clock as the host.
-	if pl.profile == sunspecProfile {
-		received.ClockID = "clock.utc"
-	}
+	received := receipttime.At(pl.receipt.Wall)
 	value := f.value
 	reasons := []semreg.DefinitionID{}
 	if f.native.Open == reasonSignNotStated {
@@ -459,7 +451,7 @@ func (p *Publisher) fill(b *semreg.PublicationBatch, tx driver.PublicationTransa
 	registry := evidence(pl.registryKind, pl.profile)
 	if !p.epochs[out.epoch] {
 		b.SourceUpserts = append(b.SourceUpserts, semreg.SourceDescriptor{SourceID: st.source, SourceEpochID: st.epoch, ProtocolID: semreg.DefinitionID(pl.protocol),
-			ProfileID: semreg.DefinitionID(pl.profileID), ProfileVersion: semreg.VersionLabel("1"), RegistryEvidence: registry, StartedAt: wall(pl.receipt.Wall), State: semreg.SourceCurrent, Revision: st.sequence})
+			ProfileID: semreg.DefinitionID(pl.profileID), ProfileVersion: semreg.VersionLabel("1"), RegistryEvidence: registry, StartedAt: receipttime.At(pl.receipt.Wall), State: semreg.SourceCurrent, Revision: st.sequence})
 	}
 	for _, i := range packs {
 		binding := owned[i]

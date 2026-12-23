@@ -102,7 +102,7 @@ func sunSpecBindingBatch(generation, expected semreg.Uint64) semreg.PublicationB
 		Contract: semreg.ContractKernelV1, BatchID: semreg.BatchID("batch:pv:" + generation),
 		AssetID: "asset:pv", SourceID: "source:pv", SourceEpochID: "epoch:pv",
 		DriverGeneration: generation, Sequence: "1", ExpectedSemanticRevision: expected,
-		ObservedAt:    semreg.TimePoint{ClockID: "wall.utc", UnixNanoseconds: "100", UncertaintyNS: "0"},
+		ObservedAt:    semreg.TimePoint{ClockID: "clock.utc", UnixNanoseconds: "100", UncertaintyNS: "0"},
 		SourceUpserts: []semreg.SourceDescriptor{}, SourceRetirements: []semreg.SourceEpochID{},
 		BindingUpserts: []semreg.NativeBinding{}, IdentityLinkUpserts: []semreg.IdentityLink{},
 		FactUpserts: []semreg.FactCandidate{}, FactWithdrawals: []semreg.CandidateID{},

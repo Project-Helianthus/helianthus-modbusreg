@@ -331,7 +331,7 @@ func (f mixedReplayFactory) Construct(ctx context.Context, plan semdriver.Instan
 		if err != nil {
 			return nil, err
 		}
-		parsed.provider = provider
+		parsed.provider = hostTimedProvider{provider}
 	case *growattInstance:
 		parsed.open = func(cfg modbus.RTUProductionConfig) (growattEndpoint, error) {
 			f.battery.admission = cfg.Admission

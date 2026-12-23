@@ -9,6 +9,7 @@ import (
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/internal/receipttime"
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 )
@@ -581,7 +582,7 @@ func TestVitalsReadPublishesThePowerOnTheCharger(t *testing.T) {
 	if len(power.Evidence) != 1 || power.Evidence[0] != evidence {
 		t.Fatalf("evidence %+v, want %+v", power.Evidence, evidence)
 	}
-	if power.Times != connection.Times || power.Times.ReceivedAt != reader.pub.wall(receipt.Wall) ||
+	if power.Times != connection.Times || power.Times.ReceivedAt != receipttime.At(receipt.Wall) ||
 		power.Times.ReceiptMonotonic != reader.pub.mono(reader.pub.receiptEpoch(receipt), receipt.Mono) {
 		t.Fatalf("receipt times %+v, want those of %+v", power.Times, receipt)
 	}

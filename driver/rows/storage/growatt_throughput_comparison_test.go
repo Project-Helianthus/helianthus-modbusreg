@@ -159,7 +159,7 @@ func (s *growattThroughputSession) Prepare(mutate func(*semreg.PublicationBatch)
 		Contract: semreg.ContractKernelV1, BatchID: semreg.BatchID(fmt.Sprintf("batch:growatt-bms-a:1:%d", sequence)),
 		AssetID: growattThroughputAsset, SourceID: "growatt-bms-a", SourceEpochID: "source-epoch-1", DriverGeneration: "1",
 		Sequence: semreg.Uint64(strconv.Itoa(sequence)), ExpectedSemanticRevision: semreg.Uint64(strconv.Itoa(sequence - 1)),
-		ObservedAt:    semreg.TimePoint{UnixNanoseconds: "1800000000000000000", ClockID: "wall.utc", UncertaintyNS: "0"},
+		ObservedAt:    semreg.TimePoint{UnixNanoseconds: "1800000000000000000", ClockID: "clock.utc", UncertaintyNS: "0"},
 		SourceUpserts: []semreg.SourceDescriptor{}, SourceRetirements: []semreg.SourceEpochID{}, BindingUpserts: []semreg.NativeBinding{},
 		IdentityLinkUpserts: []semreg.IdentityLink{}, FactUpserts: []semreg.FactCandidate{}, FactWithdrawals: []semreg.CandidateID{},
 		ServiceUpserts: []semreg.ServiceInstance{}, ServiceWithdrawals: []semreg.ServiceInstanceID{},

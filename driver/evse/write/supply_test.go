@@ -187,6 +187,7 @@ func TestTheSupplyOperationRefusesBeforeAnySend(t *testing.T) {
 		"disabled with an end":            {[]semreg.TypedField{later, disable}, ReasonDisabledParameter},
 		"an end that passed":              {[]semreg.TypedField{amps16, untilArg(unix(1001), "clock.utc"), enable}, ReasonEndPassed},
 		"an end on another clock":         {[]semreg.TypedField{amps16, untilArg(unix(5000), "clock.other"), enable}, ReasonEndTime},
+		"an end on the wall clock name":   {[]semreg.TypedField{amps16, untilArg(unix(5000), "wall.utc"), enable}, ReasonEndTime},
 		"no state":                        {[]semreg.TypedField{amps16}, ReasonSupplyArguments},
 		"the state twice":                 {[]semreg.TypedField{enable, disable}, ReasonSupplyArguments},
 		"another parameter":               {[]semreg.TypedField{currentArg("evse.limit.configured_current", "16", 0), enable}, ReasonSupplyArguments},

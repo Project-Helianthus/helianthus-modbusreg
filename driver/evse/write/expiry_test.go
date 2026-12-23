@@ -202,6 +202,7 @@ func TestASetWithAnExpiryRefusesBeforeAnySend(t *testing.T) {
 		"the boolean release":              {[]semreg.TypedField{enabled, end}, ReasonExpiryArguments, nil},
 		"another parameter":                {[]semreg.TypedField{amps, end, currentArg("evse.limit.configured_current", "16", 0)}, ReasonExpiryArguments, nil},
 		"another clock":                    {[]semreg.TypedField{amps, otherClock}, ReasonExpiryTime, nil},
+		"the wall clock name":              {[]semreg.TypedField{amps, {ID: ExpiryArgumentID, Value: untilArg(unix(1601), "wall.utc").Value}}, ReasonExpiryTime, nil},
 		"an end at the present":            {[]semreg.TypedField{amps, expiryArg(unix(1001))}, ReasonExpiryPassed, nil},
 		"an end that passed":               {[]semreg.TypedField{amps, expiryArg(unix(900))}, ReasonExpiryPassed, nil},
 		"86400 s":                          {[]semreg.TypedField{amps, expiryArg(unix(1001 + 86400))}, ReasonExpiryBound, nil},
