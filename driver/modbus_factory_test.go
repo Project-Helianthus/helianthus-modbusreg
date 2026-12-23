@@ -114,6 +114,8 @@ func (r *recordedGrowattEndpoint) Read(_ context.Context, unit byte, req modbus.
 	return response, evidence, nil
 }
 
+func (*recordedGrowattEndpoint) Recover(context.Context) error { return nil }
+
 func (r *recordedGrowattEndpoint) Close() error {
 	r.closed = true
 	return nil

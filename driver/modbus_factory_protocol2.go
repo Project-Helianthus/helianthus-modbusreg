@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sync"
-	"sync/atomic"
+	"slices"
+	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	rows "github.com/Project-Helianthus/helianthus-modbusreg/driver/rows/pv"
@@ -22,6 +22,7 @@ type protocolIIOptions struct {
 	Family    string                 `json:"family"`
 	UnitID    byte                   `json:"unit_id"`
 	Freshness semreg.FreshnessPolicy `json:"freshness"`
+	Pacing    serialPacing           `json:"pacing"`
 }
 
 type resolvedProtocolII struct {
@@ -46,7 +47,7 @@ func planProtocolII(config semdriver.Config, options protocolIIOptions) (semdriv
 	if err != nil {
 		return semdriver.InstancePlan{}, resolvedProtocolII{}, err
 	}
-	plan, serial, err := planGrowatt(config, growattOptions{UnitID: options.UnitID, Freshness: options.Freshness})
+	plan, serial, err := planGrowatt(config, growattOptions{UnitID: options.UnitID, Freshness: options.Freshness, Pacing: options.Pacing})
 	if err != nil {
 		return semdriver.InstancePlan{}, resolvedProtocolII{}, err
 	}
@@ -58,17 +59,14 @@ type protocolIIInstance struct {
 	config   resolvedProtocolII
 	open     func(modbus.RTUProductionConfig) (growattEndpoint, error)
 
-	fenced   atomic.Bool
-	mu       sync.Mutex
-	endpoint growattEndpoint
-	closeErr error
-	receipt  modbus.RTUReadEvidence
+	receipt modbus.RTUReadEvidence
+	serialInstance
 }
 
 func (i *protocolIIInstance) Start(ctx context.Context, session semdriver.Session) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if i.fenced.Load() || i.endpoint != nil {
+	if i.fenced.Load() || i.endpoint != nil || i.poll.Load() != nil {
 		return errors.New("the Growatt Protocol II instance has started or been fenced")
 	}
 	identity, err := resourceIdentity(session, i.instance)
@@ -80,41 +78,27 @@ func (i *protocolIIInstance) Start(ctx context.Context, session semdriver.Sessio
 	if err != nil {
 		return err
 	}
-	endpoint, err := i.open(modbus.RTUProductionConfig{
+	port := modbus.RTUProductionConfig{
 		Endpoint: string(i.instance),
 		Serial: modbus.RTUSerialConfig{Path: serial.SerialPath, Baud: serial.Baud,
 			DataBits: 8, Parity: serial.Parity, StopBits: serial.StopBits},
 		Timing: timing, ResponseTimeout: serial.ResponseTimeout, Enabled: true, Admission: i,
-	})
-	if err != nil {
-		return serialOpenFailure(growattEndpointError(err))
 	}
-	// A failed open can return a nil endpoint inside a non-nil interface.
-	i.endpoint = endpoint
-	err = i.observe(ctx, session, identity)
-	if err == nil {
+	i.name, i.dial = "Growatt RS-485", func() (growattEndpoint, error) { return i.open(port) }
+	if err := i.openPort(); err != nil {
+		return serialOpenFailure(err)
+	}
+	// The cycles publish through one session, which keeps the native members and
+	// the records that are already published.
+	publication := &endpointPublicationSession{Session: newRetainedNativeSession(session)}
+	read := func(ctx context.Context) error { return i.observe(ctx, publication, identity) }
+	first := time.Now()
+	if err = i.run(ctx, read); err == nil {
+		i.every(i.config.options.Pacing.period(), first, read)
 		return nil
 	}
 	i.FenceWithdrawal()
-	return errors.Join(transportFailure(err), i.closeEndpoint())
-}
-
-func (i *protocolIIInstance) FenceWithdrawal() { i.fenced.Store(true) }
-
-func (i *protocolIIInstance) Stop(_ context.Context) semdriver.CloseReport {
-	i.FenceWithdrawal()
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	err := i.closeEndpoint()
-	return semdriver.CloseReport{Confirmed: err == nil, Err: err}
-}
-
-func (i *protocolIIInstance) closeEndpoint() error {
-	if i.endpoint != nil {
-		i.closeErr = growattEndpointError(i.endpoint.Close())
-		i.endpoint = nil
-	}
-	return i.closeErr
+	return errors.Join(transportFailure(err), i.closePort())
 }
 
 func (i *protocolIIInstance) AdmitRTURead(request modbus.RTUReadAdmissionRequest) bool {
@@ -124,14 +108,14 @@ func (i *protocolIIInstance) AdmitRTURead(request modbus.RTUReadAdmissionRequest
 }
 
 func (i *protocolIIInstance) ReadInput(ctx context.Context, unit byte, request modbus.ReadRegistersRequest) (modbus.ReadRegistersResponse, error) {
-	response, evidence, err := i.endpoint.Read(ctx, unit, request)
+	response, evidence, err := i.read(ctx, unit, request)
 	if err == nil {
 		i.receipt = evidence
 	}
 	return response, err
 }
 
-func (i *protocolIIInstance) observe(ctx context.Context, session semdriver.Session, identity semdriver.ResourceIdentity) error {
+func (i *protocolIIInstance) observe(ctx context.Context, session *endpointPublicationSession, identity semdriver.ResourceIdentity) error {
 	observer, err := growatt.NewProtocolIIFC04RTUObserver(growatt.ProtocolIIIdentityObservation{}, i.config.applicability, i)
 	if err != nil {
 		return err
@@ -139,6 +123,9 @@ func (i *protocolIIInstance) observe(ctx context.Context, session semdriver.Sess
 	telemetry, err := observer.Observe(ctx)
 	if err != nil {
 		return deviceFailure(err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	registry := session.Native()
 	node, err := registry.Node(semdriver.NodeSpec{
@@ -168,7 +155,7 @@ func (i *protocolIIInstance) observe(ctx context.Context, session semdriver.Sess
 	return publishProtocolII(ctx, session, identity, i.config.options.Freshness, telemetry, i.receipt)
 }
 
-func publishProtocolII(ctx context.Context, session semdriver.Session, identity semdriver.ResourceIdentity, freshness semreg.FreshnessPolicy, telemetry growatt.ProtocolIIFC04Telemetry, receipt modbus.RTUReadEvidence) error {
+func publishProtocolII(ctx context.Context, session *endpointPublicationSession, identity semdriver.ResourceIdentity, freshness semreg.FreshnessPolicy, telemetry growatt.ProtocolIIFC04Telemetry, receipt modbus.RTUReadEvidence) error {
 	table, payload, err := rows.ProtocolIIRows(telemetry, freshness.PolicyID)
 	if err != nil {
 		return err
@@ -194,8 +181,14 @@ func publishProtocolII(ctx context.Context, session semdriver.Session, identity 
 	if err != nil {
 		return err
 	}
-	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
+	batch, err := session.Session.Prepare(func(batch *semreg.PublicationBatch) {
 		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
+		// A later cycle states the source as the first one did.
+		if session.source.SourceID != "" {
+			batch.SourceUpserts[0] = session.source
+		}
+		session.updateGraph(batch)
+		session.withdrawUnstated(batch)
 	})
 	if err != nil {
 		return err
@@ -207,7 +200,31 @@ func publishProtocolII(ctx context.Context, session semdriver.Session, identity 
 	if err := tx.Stage(batch); err != nil {
 		return errors.Join(err, tx.Abort(ctx))
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	session.source = batch.SourceUpserts[0]
+	session.rememberGraph(batch)
+	for _, id := range batch.FactWithdrawals {
+		delete(session.facts, id)
+	}
+	return nil
+}
+
+// withdrawUnstated withdraws each value of the former reading that this one no
+// longer states. The run state of an inverter is either its operating status or
+// its fault.
+func (s *endpointPublicationSession) withdrawUnstated(batch *semreg.PublicationBatch) {
+	stated := make(map[semreg.CandidateID]bool, len(batch.FactUpserts))
+	for _, fact := range batch.FactUpserts {
+		stated[fact.CandidateID] = true
+	}
+	for id := range s.facts {
+		if !stated[id] {
+			batch.FactWithdrawals = append(batch.FactWithdrawals, id)
+		}
+	}
+	slices.Sort(batch.FactWithdrawals)
 }
 
 func fillProtocolIIGraph(graph *tcpPublicationGraph, identity semdriver.ResourceIdentity, table roweval.Table[rows.ProtocolIISelector], payload []byte, template semreg.FactCandidate) error {
