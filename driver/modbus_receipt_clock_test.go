@@ -10,7 +10,6 @@ import (
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbus/session"
-	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -140,46 +139,24 @@ func receiptHuawei(t *testing.T, family, units, blocks string, replies map[strin
 		Options: json.RawMessage(fmt.Sprintf(`{"label":"east","family":%q,"units":%s,%s%s}`, family, units, blocks, defaultsPacing))}
 }
 
-// connectorSession gives the older charger the station, charger and connector it
-// is bound to: its cut names them and its publication states them.
-type connectorSession struct{ semdriver.Session }
-
-func connectorResources() []semreg.Resource {
-	station, evse := semreg.ResourceID("resource:legacy-station"), semreg.ResourceID("resource:legacy-evse")
-	basis := sunSpecEvidence("evidence.configuration", "receipt-clock-connector")
-	origin := semreg.OriginRef{OriginID: "origin:receipt-clock-connector", Kind: semreg.OriginOperator, Evidence: []semreg.EvidenceRef{basis}}
-	slot := "1"
-	resources := []semreg.Resource{
-		{ResourceID: "resource:legacy-connector", Kind: reader.KindConn, Anchor: semreg.ResourceAnchor{Class: semreg.AnchorComponent, Parent: &evse}},
-		{ResourceID: evse, Kind: reader.KindEVSE, Anchor: semreg.ResourceAnchor{Class: semreg.AnchorComponent, Parent: &station}},
-		{ResourceID: station, Kind: reader.KindStation, Anchor: semreg.ResourceAnchor{Class: semreg.AnchorEquipment}},
-	}
-	for index := range resources {
-		resource := &resources[index]
-		resource.Anchor.Basis, resource.Anchor.Slot, resource.Anchor.Evidence = semreg.AnchorOperatorSlot, &slot, origin.Evidence
-		resource.State, resource.Origin, resource.Revision = semreg.ResourceCurrent, origin, "1"
-	}
-	return resources
+// otherStampClockSession stamps its batches with a clock name of its own. A
+// receipt is taken from the local clock and must not take that name.
+type otherStampClockSession struct {
+	semdriver.ResourceIdentitySession
 }
 
-func (s connectorSession) Prepare(mutate func(*semreg.PublicationBatch)) (semreg.PublicationBatch, error) {
+func (s otherStampClockSession) Prepare(mutate func(*semreg.PublicationBatch)) (semreg.PublicationBatch, error) {
+	batch, err := s.ResourceIdentitySession.Prepare(mutate)
 	if mutate == nil {
-		return s.Session.Prepare(nil)
+		batch.ObservedAt.ClockID = "clock.stamp"
 	}
-	return s.Session.Prepare(func(batch *semreg.PublicationBatch) {
-		mutate(batch)
-		batch.ResourceUpserts = append(batch.ResourceUpserts, connectorResources()...)
-	})
+	return batch, err
 }
 
-func (s connectorSession) SemanticInput() semdriver.SemanticInput {
-	return connectorInput{SemanticInput: s.Session.SemanticInput()}
-}
+type otherStampClockInstance struct{ *legacyInstance }
 
-type connectorInput struct{ semdriver.SemanticInput }
-
-func (connectorInput) Capture(_ context.Context, filter semdriver.Filter) (semdriver.SemanticCut, error) {
-	return semdriver.SemanticCut{Snapshots: []semreg.Snapshot{{AssetID: filter.Assets[0], Resources: connectorResources()}}}, nil
+func (i otherStampClockInstance) Start(ctx context.Context, host semdriver.Session) error {
+	return i.legacyInstance.Start(ctx, otherStampClockSession{host.(semdriver.ResourceIdentitySession)})
 }
 
 // olderChargerFactory starts the older charger with a fed receive-only source.
@@ -194,19 +171,9 @@ func (f olderChargerFactory) Construct(ctx context.Context, plan semdriver.Insta
 	if err != nil {
 		return nil, err
 	}
-	instance.(*legacyInstance).open = func(string, uint32) (session.ByteSource, error) { return f.source, nil }
-	return olderChargerInstance{Instance: instance, started: f.started}, nil
-}
-
-type olderChargerInstance struct {
-	semdriver.Instance
-	started chan startObservation
-}
-
-func (i olderChargerInstance) Start(ctx context.Context, host semdriver.Session) error {
-	err := i.Instance.Start(ctx, connectorSession{host})
-	i.started <- startObservation{session: host, instance: i.Instance, err: err}
-	return err
+	legacy := instance.(*legacyInstance)
+	legacy.open = func(string, uint32) (session.ByteSource, error) { return f.source, nil }
+	return inspectedInstance{Instance: otherStampClockInstance{legacy}, started: f.started}, nil
 }
 
 // startOlderCharger starts the older charger on its own host and feeds it one
@@ -291,7 +258,7 @@ func TestEveryModbusFamilyValueIsFreshForItsWindowOnTheHost(t *testing.T) {
 			return semdriver.Config{Instance: "legacy-east", Enabled: true,
 				Transport: json.RawMessage(`{"serial_path":"/dev/synthetic-legacy"}`),
 				Options: json.RawMessage(`{"legacy_wall_connector":{"compatibility":"family_compatible",
-					"binding":{"evse_id":"resource:legacy-evse","connector_id":"resource:legacy-connector","primary_id":1,"secondary_id":2},
+					"binding":{"station":"legacy-station","evse":"legacy-evse","connector":"legacy-connector","primary_id":1,"secondary_id":2},
 					"freshness":{"policy_id":"evse.telemetry.fast.v1","version":"1.0.0","fresh_for_ns":"60000000000",
 					"retain_for_ns":"300000000000","max_wall_uncertainty_ns":"0"}}}`)}
 		}, start: startOlderCharger,
