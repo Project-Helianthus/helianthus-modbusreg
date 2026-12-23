@@ -242,6 +242,30 @@ SmartLogger and S-Dongle instances in Prometheus text format, as
 `helianthus_huawei_transport_events_total` with the labels `family`, `function`
 and `outcome`. It returns an empty string while nothing has been counted.
 
+A `sunspec` endpoint whose options hold no `pv`, `storage` or `meter` block
+also publishes the batteries and meters of its chain. An endpoint that holds one
+of these blocks publishes what its blocks state.
+
+| Values | Resource slot | Freshness |
+| --- | --- | --- |
+| Battery pack of each Common model that shows storage | `unit-1.position-<Common position>`, a model 714 storage port `…-port-<port>` | `policy:gateway-storage-native-receipt`, 60 s, retained 300 s |
+| Each meter model | `unit-1.position-<meter position>` | `pv.telemetry.fast.v1`, 30 s, retained 300 s |
+
+Storage is shown by model 124, 713 or 802 to 805, or by a model 714 port of type
+storage. The rating model 120 alone shows none. No battery or storage system
+resource is named: each pack has a DC interface, and the inverter of the same
+Common model is coupled to it. No storage setting owner starts. A meter has no
+role and no grid connection. A meter on another unit needs the `meter` block.
+
+With no `sunspec_models`, the reads of the chain are also decoded under the 700
+and 800 series, without a further request. A chain without a 100 series
+inverter model then publishes its model 701 inverter. A declared model list
+decides what is decoded.
+
+A `meter` block without `freshness` takes `pv.telemetry.fast.v1`, 30 s and
+retained 300 s. A `protocol_ii` selection without `freshness` takes the same
+policy for every value.
+
 ## Managed SunSpec RTU
 
 On Linux, use `options.sunspec_rtu` with the managed serial `transport`.

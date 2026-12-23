@@ -21,7 +21,9 @@ import (
 // HuaweiChildSlot, when set, instead gives every child unit that shows a battery
 // its own, anchored on that slot and the unit. First selects the identifiers of
 // the first incarnation of the RS-485 family: a successor leaves it unset and
-// scopes the binding by its epoch and generation.
+// scopes the binding by its epoch and generation. SunSpecUnit, when set and
+// SunSpec lists no segment, gives each Common model that shows storage a pack of
+// its own, anchored on that unit and the position of the Common model.
 type Config struct {
 	Installation    string
 	Driver          driver.DriverKind
@@ -30,6 +32,7 @@ type Config struct {
 	System          string
 	Battery         string
 	SunSpec         []SunSpecStorage
+	SunSpecUnit     uint8
 	Huawei          []HuaweiBattery
 	HuaweiChildSlot string
 	EMMASite        string
@@ -57,6 +60,8 @@ type Publisher struct {
 	growattCurrent    atomic.Pointer[map[driver.MemberKey]Native]
 	unknown           map[string]Unknown
 	sunSpecInterfaces []SunSpecInterface
+	// formedPacks holds the Common positions that have formed a pack.
+	formedPacks map[uint32]bool
 }
 
 // New returns a publisher for one configured instance.
@@ -75,7 +80,7 @@ func New(cfg Config, alloc Allocator, session driver.Session) (*Publisher, error
 	}
 	return &Publisher{cfg: cfg, alloc: alloc, session: session,
 		epochs: map[string]bool{}, bindings: map[semreg.NativeBindingID]bool{}, services: map[semreg.ServiceInstanceID]bool{},
-		resources: map[semreg.ResourceID]string{}, resRev: map[semreg.ResourceID]uint64{},
+		resources: map[semreg.ResourceID]string{}, resRev: map[semreg.ResourceID]uint64{}, formedPacks: map[uint32]bool{},
 		relations: map[string]relState{}, published: map[semreg.CandidateID]semreg.FactCandidate{}, members: map[driver.MemberKey]Native{}, unknown: map[string]Unknown{}}, nil
 }
 

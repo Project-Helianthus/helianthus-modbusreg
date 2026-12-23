@@ -130,7 +130,7 @@ func TestSunSpecInverterRelationsFollowTheDevice(t *testing.T) {
 		{"battery configured and not read", solar + battery, true, false, map[semreg.DefinitionID]int{array: 1}},
 		{"rating model alone", solar + battery, false, true, map[semreg.DefinitionID]int{array: 1}},
 		{"battery of another device", solar + otherDevice, false, false, map[semreg.DefinitionID]int{array: 1}},
-		{"connection only", "", false, false, map[semreg.DefinitionID]int{}},
+		{"connection only", "", false, false, map[semreg.DefinitionID]int{storageIface: 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			image := nativeSunSpecImage(t)
