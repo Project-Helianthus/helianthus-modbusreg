@@ -244,9 +244,6 @@ func (SUN2000MonitoringProfile) WriteAuthority() bool { return false }
 // BatteryFactsAdmitted reports whether the bound card has battery decoders.
 func (p SUN2000MonitoringProfile) BatteryFactsAdmitted() bool { return len(p.battery.fields) != 0 }
 
-// MeterFactsAdmitted is false: no meter register was read on any path.
-func (SUN2000MonitoringProfile) MeterFactsAdmitted() bool { return false }
-
 // SUN2000MonitoringProfiles returns the two exact profiles.
 func SUN2000MonitoringProfiles() []SUN2000MonitoringProfile {
 	return []SUN2000MonitoringProfile{huaweiSUN2000M3Profile(), huaweiSUN2000M1Profile()}
@@ -496,9 +493,6 @@ func (r SUN2000MonitoringReading) Fact(key string, index int) (SUN2000Fact, bool
 // BatteryFactsAdmitted reports whether this reading carries any decoded
 // battery values, including retained ones. It says nothing about presence.
 func (r SUN2000MonitoringReading) BatteryFactsAdmitted() bool { return huaweiHasBatteryFacts(r.facts) }
-
-// MeterFactsAdmitted is always false: a reading holds no meter fact.
-func (SUN2000MonitoringReading) MeterFactsAdmitted() bool { return false }
 
 // SupportClaim is always false: a reading is not a support claim.
 func (SUN2000MonitoringReading) SupportClaim() bool { return false }

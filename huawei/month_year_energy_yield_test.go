@@ -92,12 +92,12 @@ func TestHuaweiMonthAndYearYieldsStayInsideTheEnergyRead(t *testing.T) {
 			if energy.Function != 3 || energy.Quantity != 14 || energy.Offset != 32106 {
 				t.Fatalf("energy read %+v", energy)
 			}
-			if profile.MeterFactsAdmitted() || profile.BatteryFactsAdmitted() {
-				t.Fatal("profile admits a meter or a battery")
+			if profile.BatteryFactsAdmitted() {
+				t.Fatal("profile admits a battery")
 			}
 			decoded := periodDecode(t, profile, words)
-			if decoded.MeterFactsAdmitted() || decoded.BatteryFactsAdmitted() {
-				t.Fatal("reading admits a meter or a battery")
+			if decoded.BatteryFactsAdmitted() {
+				t.Fatal("reading admits a battery")
 			}
 			if len(decoded.Facts()) != len(profile.fields) {
 				t.Fatalf("facts %d fields %d", len(decoded.Facts()), len(profile.fields))
@@ -164,7 +164,7 @@ func TestHuaweiMonthAndYearYieldsStayInsideTheEnergyRead(t *testing.T) {
 //   - detail text: the loss again names a DC input energy counter, a scale, a sentinel or a statistic
 //   - offset or quantity: the hole moves or changes width
 //   - kind: the hole becomes a refused group or a consumed fact
-//   - MeterFactsAdmitted: an inverter profile admits a meter value
+//   - BatteryFactsAdmitted: a hand profile admits a battery value
 //   - a zero word at a battery offset decodes: the word becomes a battery value
 func TestHuaweiUnnamedEnergyWordsStayUnconsumed(t *testing.T) {
 	for _, profile := range SUN2000MonitoringProfiles() {
@@ -180,8 +180,8 @@ func TestHuaweiUnnamedEnergyWordsStayUnconsumed(t *testing.T) {
 			if hole != want {
 				t.Fatalf("hole loss %+v", hole)
 			}
-			if profile.MeterFactsAdmitted() || profile.BatteryFactsAdmitted() {
-				t.Fatal("profile admits a meter or a battery")
+			if profile.BatteryFactsAdmitted() {
+				t.Fatal("profile admits a battery")
 			}
 			if _, err := profile.Decode(1, []SUN2000GroupReading{{Offset: 37000, Quantity: 1, Outcome: SUN2000GroupAnswered, Words: []uint16{0}}}); err == nil {
 				t.Fatal("a zero battery word decoded")
