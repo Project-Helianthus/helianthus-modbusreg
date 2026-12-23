@@ -266,6 +266,9 @@ func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision) error {
 		return err
 	}
 	r.claim(inv, common, strings.TrimSpace(mn), strings.TrimSpace(sn))
+	if err := dev.identification(common); err != nil {
+		return err
+	}
 	for _, d := range inverters {
 		dev.topologyOf(d)
 	}
@@ -296,6 +299,26 @@ func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision) error {
 			if err := dev.mppt(d, mn == "Fronius"); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// identification publishes the Common model texts of the inverter. A text that
+// is not implemented or is empty publishes nothing.
+func (dev *device) identification(common sunspec.Occurrence) error {
+	decoded, err := dev.r.decode(common)
+	if err != nil {
+		return nil
+	}
+	for _, rw := range identificationRows {
+		value, ok := decoded.TextFact(rw.field)
+		if value = strings.TrimSpace(value); !ok || value == "" {
+			continue
+		}
+		path := fmt.Sprintf("%s.m1.o%d.%s", dev.slot, common.Ordinal, rw.field)
+		if err := dev.r.emit(dev.inverter, rw.el, string(dev.inverter.ID), text(value), source{path: path, native: Native{Source: rw.field}}); err != nil {
+			return err
 		}
 	}
 	return nil

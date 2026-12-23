@@ -201,8 +201,8 @@ func assertManagedHostObservations(t *testing.T, ctx context.Context, session se
 	for _, envelope := range snapshot.Facts {
 		facts += len(envelope.Candidates)
 	}
-	if facts != 59 {
-		t.Fatalf("published %d current observations, want 59", facts)
+	if facts != 65 {
+		t.Fatalf("published %d current observations, want 65", facts)
 	}
 }
 

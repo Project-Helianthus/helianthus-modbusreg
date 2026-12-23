@@ -36,6 +36,8 @@ func shape(p Publication) []string {
 			out = append(out, fmt.Sprint(f.Candidate.Key.FactID, "|", v.Quantity.Unit, "|", v.Quantity.Number.Coefficient, "e", v.Quantity.Number.Exponent10))
 		case v.Symbol != nil:
 			out = append(out, fmt.Sprint(f.Candidate.Key.FactID, "|", v.Symbol.Token))
+		case v.Symbols != nil:
+			out = append(out, fmt.Sprint(f.Candidate.Key.FactID, "|", v.Symbols))
 		}
 	}
 	sortStrings(out)

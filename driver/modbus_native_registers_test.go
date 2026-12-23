@@ -80,7 +80,16 @@ func startNativePeer(t *testing.T, image []uint16) *nativePeer {
 	return peer
 }
 
+// setImage replaces the served register image while the peer is in use.
+func (p *nativePeer) setImage(image []uint16) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.image = image
+}
+
 func (p *nativePeer) word(unit, function byte, address uint16) uint16 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if index := int(address) - int(sunSpecBase); index >= 0 && index < len(p.image) {
 		return p.image[index]
 	}

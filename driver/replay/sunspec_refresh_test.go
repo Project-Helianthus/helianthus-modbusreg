@@ -15,6 +15,7 @@ import (
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	sem "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/graph"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/packs/equipment"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/packs/infrastructure"
 	pvpack "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/packs/pv"
 )
@@ -120,7 +121,7 @@ func TestSunSpecRefreshWithAnInvalidFrequencyBesideAValidPower(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kernel, err := sem.NewGraphPublicationKernel(first.AssetID, catalog, pvpack.New(), infrastructure.New())
+	kernel, err := sem.NewGraphPublicationKernel(first.AssetID, catalog, pvpack.New(), infrastructure.New(), equipment.New())
 	if err != nil {
 		t.Fatal(err)
 	}

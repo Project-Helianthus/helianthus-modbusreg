@@ -66,6 +66,72 @@ values whose scale factor is unimplemented, are omitted rather than reported
 as zero. An invalid required fact rejects that capability decision without
 invalidating otherwise valid sibling sources.
 
+## What a SunSpec inverter publishes about itself
+
+Each inverter resource carries the texts of its Common model as facts of the
+equipment pack, subject `equipment.dimension.unit`:
+
+| Common point | Element |
+| --- | --- |
+| `Mn` | `equipment.identification.vendor_name` |
+| `Md` | `equipment.identification.product_name` |
+| `SN` | `equipment.identification.serial_number` |
+| `Vr` | `equipment.identification.software_revision` |
+
+A text that is empty or not implemented publishes nothing. `Mn`, `Md` and `SN`
+are required points: a Common model that does not implement one of them does not
+qualify, and its chain publishes nothing.
+
+`pv.nameplate.apparent_production_nominal_maximum` in volt-ampere comes from
+`VARtg` of model 120 or `VAMaxRtg` of model 702, with the scale factor applied.
+The first model of the device that states a rating supplies it. The apparent
+power setting `VAMax` is not used.
+
+Models 101–103 and 111–113 publish two sets of states. A set with no member says
+that no state of the set is active.
+
+`pv.status.functional_states` follows the operating state:
+
+| Operating state | Member |
+| --- | --- |
+| `SLEEPING` | `functional_8` (sleeping) |
+| `STARTING` | `functional_9` (starting) |
+| `MPPT` | `functional_10` (MPPT) |
+| `THROTTLED` | `functional_11` (throttled) |
+| `SHUTTING_DOWN` | `functional_12` (shutting down) |
+| `OFF`, `STANDBY`, `FAULT` | none |
+
+Bit 6 of event word 1 (manual shutdown) adds `functional_13`.
+
+`pv.status.failure_states` follows event word 1:
+
+| Bit | SunSpec name | Member |
+| --- | --- | --- |
+| 0 | `GROUND_FAULT` | `failure_5` |
+| 1 | `DC_OVER_VOLT` | `failure_15` |
+| 2 | `AC_DISCONNECT` | `failure_6` |
+| 3 | `DC_DISCONNECT` | `failure_7` |
+| 4 | `GRID_DISCONNECT` | none: it states no fault of the grid and stays a native point |
+| 5 | `CABINET_OPEN` | `failure_8` |
+| 6 | `MANUAL_SHUTDOWN` | none: a functional state |
+| 7 | `OVER_TEMP` | `failure_9` |
+| 8 | `OVER_FREQUENCY` | `failure_11` |
+| 9 | `UNDER_FREQUENCY` | `failure_12` |
+| 10 | `AC_OVER_VOLT` | `failure_13` |
+| 11 | `AC_UNDER_VOLT` | `failure_14` |
+| 12 | `BLOWN_STRING_FUSE` | `failure_3` |
+| 13 | `UNDER_TEMP` | `failure_10` |
+| 14 | `MEMORY_LOSS` | `failure_18` |
+| 15 | `HW_TEST_FAILURE` | `failure_17` |
+
+The operating state `FAULT` names no cause and adds no failure state. The
+operating state and event word 1 are required points of these models: an inverter
+model that does not implement either one, or sets a bit of the word that the
+model does not define, is not admitted and gives no set.
+`pv.status.operating`, `pv.status.derating` and `pv.status.fault` are as before.
+
+A host must compose the SemReg equipment pack to accept these publications.
+
 ## Grid support and hand writes
 
 Native reads cover grid-support models **125 to 145**, the V2 enter-service
