@@ -48,6 +48,7 @@ const (
 	lossCurrentSign  = "the native current sign reference stays native evidence"
 	lossCounter      = "counter continuity, reset and wrap stay native evidence"
 	lossSymbolCoarse = "the native state reduces to the coarser symbol of the element"
+	lossConditionSet = "the symbol does not state which condition bits are set"
 )
 
 // growattRows are the rows of the RS-485 BMS family, in the order the typed
@@ -63,6 +64,27 @@ var growattRows = []Row{
 	{Native: "remaining_capacity_amp_hours", NativeUnit: "Ah", Element: "storage.capacity.remaining", Dimension: dimPack, Unit: unitAmpereHour, Conv: identity},
 	{Native: "full_charge_capacity_amp_hours", NativeUnit: "Ah", Element: "storage.capacity.full_charge", Dimension: dimPack, Unit: unitAmpereHour, Conv: identity},
 	{Native: "cycle_count", NativeUnit: "none", Element: "storage.state.cycle_count", Dimension: dimPack, Unit: unitOne, Conv: identity},
+}
+
+// statusBits are the documented bits of one status word.
+type statusBits struct {
+	Offset, Mask uint16
+}
+
+// growattCondition is one status element of the RS-485 family: Set is the token
+// of a set bit among the documented bits of its words.
+type growattCondition struct {
+	Element semreg.DefinitionID
+	Set     string
+	Words   []statusBits
+}
+
+// growattConditions are the warning and protection bits. Warning bits 0 to 3 of
+// word 0x0022 apply to two chemistries only; the decoder states the applicable
+// ones. The fault and error words state neither element and stay native.
+var growattConditions = []growattCondition{
+	{"storage.status.warning", "present", []statusBits{{0x0022, 0x3fff}, {0x0108, 1 << 10}}},
+	{"storage.status.protection", "active", []statusBits{{0x0108, 1 << 9}}},
 }
 
 // growattCellRows are the rows of the multi-group diagnostic: the minimum and

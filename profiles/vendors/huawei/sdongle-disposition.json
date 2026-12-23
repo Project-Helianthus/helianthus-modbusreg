@@ -2,7 +2,7 @@
   "schema": "helianthus-modbusreg-huawei-sdongle-disposition/v2",
   "profile": "huawei.sdongle",
   "profile_version": "1.0.0",
-  "outcome": "PRE_LIVE_INSUFFICIENT_EVIDENCE",
+  "outcome": "OFFLINE_IDENTITY_ADMITTED",
   "evidence": {
     "docs_merge_sha": "2d44c22f27c4be0e1de460f63b8330c728a5af8f",
     "candidate_id": "huawei.sdongle.v1",
@@ -376,8 +376,8 @@
       "testdata/huawei/identity/sdongle_negative_overlap.json"
     ],
     "profile_status": {
-      "outcome": "PRE_LIVE_INSUFFICIENT_EVIDENCE",
-      "monitoring": "NOT_ADMITTED"
+      "outcome": "OFFLINE_IDENTITY_ADMITTED",
+      "monitoring": "MONITORING_BY_CONTRACT"
     }
   },
   "admission": {
@@ -558,9 +558,7 @@
     ],
     "units": "GATEWAY_UNIT_100_AND_CHILD_UNIT_1",
     "never_read": [
-      "unit_0",
-      "planned_dongle_plant_groups",
-      "battery_offsets"
+      "unit_0"
     ],
     "child_admission": {
       "issue": 365,

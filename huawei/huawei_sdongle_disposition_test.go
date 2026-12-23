@@ -17,7 +17,7 @@ func TestHuaweiSDongleDispositionPinsFloorCandidateAndNoSend(t *testing.T) {
 	)
 	if record["schema"] != "helianthus-modbusreg-huawei-sdongle-disposition/v2" ||
 		record["profile"] != "huawei.sdongle" || record["profile_version"] != "1.0.0" ||
-		record["outcome"] != "PRE_LIVE_INSUFFICIENT_EVIDENCE" || record["catalog_registered"] != false ||
+		record["outcome"] != "OFFLINE_IDENTITY_ADMITTED" || record["catalog_registered"] != false ||
 		record["automatic_runtime_admission"] != false || record["support_claim"] != false || record["write_authority"] != false ||
 		len(record["decoder_keys"].([]any)) != 0 {
 		t.Fatalf("unexpected S-Dongle disposition: %#v", record)
@@ -183,4 +183,30 @@ func TestHuaweiSDongleDispositionPinsFloorCandidateAndNoSend(t *testing.T) {
 		!reflect.DeepEqual(huaweiStringSlice(t, record["reopen_requires"]), missing) {
 		t.Fatalf("unexpected S-Dongle qualification plan: %#v", plan)
 	}
+}
+
+// The record lists what the provider never reads. The provider reads both plant
+// groups of the gateway, and the battery words of a child whose card decodes
+// them, so neither is listed.
+func TestHuaweiSDongleRecordListsOnlyWhatIsNeverRead(t *testing.T) {
+	record := decodeHuaweiObject(t, "../profiles/vendors/huawei/sdongle-disposition.json")
+	row := huaweiObject(t, record["production_provider"])
+	if got := huaweiStringSlice(t, row["never_read"]); !reflect.DeepEqual(got, []string{"unit_0"}) {
+		t.Fatalf("never_read: %v", got)
+	}
+	for _, group := range huaweiSDonglePlant.groups {
+		if group.quantity == 0 || len(group.fields) == 0 {
+			t.Fatalf("plant group is not read: %+v", group)
+		}
+	}
+	profiles, err := CatalogMonitoringProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, profile := range profiles {
+		if profile.Card() == "MA-C00" && len(profile.battery.fields) != 0 {
+			return
+		}
+	}
+	t.Fatal("card MA-C00 decodes no battery word")
 }

@@ -40,9 +40,10 @@ admitted only when all of the following hold, and refused otherwise:
 | S-Dongle | observed card admitted; recorded stop superseded for that identity | SUN2000 M1 series admitted | admitted | `SDongleReadOnlyProvider` |
 | EMMA | declared gateway identity checked at unit 0 | catalogue profiles for covered children; uncovered children stay native | admitted | `EMMAReadOnlyProvider` |
 
-The SmartLogger and S-Dongle profile outcomes of the gateways themselves stay
-`NO_ADMISSIBLE_PROFILE` and `PRE_LIVE_INSUFFICIENT_EVIDENCE`: they describe the
-documentary candidates, not the plant readings in the production cycles.
+The SmartLogger and S-Dongle dispositions record the outcome
+`OFFLINE_IDENTITY_ADMITTED` and monitoring `MONITORING_BY_CONTRACT`, as the EMMA
+disposition does. Their documentary candidates stay unregistered, and
+`reopen_requires` keeps the open evidence gaps.
 The [EMMA site cycle](emma-offline-provider-cycle.md#read-only-site-cycle)
 retains its separate site groups beside the meter groups.
 
@@ -292,7 +293,10 @@ child's routed unit, and of the plant groups and profile read plans. They send
 FC2B / MEI 0x0e reads with read code 1 from object 0 or read code
 3 from object 0x87 and its continuations. They never send a write, FC0x41 or
 FC0x17. The SmartLogger provider never reads the power group or the
-inverter-exposed meter group of the M3 series, an inverter battery offset, or a PLC unit.
+inverter-exposed meter group of the M3 series, or a PLC unit. It reads inverter
+battery offsets only at a child that the catalogue admits on a card with battery
+decoders, which on this path is card MA-V200; an M3 series child has none. The
+S-Dongle provider reads them at its M1 series child (card MA-C00).
 No unlisted or non-allowlisted meter unit is read. The S-Dongle provider addresses units 100 and 1 only.
 
 ## Fixtures and tests

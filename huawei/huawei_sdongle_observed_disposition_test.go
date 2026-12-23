@@ -81,8 +81,8 @@ func TestH15SDongleDispositionSupersedesHardStopForIdentityOnly(t *testing.T) {
 	record := decodeHuaweiObject(t, "../profiles/vendors/huawei/sdongle-disposition.json")
 	missing := card.MissingEvidence()
 
-	// The profile outcome and every authority field stay where they were.
-	if record["outcome"] != "PRE_LIVE_INSUFFICIENT_EVIDENCE" || record["catalog_registered"] != false || record["automatic_runtime_admission"] != false ||
+	// The outcome states the admitted identity; every authority field stays closed.
+	if record["outcome"] != "OFFLINE_IDENTITY_ADMITTED" || record["catalog_registered"] != false || record["automatic_runtime_admission"] != false ||
 		record["support_claim"] != false || record["write_authority"] != false || len(h03Array(t, record["decoder_keys"])) != 0 ||
 		!reflect.DeepEqual(huaweiStringSlice(t, record["reopen_requires"]), missing) {
 		t.Fatalf("unexpected S-Dongle profile status: %#v", record)
@@ -226,7 +226,7 @@ func TestH15SDongleDispositionSupersedesHardStopForIdentityOnly(t *testing.T) {
 	}
 	profile := huaweiObject(t, observed["profile_status"])
 	requireHuaweiKeys(t, profile, "outcome", "monitoring")
-	if profile["outcome"] != record["outcome"] || profile["monitoring"] != "NOT_ADMITTED" {
+	if profile["outcome"] != record["outcome"] || profile["monitoring"] != "MONITORING_BY_CONTRACT" {
 		t.Fatalf("profile status: %#v", profile)
 	}
 }

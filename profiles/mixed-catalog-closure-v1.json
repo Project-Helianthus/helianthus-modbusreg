@@ -50,14 +50,14 @@
     {
       "id": "huawei.smartlogger",
       "role": "PRIMARY_CANDIDATE",
-      "disposition": "NO_ADMISSIBLE_PROFILE",
+      "disposition": "OFFLINE_IDENTITY_ADMITTED",
       "runtime_identity": "",
       "disposition_file": "profiles/vendors/huawei/smartlogger-disposition.json"
     },
     {
       "id": "huawei.sdongle",
       "role": "PRIMARY_CANDIDATE",
-      "disposition": "PRE_LIVE_INSUFFICIENT_EVIDENCE",
+      "disposition": "OFFLINE_IDENTITY_ADMITTED",
       "runtime_identity": "",
       "disposition_file": "profiles/vendors/huawei/sdongle-disposition.json"
     },

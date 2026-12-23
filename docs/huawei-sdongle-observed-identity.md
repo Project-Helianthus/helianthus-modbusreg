@@ -154,9 +154,9 @@ the observed tuple only: `observed_identity` carries the exact tuple, the
 tolerances, the forbidden identities and the negative-overlap rows. The
 observed-identity hard stop is no longer recorded: further live reads need no
 operator approval at action time, and a persistent non-response leaves the child
-stale while the transport backs off and identifies again. The profile
-outcome stays `PRE_LIVE_INSUFFICIENT_EVIDENCE` and the monitoring field stays
-`NOT_ADMITTED`. The observed tuple is the hardware-test level
+stale while the transport backs off and identifies again. The
+outcome is `OFFLINE_IDENTITY_ADMITTED` and the monitoring field is
+`MONITORING_BY_CONTRACT`. The observed tuple is the hardware-test level
 `TESTED_ON_HARDWARE`. `qualified` is the declared runtime binding, and that
 hardware-test record does not change it. The disposition carries neither
 `blocked_by` nor `missing_evidence`; the open gaps stay on `reopen_requires`.

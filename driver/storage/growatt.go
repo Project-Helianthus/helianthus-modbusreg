@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"strconv"
+	"strings"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/growatt"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -79,6 +80,10 @@ func (p *Publisher) growattPlan(obs GrowattObservation) (plan, error) {
 		}
 	}
 
+	for _, condition := range growattConditions {
+		pl.growattCondition(pack, condition, s.StatusWords)
+	}
+
 	for _, m := range []struct {
 		local, unit string
 		v           float64
@@ -99,6 +104,50 @@ func (p *Publisher) growattPlan(obs GrowattObservation) (plan, error) {
 		}
 	}
 	return pl, nil
+}
+
+// growattCondition states one status element from the documented bits of its
+// words. A set bit states it. Clear needs every word read and no other named or
+// unnamed condition bit set in them. Otherwise the element states no value.
+func (pl *plan) growattCondition(pack int, c growattCondition, words growatt.BMSStatusWords) {
+	set, other := false, false
+	var sources, read []string
+	for _, word := range c.Words {
+		observed := false
+		for _, bit := range words.Conditions {
+			if bit.Offset != word.Offset {
+				continue
+			}
+			if word.Mask&(1<<bit.Bit) != 0 {
+				observed, set = true, set || bit.Set
+			} else {
+				other = other || bit.Set
+			}
+		}
+		for _, bit := range words.RawBits {
+			other = other || bit.Offset == word.Offset
+		}
+		if !observed {
+			continue
+		}
+		for _, raw := range words.RawWords {
+			if raw.Offset == word.Offset {
+				sources = append(sources, fmt.Sprintf("0x%04x", raw.Offset))
+				read = append(read, fmt.Sprintf("0x%04x=0x%04x", raw.Offset, raw.Word))
+			}
+		}
+	}
+	token := c.Set
+	switch {
+	case set:
+	case len(read) == len(c.Words) && !other:
+		token = "clear"
+	default:
+		pl.withdrawals = append(pl.withdrawals, withdrawal{pack, c.Element, dimPack})
+		return
+	}
+	pl.facts = append(pl.facts, factDecl{pack, c.Element, dimPack, symbol(c.Element, token),
+		Native{Source: strings.Join(sources, ","), Unit: "none", Text: strings.Join(read, " ")}, lossConditionSet})
 }
 
 // declare links the pack to its configured battery and the battery to its

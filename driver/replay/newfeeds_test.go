@@ -13,6 +13,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,10 +66,35 @@ type legacyFeed struct {
 }
 
 type newFeedCases struct {
-	MeterCases []string          `json:"meter_cases"`
-	EMMA       energyManagerFeed `json:"energy_manager"`
-	RS485Order []string          `json:"rs485_order"`
-	Legacy     legacyFeed
+	MeterCases     []string           `json:"meter_cases"`
+	EMMA           energyManagerFeed  `json:"energy_manager"`
+	RS485Order     []string           `json:"rs485_order"`
+	RS485Battery   []conditionFeed    `json:"rs485_battery"`
+	SunSpecBattery sunSpecBatteryFeed `json:"sunspec_battery"`
+	Legacy         legacyFeed
+}
+
+// conditionFeed is one observation of the RS-485 battery: its status words by
+// register offset and the expected warning and protection tokens.
+type conditionFeed struct {
+	Name                string
+	Words               map[uint16]uint16
+	Warning, Protection string
+}
+
+// sunSpecBatteryFeed is one SunSpec chain: the words of each model by their
+// offset in the model, and every storage fact the chain states.
+type sunSpecBatteryFeed struct {
+	Models []struct {
+		ID, Length uint16
+		Words      map[int]uint16
+	}
+	Expected []batteryFact
+}
+
+type batteryFact struct {
+	Element, Resource, Unit, Value string
+	Unstated                       bool
 }
 
 func readFeedFixture(t *testing.T, path string, target any) {
@@ -522,6 +548,152 @@ func assertDirectionSymbol(t *testing.T, batch sem.PublicationBatch, element str
 		t.Fatalf("%s is absent, want %s", element, *want)
 	}
 	return ""
+}
+
+func TestFactoryPublishesEverySunSpecBatteryValue(t *testing.T) {
+	fixture := loadNewFeeds(t).SunSpecBattery
+	image := make([]uint16, 69)
+	putReplayCommon(image)
+	models := []int{1}
+	for _, model := range fixture.Models {
+		words := make([]uint16, int(model.Length)+2)
+		words[0], words[1] = model.ID, model.Length
+		for offset, word := range model.Words {
+			words[offset] = word
+		}
+		image = append(image, words...)
+		models = append(models, int(model.ID))
+	}
+	image = append(image, 0xffff, 0)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	served := feedWordBytes(image)
+	listener := replayTCP(t, func(peer net.Conn) error { return serveFeedImage(peer, 1, served) })
+	options := map[string]any{"family": "sunspec", "label": "battery", "units": []int{1}, "sunspec_models": models,
+		"storage": map[string]any{"system": "system-a", "battery": "battery-a", "freshness": replayFreshness(),
+			"segments": []any{map[string]any{"position": 1, "pack": "pack-1"}}}}
+	session, stop := startReplay(t, ctx, tcpConfig(t, listener, "battery", options), "epoch:battery", 1)
+	batch := session.batch(t, ctx, 0)
+	stop()
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	got := map[string]sem.FactCandidate{}
+	for _, fact := range batch.FactUpserts {
+		if !strings.HasPrefix(string(fact.Key.FactID), "storage.") {
+			continue
+		}
+		node := session.resources[sem.ResourceID(*fact.Key.Dimensions[0].Value.Text)]
+		if node.Anchor.Slot == nil {
+			t.Fatalf("%s names no published resource", fact.Key.FactID)
+		}
+		slot := *node.Anchor.Slot
+		if node.Anchor.Parent != nil {
+			slot = *session.resources[*node.Anchor.Parent].Anchor.Slot + "/" + slot
+		}
+		key := string(fact.Key.FactID) + " on " + slot
+		if _, twice := got[key]; twice {
+			t.Fatalf("%s stated twice", key)
+		}
+		got[key] = fact
+	}
+	for _, want := range fixture.Expected {
+		key := want.Element + " on " + want.Resource
+		fact, ok := got[key]
+		if !ok {
+			t.Errorf("%s is absent", key)
+			continue
+		}
+		delete(got, key)
+		assertFeedQuantity(t, fact, want.Unit, want.Value)
+		if slices.Contains(fact.Quality.Reasons, sem.ReasonDirectionUnstated) != want.Unstated {
+			t.Errorf("%s: direction mark %v, want %t", key, fact.Quality.Reasons, want.Unstated)
+		}
+	}
+	for key := range got {
+		t.Errorf("%s is not expected", key)
+	}
+}
+
+func TestFactoryPublishesRS485BatteryConditions(t *testing.T) {
+	peer, serialPath := openReplayPTY(t)
+	var fixture directionFixture
+	readFeedFixture(t, "../storage/testdata/growatt_rs485_direction.json", &fixture)
+	cases := loadNewFeeds(t).RS485Battery
+	cfg := fixture.Configuration
+	var exchanges []rtuExchange
+	for _, state := range cases {
+		for _, block := range fixture.BaseReplies {
+			words := slices.Clone(block.Words)
+			for offset, word := range state.Words {
+				if offset >= block.Offset && int(offset-block.Offset) < len(words) {
+					words[offset-block.Offset] = word
+				}
+			}
+			exchanges = append(exchanges, directionExchange(cfg.Unit, state.Name, block.Offset, words))
+		}
+	}
+	var diagnostic []rtuExchange
+	for _, block := range fixture.DiagnosticReplies {
+		diagnostic = append(diagnostic, directionExchange(cfg.Unit, "diagnostic", block.Offset, block.Words))
+	}
+	completed := make(chan rtuObservation, 1)
+	go func() { completed <- serveRTU(peer, exchanges, diagnostic) }()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	config := contract.Config{Instance: "conditions", Enabled: true,
+		Transport: replayJSON(t, map[string]any{"serial_path": serialPath, "baud": 9600, "parity": "none", "stop_bits": 1,
+			"response_timeout": 500 * time.Millisecond, "max_response_delay": 100 * time.Millisecond, "max_quiescence": 200 * time.Millisecond}),
+		Options: replayJSON(t, map[string]any{"growatt_bms_rs485": map[string]any{"unit_id": cfg.Unit,
+			"battery": cfg.Battery, "system": cfg.System, "freshness": replayFreshness()}})}
+	session, _ := startReplay(t, ctx, config, cfg.Epoch, cfg.Generation)
+	session.batch(t, ctx, 0)
+	observe := session.methods["observe-growatt-storage"]
+	if observe == nil {
+		t.Fatal("missing directed acquisition")
+	}
+	for index, state := range cases {
+		if index > 0 {
+			if _, err := observe(ctx, []byte(`{}`)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assertBatteryConditions(t, session, state)
+	}
+	select {
+	case wire := <-completed:
+		if wire.err != nil {
+			t.Fatal(wire.err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func assertBatteryConditions(t *testing.T, session *replaySession, state conditionFeed) {
+	t.Helper()
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	got := map[sem.DefinitionID]string{}
+	subjects := map[string]bool{}
+	for _, fact := range session.facts {
+		switch fact.Key.FactID {
+		case "storage.status.warning", "storage.status.protection", "storage.status.alarm":
+			if fact.Value == nil || fact.Value.Symbol == nil {
+				t.Fatalf("%s: %s has no symbol", state.Name, fact.Key.FactID)
+			}
+			got[fact.Key.FactID] = fact.Value.Symbol.Token
+		case "storage.pack.voltage":
+		default:
+			continue
+		}
+		subjects[*fact.Key.Dimensions[0].Value.Text] = true
+	}
+	if got["storage.status.warning"] != state.Warning || got["storage.status.protection"] != state.Protection || got["storage.status.alarm"] != "" {
+		t.Errorf("%s: %v, want warning %q and protection %q", state.Name, got, state.Warning, state.Protection)
+	}
+	if len(subjects) != 1 {
+		t.Errorf("%s: conditions are not on the battery pack: %v", state.Name, subjects)
+	}
 }
 
 type legacyReplayRecord struct {

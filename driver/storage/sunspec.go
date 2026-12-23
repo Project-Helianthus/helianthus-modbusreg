@@ -26,11 +26,11 @@ const (
 
 	// Model 160 reports lifetime DC watt-hours per module and model 714 reports
 	// injected and absorbed watt-hours per port. The module role is unknown, and
-	// a module label does not establish storage charge or discharge. The port
-	// type has no name, so the port is not established as a storage port. Those
-	// watt-hours stay in the namespace; the pack energy elements are withheld.
+	// a module label does not establish storage charge or discharge. A port that
+	// states no type is not established as a storage port. Those watt-hours stay
+	// in the namespace; the pack energy elements are withheld.
 	reasonModuleRoleUnstated = "the model 160 module role is not stated, and a module label does not establish storage charge or discharge"
-	reasonPortTypeUnnamed    = "the model 714 port type is not named, so the port is not established as a storage port"
+	reasonPortTypeUnstated   = "the model 714 port states no type, so the port is not established as a storage port"
 )
 
 // SunSpecStorage configures one storage segment of a chain. Position is the
@@ -184,9 +184,12 @@ type sunRow struct {
 // sunSpecRows map the native points of the storage models to elements. A point
 // whose native unit differs from the row's is not mapped. Model 713 supplies
 // the capacity, the state of charge and of health and the available energy;
-// Model 802 supplies the electrical observations of the pack. The enumerations of
-// models 713 and 802 carry no symbol table in the decoder, so their charge
-// state stays native.
+// model 802 the ratings, states, limits and electrical observations of the
+// battery; a row of the cell dimension states the highest or lowest value of one
+// cell; model 714 rows apply to a port of type storage only. The rated charge of
+// model 802 stays native: storage.capacity.charge is a counter. Values of a whole
+// string have no element. The enumerations of models 713 and 802 carry no
+// symbol table in the decoder, so their charge state stays native.
 var sunSpecRows = []sunRow{
 	{120, "storage.rating.energy", Row{Native: "WHRtg", NativeUnit: "Wh", Element: "storage.energy.nominal_capacity", Dimension: dimPack, Unit: unitJoule, Conv: whToJoule}},
 	{124, "storage.status.state_of_charge", Row{Native: "ChaState", NativeUnit: "% AhrRtg", Element: "storage.state.soc", Dimension: dimPack, Unit: unitRatio, Conv: percent}},
@@ -199,7 +202,43 @@ var sunSpecRows = []sunRow{
 	{802, "battery.base.current", Row{Native: "A", NativeUnit: "A", Element: "storage.pack.current", Dimension: dimPack, Unit: unitAmpere, Conv: identity, Unstated: true}},
 	{802, "battery.base.power", Row{Native: "W", NativeUnit: "W", Element: "storage.pack.power", Dimension: dimPack, Unit: unitWatt, Conv: identity, Unstated: true}},
 	{802, "battery.base.cycle_count", Row{Native: "NCyc", NativeUnit: "none", Element: "storage.state.cycle_count", Dimension: dimPack, Unit: unitOne, Conv: identity}},
+	{802, "storage.status.state_of_charge", Row{Native: "SoC", NativeUnit: "%WHRtg", Element: "storage.state.soc", Dimension: dimPack, Unit: unitRatio, Conv: percent}},
+	{802, "storage.status.state_of_health", Row{Native: "SoH", NativeUnit: "%", Element: "storage.state.soh", Dimension: dimPack, Unit: unitRatio, Conv: percent}},
+	{802, "storage.rating.energy", Row{Native: "WHRtg", NativeUnit: "Wh", Element: "storage.energy.nominal_capacity", Dimension: dimPack, Unit: unitJoule, Conv: whToJoule}},
+	{802, "storage.rating.max_charge_power", Row{Native: "WChaRteMax", NativeUnit: "W", Element: "storage.nameplate.dc_charge_power_maximum", Dimension: dimPack, Unit: unitWatt, Conv: identity}},
+	{802, "storage.rating.max_discharge_power", Row{Native: "WDisChaRteMax", NativeUnit: "W", Element: "storage.nameplate.dc_discharge_power_maximum", Dimension: dimPack, Unit: unitWatt, Conv: identity}},
+	{802, "battery.base.current.charge_max", Row{Native: "AChaMax", NativeUnit: "A", Element: "storage.limit.charge_current", Dimension: dimPack, Unit: unitAmpere, Conv: identity}},
+	{802, "battery.base.current.discharge_max", Row{Native: "ADisChaMax", NativeUnit: "A", Element: "storage.limit.discharge_current", Dimension: dimPack, Unit: unitAmpere, Conv: identity}},
+	{802, "battery.base.cell_voltage.max", Row{Native: "CellVMax", NativeUnit: "V", Element: "storage.cell.voltage_maximum", Dimension: dimCell, Unit: unitVolt, Conv: identity}},
+	{802, "battery.base.cell_voltage.min", Row{Native: "CellVMin", NativeUnit: "V", Element: "storage.cell.voltage_minimum", Dimension: dimCell, Unit: unitVolt, Conv: identity}},
+	{804, "battery.module.cell_voltage.max", Row{Native: "ModCellVMax", NativeUnit: "V", Element: "storage.cell.voltage_maximum", Dimension: dimCell, Unit: unitVolt, Conv: identity}},
+	{804, "battery.module.cell_voltage.min", Row{Native: "ModCellVMin", NativeUnit: "V", Element: "storage.cell.voltage_minimum", Dimension: dimCell, Unit: unitVolt, Conv: identity}},
+	{804, "battery.module.cell_temperature.max", Row{Native: "ModCellTmpMax", NativeUnit: "C", Element: "storage.temperature.cell", Dimension: dimCell, Unit: unitKelvin, Conv: toKelvin}},
+	{804, "battery.module.cell_temperature.min", Row{Native: "ModCellTmpMin", NativeUnit: "C", Element: "storage.temperature.cell", Dimension: dimCell, Unit: unitKelvin, Conv: toKelvin}},
+	{805, "battery.module.cell_voltage.max", Row{Native: "CellVMax", NativeUnit: "V", Element: "storage.cell.voltage_maximum", Dimension: dimCell, Unit: unitVolt, Conv: identity}},
+	{805, "battery.module.cell_voltage.min", Row{Native: "CellVMin", NativeUnit: "V", Element: "storage.cell.voltage_minimum", Dimension: dimCell, Unit: unitVolt, Conv: identity}},
+	{805, "battery.module.cell_temperature.max", Row{Native: "CellTmpMax", NativeUnit: "C", Element: "storage.temperature.cell", Dimension: dimCell, Unit: unitKelvin, Conv: toKelvin}},
+	{805, "battery.module.cell_temperature.min", Row{Native: "CellTmpMin", NativeUnit: "C", Element: "storage.temperature.cell", Dimension: dimCell, Unit: unitKelvin, Conv: toKelvin}},
+	{714, "der.dc.port.current", Row{Native: "DCA", NativeUnit: "A", Element: "storage.pack.current", Dimension: dimPack, Unit: unitAmpere, Conv: identity, Unstated: true}},
+	{714, "der.dc.port.voltage", Row{Native: "DCV", NativeUnit: "V", Element: "storage.pack.voltage", Dimension: dimPack, Unit: unitVolt, Conv: identity}},
+	{714, "der.dc.port.power", Row{Native: "DCW", NativeUnit: "W", Element: "storage.pack.power", Dimension: dimPack, Unit: unitWatt, Conv: identity, Unstated: true}},
+	{714, "der.dc.port.temperature", Row{Native: "Tmp", NativeUnit: "C", Element: "storage.temperature.pack", Dimension: dimPack, Unit: unitKelvin, Conv: toKelvin}},
+	{714, "der.dc.port.energy.injected", Row{Native: "DCWhInj", NativeUnit: "Wh", Element: "storage.energy.discharged", Dimension: dimPack, Unit: unitJoule, Conv: whToJoule, Loss: lossCounter}},
+	{714, "der.dc.port.energy.absorbed", Row{Native: "DCWhAbs", NativeUnit: "Wh", Element: "storage.energy.charged", Dimension: dimPack, Unit: unitJoule, Conv: whToJoule, Loss: lossCounter}},
 }
+
+// sunSpecPrecedence orders the models that state one element about one resource.
+// A candidate is identified by binding, resource and element, so two such models
+// would produce the same candidate twice. No document says which model wins:
+// the first of this order that states a value supplies it, and the others keep
+// theirs as native members.
+var sunSpecPrecedence = []uint16{713, 802, 805, 804, 124, 120}
+
+// The port types of model 714 run from PV (0) to DC-DC (6).
+const (
+	portTypeStorage = 1
+	portTypeLast    = 6
+)
 
 // chargeStates is the symbol table of the Model 124 charge state: the native
 // names reduce to the coarser symbols of the element, and the reduction is a
@@ -214,6 +253,7 @@ func (p *Publisher) PublishSunSpec(ctx context.Context, obs SunSpecObservation) 
 }
 
 type segment struct {
+	slot     string
 	pack     int
 	controls int
 	ratio    map[string]*big.Rat
@@ -222,7 +262,7 @@ type segment struct {
 
 func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 	pl := plan{profile: sunspecProfile, protocol: sunspecProtocol, nativeKind: sunspecNative, registryKind: sunspecRegistry,
-		profileID: sunspecProfile, receipt: obs.Receipt, identity: -1, accuracy: map[int]references.Query{}}
+		profileID: sunspecProfile, receipt: obs.Receipt, identity: -1, accuracy: map[int]references.Query{}, restated: true}
 	segments := map[uint32]*segment{}
 	for _, cfg := range p.cfg.SunSpec {
 		pack, err := p.positioned(&pl, cfg.Pack)
@@ -233,7 +273,7 @@ func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 			pl.identity = pack
 		}
 		pl.service(pack, svcPack)
-		segments[cfg.Position] = &segment{pack: pack, ratio: map[string]*big.Rat{}, unit: map[string]string{}}
+		segments[cfg.Position] = &segment{slot: cfg.Pack, pack: pack, ratio: map[string]*big.Rat{}, unit: map[string]string{}}
 	}
 	if pl.identity < 0 {
 		return plan{}, fmt.Errorf("storage: no SunSpec storage segment is configured")
@@ -263,6 +303,7 @@ func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 			}
 		}
 	}
+	var ranks []int
 	for _, d := range obs.Decisions {
 		seg, ok := p.segmentOf(d, segments)
 		if !ok || !d.Admitted() {
@@ -275,6 +316,10 @@ func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 		if err := p.sunSpecDecision(&pl, seg, d, occ); err != nil {
 			return plan{}, err
 		}
+		rank := slices.Index(sunSpecPrecedence, occ.ModelID())
+		for len(ranks) < len(pl.facts) {
+			ranks = append(ranks, rank)
+		}
 		if d.ProfileID() == sunspec.MPPTMonitoringCapabilityID {
 			for _, reading := range batteryReadings[occ.Ordinal] {
 				if err := pl.sunSpecBatteryReading(seg.pack, reading); err != nil {
@@ -286,7 +331,32 @@ func (p *Publisher) sunSpecPlan(obs SunSpecObservation) (plan, error) {
 	for _, seg := range segments {
 		p.sunSpecLimits(&pl, seg)
 	}
+	pl.facts = oneFactEach(pl.facts, ranks)
 	return pl, nil
+}
+
+// oneFactEach keeps one fact for each resource and element: the one of the
+// lowest rank, and of equal ranks the first. Facts past the ranks state an
+// element no model shares.
+func oneFactEach(facts []factDecl, ranks []int) []factDecl {
+	type stated struct {
+		node    int
+		element semreg.DefinitionID
+	}
+	chosen := map[stated]int{}
+	for i, f := range facts {
+		key := stated{f.node, f.element}
+		if have, ok := chosen[key]; !ok || i < len(ranks) && ranks[i] < ranks[have] {
+			chosen[key] = i
+		}
+	}
+	out := make([]factDecl, 0, len(chosen))
+	for i, f := range facts {
+		if chosen[stated{f.node, f.element}] == i {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // Battery-port observations are native members independent of pack facts.
@@ -369,27 +439,171 @@ func (p *Publisher) sunSpecDecision(pl *plan, seg *segment, d sunspec.Capability
 			return err
 		}
 	}
+	if err := pl.sunSpecCells(seg.pack, model, d.Facts(), d.RepeatedEntries()); err != nil {
+		return err
+	}
 	lifetime := false
 	for _, e := range d.RepeatedEntries() {
 		group := fmt.Sprintf("%sgroup_%d.", prefix, e.Index)
+		typ, typed := portType(e)
 		for _, f := range e.Facts {
 			if err := p.sunSpecMember(pl, seg.pack, group, f); err != nil {
 				return err
 			}
-			if wattHoursUnassigned(model, f) {
+			if wattHoursUnassigned(model, f) && (model != 714 || !typed) {
 				lifetime = true
 			}
 		}
 		pl.members = append(pl.members, memberDecl{seg.pack, group + "raw_span", Native{Source: "raw_span", Text: rawSpan(occ)}})
+		if model == 714 && typed && typ == portTypeStorage {
+			if err := p.sunSpecStoragePort(pl, seg, e); err != nil {
+				return err
+			}
+		}
 	}
 	if lifetime {
 		reason := reasonModuleRoleUnstated
 		if model == 714 {
-			reason = reasonPortTypeUnnamed
+			reason = reasonPortTypeUnstated
 		}
 		p.withholdEnergy(pl, seg.pack, reason)
 	}
 	return nil
+}
+
+// portType is the DC port type a model 714 port states.
+func portType(e sunspec.CapabilityEntry) (uint64, bool) {
+	for _, f := range e.Facts {
+		if f.FieldID() == "der.dc.port.type" {
+			n, _, ok := f.SourceValue().Enum()
+			return uint64(n), ok && uint64(n) <= portTypeLast
+		}
+	}
+	return 0, false
+}
+
+// sunSpecStoragePort publishes a port of type storage on a pack of its own
+// under the configured battery, named by the port number.
+func (p *Publisher) sunSpecStoragePort(pl *plan, seg *segment, e sunspec.CapabilityEntry) error {
+	pack, err := p.positioned(pl, fmt.Sprintf("%s-port-%d", seg.slot, e.Index))
+	if err != nil {
+		return err
+	}
+	pl.service(pack, svcPack)
+	if query, ok := pl.accuracy[seg.pack]; ok {
+		pl.accuracy[pack] = query
+	}
+	for _, f := range e.Facts {
+		for _, row := range sunSpecRows {
+			if row.Model != 714 || row.Field != f.FieldID() || row.NativeUnit != f.Unit() {
+				continue
+			}
+			if r, ok, err := numberOf(f); err != nil {
+				return err
+			} else if ok {
+				if err := pl.fact(pack, row.Row, r, fmt.Sprintf("port_index=%d", e.Index)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// numberOf is the exact number a capability fact states.
+func numberOf(f sunspec.CapabilityFact) (*big.Rat, bool, error) {
+	n, ok := f.Value().Number()
+	if !ok {
+		return nil, false, nil
+	}
+	r, err := ratOf(n)
+	return r, err == nil, err
+}
+
+// sunSpecCells publishes the highest and lowest values the battery models state
+// for cells. Model 802 names the string and module of its two voltages, which
+// stay evidence; models 804 and 805 name the cell of each module value.
+func (pl *plan) sunSpecCells(pack int, model uint16, facts []sunspec.CapabilityFact, entries []sunspec.CapabilityEntry) error {
+	switch model {
+	case 802:
+		for _, row := range sunSpecRows {
+			if row.Model != model || row.Dimension != dimCell {
+				continue
+			}
+			var where []string
+			for _, at := range []string{"string", "module"} {
+				if index, ok := indexOf(facts, row.Field+"_"+at); ok {
+					where = append(where, at+"_index="+index)
+				}
+			}
+			slot := "cell-" + strings.ReplaceAll(strings.TrimPrefix(string(row.Element), "storage.cell."), "_", "-")
+			if err := pl.sunSpecCell(pack, row.Row, facts, row.Field, slot, strings.Join(where, " ")); err != nil {
+				return err
+			}
+		}
+	case 804:
+		str, ok := indexOf(facts, "battery.string.index")
+		if !ok {
+			return nil
+		}
+		for _, e := range entries {
+			if err := pl.sunSpecModuleCells(pack, model, str, strconv.Itoa(int(e.Index)), e.Facts); err != nil {
+				return err
+			}
+		}
+	case 805:
+		str, hasString := indexOf(facts, "battery.module.string_index")
+		module, hasModule := indexOf(facts, "battery.module.index")
+		if hasString && hasModule {
+			return pl.sunSpecModuleCells(pack, model, str, module, facts)
+		}
+	}
+	return nil
+}
+
+// sunSpecModuleCells publishes each value of a module on the cell the model
+// names for it. A value without a cell number, or with number 0, stays native.
+func (pl *plan) sunSpecModuleCells(pack int, model uint16, str, module string, facts []sunspec.CapabilityFact) error {
+	for _, row := range sunSpecRows {
+		if row.Model != model || row.Dimension != dimCell {
+			continue
+		}
+		cell, ok := indexOf(facts, row.Field+"_cell")
+		if !ok || cell == "0" {
+			continue
+		}
+		slot := "string-" + str + ".module-" + module + ".cell-" + cell
+		where := "string_index=" + str + " module_index=" + module + " cell_index=" + cell
+		if err := pl.sunSpecCell(pack, row.Row, facts, row.Field, slot, where); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sunSpecCell declares the cell resource of one stated value and its fact.
+func (pl *plan) sunSpecCell(pack int, row Row, facts []sunspec.CapabilityFact, field, slot, where string) error {
+	for _, f := range facts {
+		if f.FieldID() != field || f.Unit() != row.NativeUnit {
+			continue
+		}
+		r, ok, err := numberOf(f)
+		if err != nil || !ok {
+			return err
+		}
+		return pl.fact(pl.node(nodeDecl{kind: kindCell, slot: slot, parent: pack}), row, r, where)
+	}
+	return nil
+}
+
+// indexOf is the number of a string, module or cell, as the model states it.
+func indexOf(facts []sunspec.CapabilityFact, field string) (string, bool) {
+	for _, f := range facts {
+		if f.FieldID() == field {
+			return f.Value().Number()
+		}
+	}
+	return "", false
 }
 
 // wattHoursUnassigned is a lifetime or per-port watt-hour the model states
@@ -473,15 +687,11 @@ func (p *Publisher) sunSpecFact(pl *plan, seg *segment, model uint16, prefix str
 		return nil
 	}
 	for _, row := range sunSpecRows {
-		if row.Model != model || row.Field != f.FieldID() || row.NativeUnit != f.Unit() {
+		if row.Model != model || row.Field != f.FieldID() || row.NativeUnit != f.Unit() || row.Dimension != dimPack {
 			continue
 		}
-		num, ok := f.Value().Number()
-		if !ok {
-			return nil
-		}
-		r, err := ratOf(num)
-		if err != nil {
+		r, ok, err := numberOf(f)
+		if err != nil || !ok {
 			return err
 		}
 		return pl.fact(seg.pack, row.Row, r, "")

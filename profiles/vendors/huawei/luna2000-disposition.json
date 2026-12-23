@@ -110,7 +110,7 @@
         "outcome": "NO_ADMISSIBLE_PROFILE",
         "selected_profile": "",
         "native_fact_count": 0,
-        "reason": "the parent inverter has a selected monitoring profile, but no consulted edition defines the battery group for its family, so no battery profile is selected"
+        "reason": "the parent inverter has a selected monitoring profile and no standalone battery profile exists; the battery words its card documents are read under the inverter profile"
       },
       {
         "id": "model_without_firmware",
@@ -184,7 +184,7 @@
     "exception_semantics": "RETAIN_LAST_KNOWN_GOOD_NO_NEGATION"
   },
   "battery_groups": {
-    "status": "PRESENT_NOT_ADMITTED",
+    "status": "MONITORING_BY_CONTRACT",
     "groups": [
       {
         "offset": 37000,
@@ -199,14 +199,56 @@
         "quantity": 1
       }
     ],
+    "not_read": [
+      {
+        "offset": 47000,
+        "quantity": 1
+      }
+    ],
     "answered_with_data_on": [
       "SUN2000 MAP0 series"
     ],
     "presence_grade": "PROVEN",
-    "meanings_grade": "UNKNOWN",
+    "meanings_grade": "HYPOTHESIS",
     "zero_word_rule_grade": "HYPOTHESIS",
     "presence_word_grade": "UNKNOWN",
-    "facts_admitted": false,
+    "facts_admitted": true,
+    "decoded_by_inverter_cards": [
+      {
+        "cards": [
+          "L-V200",
+          "LB-C00",
+          "LB-C10",
+          "LC",
+          "MA-C00"
+        ],
+        "facts": 84
+      },
+      {
+        "cards": [
+          "MA-V200"
+        ],
+        "facts": 82
+      },
+      {
+        "cards": [
+          "L-LEGACY",
+          "SUN-V300"
+        ],
+        "facts": 4
+      }
+    ],
+    "published_when": "huawei_storage names the child unit of the inverter",
+    "settings_written": {
+      "cards": [
+        "MA-V200"
+      ],
+      "offsets": [
+        47247,
+        47249
+      ],
+      "when": "huawei_storage also names a system and the child shows a battery"
+    },
     "port_definitions": "the two consulted LUNA2000 port definitions cover commercial and utility-scale storage, not the residential packs behind the EMMA, so no battery field rests on them and no document is pinned here"
   },
   "private_functions": {

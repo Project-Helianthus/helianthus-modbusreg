@@ -141,8 +141,8 @@ func sunSpecPriorFacts(t *testing.T, candidates map[semreg.CandidateID]semreg.Fa
 	facts := make(map[string]any)
 	for _, candidate := range candidates {
 		if len(candidate.Key.Dimensions) != 1 || candidate.Key.Dimensions[0].Value.Text == nil ||
-			candidate.Key.Dimensions[0].ID != "storage.dimension.pack" {
-			t.Fatalf("expected a pack subject for %s: %+v", candidate.Key.FactID, candidate.Key.Dimensions)
+			(candidate.Key.Dimensions[0].ID != "storage.dimension.pack" && candidate.Key.Dimensions[0].ID != "storage.dimension.cell") {
+			t.Fatalf("expected a pack or cell subject for %s: %+v", candidate.Key.FactID, candidate.Key.Dimensions)
 		}
 		key := string(candidate.Key.FactID) + "@" + *candidate.Key.Dimensions[0].Value.Text
 		if _, duplicate := facts[key]; duplicate {
