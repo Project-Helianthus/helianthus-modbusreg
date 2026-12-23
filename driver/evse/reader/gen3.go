@@ -403,7 +403,7 @@ func (r *ChargerReader) provisional(record tesla.Gen3ReadRecord, anchor *tesla.G
 	r.retainReadback(record)
 	observation := ProvisionalObservation{Readback: readback, Receipt: receiptOf(record), Anchor: receiptOf(record)}
 	if anchor != nil {
-		observation.Anchor = receiptOf(*anchor)
+		observation.Anchor, observation.Set = receiptOf(*anchor), true
 	}
 	return r.feed.Provisional(observation)
 }

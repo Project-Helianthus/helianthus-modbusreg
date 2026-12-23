@@ -58,8 +58,9 @@ type Result struct {
 	Dispatched time.Time
 	AckAt      time.Time
 
-	// Snapshot and Candidate are the exact later snapshot and the allocated
-	// current candidate of this readback; absent for a release.
+	// Snapshot and Candidate are the exact later snapshot and the candidate of
+	// this readback: the allocated current or, for the supply operation, the
+	// supply state. Absent for a release of the allocated current.
 	Snapshot  *semreg.Snapshot
 	Candidate *semreg.FactCandidate
 

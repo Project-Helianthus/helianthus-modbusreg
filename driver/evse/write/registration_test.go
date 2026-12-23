@@ -13,7 +13,7 @@ func TestTheExecutorExistsWhileTheWriterRunsAndIsGoneAfterStop(t *testing.T) {
 	live := r.session.live()
 	routes := r.session.recordedRoutes()
 	sources := r.session.recordedSources()
-	if len(live) != 1 || len(routes) != 1 || len(sources) != 1 {
+	if len(live) != 2 || len(routes) != 2 || len(sources) != 2 {
 		t.Fatalf("executors %d routes %d sources %d", len(live), len(routes), len(sources))
 	}
 	route := routes[0]
@@ -33,6 +33,15 @@ func TestTheExecutorExistsWhileTheWriterRunsAndIsGoneAfterStop(t *testing.T) {
 	}
 	if report := r.writer.Stop(context.Background()); !report.Confirmed {
 		t.Fatalf("%+v", report)
+	}
+	if supply := routes[1]; supply.Operation != definition(SupplyOperationID) || live[1].route.Route != supply.Route ||
+		supply.For.Key.FactID != SupplyArgumentID || sources[1].For.Key.FactID != SupplyArgumentID || sources[1].PathKey != PathKey ||
+		supply.Route.CapabilityInstance != r.pub.CapabilityInstanceIdentifier(reader.SetSupply) ||
+		supply.Route.ServiceInstance != r.pub.ServiceInstanceIdentifier(reader.ReadEVSE) {
+		t.Fatalf("supply route %+v", supply)
+	}
+	if dimension := routes[1].For.Key.Dimensions[0]; dimension.ID != SupplyDimensionID || *dimension.Value.Text != r.pub.EVSE {
+		t.Fatalf("the supply route is not on the charger: %+v", dimension)
 	}
 	if len(r.session.live()) != 0 {
 		t.Fatal("the executor is still registered after stop")

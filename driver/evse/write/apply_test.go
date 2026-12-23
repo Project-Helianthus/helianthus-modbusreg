@@ -263,8 +263,8 @@ func TestDocumentedCurrentLimitReadbackConfirmsAbsentOrFalseInhibit(t *testing.T
 			if !ok || !expiry.Time.Equal(unix(1000+899)) || expiry.Receipt.Wall != got.AckAt {
 				t.Fatalf("expiry %+v, want the set acknowledgement plus 899 seconds", expiry)
 			}
-			if _, ok := view.Fact(reader.ElementSupply); ok {
-				t.Fatalf("supply published for a non-inhibited limit: %+v", view)
+			if supply, ok := view.Fact(reader.ElementSupply); !ok || supply.Symbol != reader.SymbolSupplyChargingEnabled {
+				t.Fatalf("the set readback without a pause does not enable charging: %+v", view)
 			}
 			wantDocumentedFrames(r, "0e320cca01090a07080c1084071800")
 		})

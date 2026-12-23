@@ -1,17 +1,25 @@
 package write
 
 import (
+	"time"
+
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/operation"
 )
 
 type renewal struct{ stop chan struct{} }
 
+// ending is the wait for the end time of a charging permission.
+type ending struct {
+	at   time.Time
+	stop chan struct{}
+}
+
 // held follows a command that sent a t25. A limit that the native comparison
 // establishes to be in force is sent again at the renewal period with the same
 // request; a sent request that does not establish one ends the renewal, and a
-// command that sent nothing leaves it as it was. The caller holds the lifecycle
-// lock.
+// command that sent nothing leaves it as it was. A sent request also replaces
+// the end time of the request before it. The caller holds the lifecycle lock.
 func (w *Writer) held(guard operation.GuardClaims, request tesla.ProvisionalCurrentLimitRequest, r Result) Result {
 	switch {
 	case !r.LimitRequestSent():
@@ -23,7 +31,82 @@ func (w *Writer) held(guard operation.GuardClaims, request tesla.ProvisionalCurr
 	default:
 		w.disarm()
 	}
+	if r.LimitRequestSent() {
+		w.replaceEnd(r)
+	}
 	return r
+}
+
+// replaceEnd drops the end time of the request before a sent one. A request the
+// station rejected had no effect and leaves it. The caller holds the lifecycle
+// lock.
+func (w *Writer) replaceEnd(r Result) {
+	if r.Level != LevelNoEffect {
+		w.cancelEnd()
+	}
+}
+
+func (w *Writer) cancelEnd() {
+	if w.end != nil {
+		close(w.end.stop)
+		w.end = nil
+	}
+}
+
+// armEnd waits for the end time of the permission just requested. The caller
+// holds the lifecycle lock.
+func (w *Writer) armEnd(guard operation.GuardClaims, at time.Time) {
+	w.cancelEnd()
+	w.end = &ending{at: at, stop: make(chan struct{})}
+	w.wg.Add(1)
+	go w.awaitEnd(w.end, guard)
+}
+
+func (w *Writer) awaitEnd(e *ending, guard operation.GuardClaims) {
+	defer w.wg.Done()
+	for {
+		wait := e.at.Sub(w.clock.Now())
+		if wait <= 0 {
+			if w.endOnce(e, guard) {
+				return
+			}
+			wait = EndRetryPeriod
+		}
+		select {
+		case <-e.stop:
+			return
+		case <-w.runCtx.Done():
+			return
+		case <-w.clock.After(wait):
+		}
+	}
+}
+
+// endOnce ends the renewal of the current of the permission and sends the
+// pause. It reports false while no t25 of the pause was handed to the peer. A
+// pause in force is then renewed like the pause of a command.
+func (w *Writer) endOnce(e *ending, guard operation.GuardClaims) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.end != e {
+		return true
+	}
+	w.disarm()
+	switch w.admit(w.runCtx, guard) {
+	case "":
+	case ReasonNotReady, ReasonNotWritable:
+		return false
+	default:
+		w.cancelEnd()
+		return true
+	}
+	result := w.send(w.runCtx, guard, pauseRequest(), 0, Result{}, confirmNone)
+	if !result.LimitRequestSent() {
+		return false
+	}
+	w.cancelEnd()
+	w.held(guard, pauseRequest(), result)
+	return true
 }
 
 func (w *Writer) disarm() {
@@ -59,6 +142,11 @@ func (w *Writer) renewOnce(r *renewal, guard operation.GuardClaims, request tesl
 	if w.renewal != r {
 		return false
 	}
+	if w.end != nil && !w.clock.Now().Before(w.end.at) {
+		// The permission of this limit has ended; only the pause follows.
+		w.disarm()
+		return false
+	}
 	switch w.admit(w.runCtx, guard) {
 	case "":
 	case ReasonNotReady, ReasonNotWritable:
@@ -67,7 +155,7 @@ func (w *Writer) renewOnce(r *renewal, guard operation.GuardClaims, request tesl
 		w.disarm()
 		return false
 	}
-	result := w.send(w.runCtx, guard, request, 0, Result{}, false)
+	result := w.send(w.runCtx, guard, request, 0, Result{}, confirmNone)
 	switch {
 	case !result.LimitRequestSent():
 		// Nothing was handed to the peer, for example a read held the

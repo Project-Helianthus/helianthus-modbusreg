@@ -103,10 +103,11 @@ func outcomeOf(level Level) operation.Outcome {
 }
 
 // completion turns the result of a command into the evidence the router takes:
-// the delivery, the acknowledgement of the t26 and, for a set or a pause whose
-// returned t28 was published, the exact later snapshot. The t25 that was sent
-// and the t28 that was returned are separate evidence. A release carries no
-// snapshot and no readback.
+// the delivery, the acknowledgement of the t26 and, where the returned t28 was
+// published as the fact of the command, the exact later snapshot. The t25 that
+// was sent and the t28 that was returned are separate evidence. A release of
+// the allocated current carries no snapshot and no readback; a release of the
+// supply operation carries those of the supply state.
 func (w *Writer) completion(d driver.Dispatch, r Result) driver.Completion {
 	sent := r.LimitRequestSent()
 	now := w.clock.Now()
@@ -163,7 +164,7 @@ func (w *Writer) completion(d driver.Dispatch, r Result) driver.Completion {
 		returned := evidence(kind, returnedMaterial(r.Returned, r.Matches))
 		refs = append(refs, returned)
 		readStep := driver.CompoundStep{Point: "t27_t28", Attempted: true}
-		if r.Snapshot != nil && r.Candidate != nil && !r.Release {
+		if r.Snapshot != nil && r.Candidate != nil {
 			relation := operation.ReadbackContradicts
 			if r.Level == LevelReadbackConfirmed {
 				relation = operation.ReadbackConfirms

@@ -9,12 +9,20 @@ import (
 
 var _ driver.Executor = (*Writer)(nil)
 
-// Execute answers one dispatch of the operation. The amperes argument is one
-// native set or pause; the boolean false is the typed release. The boolean
-// true, a request that carries anything else or more than one argument, and a
-// route or connector with no registered owner send nothing and are answered
-// with their reason.
+// Execute answers one dispatch of either operation. For the allocated current
+// the amperes argument is one native set or pause and the boolean false is the
+// typed release; the boolean true, a request that carries anything else or more
+// than one argument, and a route or connector with no registered owner send
+// nothing and are answered with their reason. The supply operation is described
+// at ApplySupply.
 func (w *Writer) Execute(ctx context.Context, d driver.Dispatch) (driver.Completion, error) {
+	if d.Request.Operation == definition(SupplyOperationID) {
+		request, reason := w.decodeSupply(d)
+		if reason != "" {
+			return w.completion(d, refused(reason)), nil
+		}
+		return w.completion(d, w.ApplySupply(ctx, d.Guard, request)), nil
+	}
 	amps, release, reason := w.decode(d)
 	if reason != "" {
 		return w.completion(d, refused(reason)), nil
