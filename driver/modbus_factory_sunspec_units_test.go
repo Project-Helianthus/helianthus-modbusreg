@@ -34,12 +34,13 @@ type unitPeer struct {
 	mu       sync.Mutex
 	images   map[byte][]uint16
 	silent   map[byte]bool
+	drops    map[byte]bool
 	requests []unitRequest
 }
 
 func startUnitPeer(t *testing.T, images map[byte][]uint16) *unitPeer {
 	t.Helper()
-	peer := &unitPeer{listener: mixedReplayListener(t), images: images, silent: map[byte]bool{}}
+	peer := &unitPeer{listener: mixedReplayListener(t), images: images, silent: map[byte]bool{}, drops: map[byte]bool{}}
 	var open sync.Map
 	go func() {
 		for {
@@ -69,8 +70,12 @@ func (p *unitPeer) serve(conn net.Conn) {
 		p.mu.Lock()
 		p.requests = append(p.requests, request)
 		image, silent := p.images[request.unit], p.silent[request.unit]
+		dropped := p.drops[request.unit]
 		response, ok := p.answer(conn, header, request, image)
 		p.mu.Unlock()
+		if dropped {
+			return
+		}
 		if silent {
 			continue
 		}
@@ -100,6 +105,13 @@ func (p *unitPeer) answer(conn net.Conn, header []byte, request unitRequest, ima
 		response = binary.BigEndian.AppendUint16(response, word)
 	}
 	return response, true
+}
+
+// drop makes the peer close the connection on a request for the unit.
+func (p *unitPeer) drop(unit byte, dropped bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.drops[unit] = dropped
 }
 
 // set changes what a unit answers with.
@@ -487,6 +499,61 @@ func TestSunSpecUnitThatDoesNotAnswerLeavesTheOthersPublishing(t *testing.T) {
 			awaitRepublished(t, host, host.snapshot(t), answeringPower)
 			if got := sortedValues(powers(host.snapshot(t), "pv.ac.aggregate_active_power")); !slices.Equal(got, both) {
 				t.Fatalf("inverter powers %v after unit %d stopped answering, want %v", got, absent, both)
+			}
+		})
+	}
+}
+
+// A unit that stays silent or closes the connection for many polls costs the
+// others nothing, and is read again when it answers. The abandoned responses of
+// one connection are bounded at 32.
+func TestSunSpecUnitThatKeepsFailingNeverStopsTheOthers(t *testing.T) {
+	silent := func(peer *unitPeer, image []uint16, failing bool) { peer.set(2, image, failing) }
+	drops := func(peer *unitPeer, _ []uint16, failing bool) { peer.drop(2, failing) }
+	for _, tc := range []struct {
+		name    string
+		polls   int
+		fail    func(peer *unitPeer, image []uint16, failing bool)
+		counted bool
+	}{
+		{"silent", 36, silent, false},
+		{"drops the connection", 8, drops, false},
+		{"drops the connection with counted events", 8, drops, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			images := map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500), 2: inverterImage(t, "synthetic-b", 1800)}
+			answering := images[2]
+			peer := startUnitPeer(t, images)
+			// The polls are run by hand, so the paced poll never comes due.
+			factory := new(Factory)
+			instance := constructDefault(t, factory, unitsConfig(t, peer, `"units":[1,2],`, time.Hour)).(*sunSpecInstance)
+			if tc.counted {
+				// A SunSpec endpoint counts nothing itself. It stands in here for
+				// the families whose transport events are counted.
+				instance.config.events = factory.huaweiTransport.counter(familySmartLogger)
+				instance.config.events.start()
+			}
+			startDefaultInstance(t, instance, newGatewaySession(t, "solar-east"))
+			tc.fail(peer, answering, true)
+			for poll := 1; poll <= tc.polls; poll++ {
+				instance.refresh(managedStepContext(t))
+				if first, second := instance.status.failures[1], instance.status.failures[2]; first != "" || second == "" {
+					t.Fatalf("poll %d: unit 1 %q, unit 2 %q", poll, first, second)
+				}
+			}
+			tc.fail(peer, answering, false)
+			instance.refresh(managedStepContext(t))
+			if first, second := instance.status.failures[1], instance.status.failures[2]; first != "" || second != "" {
+				t.Fatalf("after unit 2 answered: unit 1 %q, unit 2 %q", first, second)
+			}
+			if !tc.counted {
+				return
+			}
+			// The events are counted, and releasing the failed reads adds none.
+			got := factory.TransportMetrics()
+			if !strings.Contains(got, `outcome="write_invocation"`) || strings.Contains(got, `outcome="caller_cancellation"`) {
+				t.Fatalf("counts:\n%s", got)
 			}
 		})
 	}

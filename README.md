@@ -183,6 +183,7 @@ request. The methods accept only the fields named here.
 | `read-registers` | SunSpec and Huawei over Modbus TCP | `unit_id` 1-247, `function` 3 or 4, `offset`, `quantity` 1-125 | The words, the wire bytes and the provenance of one read |
 | `read-profile-observation` | SunSpec over Modbus TCP | optional `sample_id` | One of the newest 32 qualified observations, by default the newest |
 | `read-instance-status` | Huawei | none | The outcome of the last poll, each child, the published resources and the loss |
+| `read-instance-status` | SunSpec over Modbus TCP with two or more `units` | none | Each unit and the failed step of its last poll |
 | `read-current-limits` | Wall Connector Gen 3 | none | The persistent and the provisional current limit with their payloads and receipts |
 | `read-charger-status` | Wall Connector Gen 3 | none | The profile state and a native record for each retained payload |
 | `observe-growatt-storage` | Growatt RS-485 battery | none | A new observation of the battery |
@@ -294,7 +295,8 @@ Set `unit` on an entry in `meter.meters` to read a meter at a separate
 Modbus unit on the managed inverter's TCP connection. For example, an entry
 can be `{"unit":240,"position":2,"role":"grid_connection","grid_connection":"grid-east"}`
 when the site's configuration declares that unit and grid connection. The
-valid unit range is 1–247. Omitting `unit` selects the inverter's unit.
+valid unit range is 1–247. Omitting `unit` selects the first unit of the
+inverter's `units`.
 `position` is the one-based occurrence of the meter model in the chain on
 the selected unit. A chain consisting of Common followed by a meter model
 uses position 2. Each unit and position pair can be assigned once, and
@@ -305,7 +307,9 @@ connection.
 
 The driver reads each separately configured unit with FC03 at startup and
 on the existing refresh cycle. Units come from configuration. The inverter's
-`units` setting and control paths still use unit 1. External meter chains use
+`units` setting takes one or more different units from 1 to 247, unit 1 when
+absent, and the settings of each unit are written to and confirmed from that
+unit. External meter chains use
 the standard meter decoder independently of the inverter's `sunspec_models`
 list. Each complete meter chain carries its response unit, model position,
 and its own acquisition evidence and receipt. A failed walk or rejected meter

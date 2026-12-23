@@ -171,12 +171,20 @@ func (a *tcpRegisterAccess) reconnect(ctx context.Context, dialTimeout time.Dura
 		return errors.New("the Modbus TCP instance is fenced")
 	}
 	state := a.endpoint.Snapshot()
-	if !state.ReconnectRequired {
+	// The transport closes a connection that holds too many abandoned
+	// responses without asking for a reconnect.
+	if !state.ReconnectRequired && state.Resources.ActiveConnections > 0 {
 		return nil
 	}
 	// The transport may already have retired the failed connection.
 	_ = a.endpoint.CloseConnection(a.connection)
-	if !state.ReconnectReady {
+	if state.ReconnectRequired && !state.ReconnectReady {
+		// The failed read is never retried. A retained one would leave no room
+		// for the next, which could then not be waited for. The release event
+		// names no function, so the transport event counts stay as they are.
+		// There is nothing to release after a write or a read the transport
+		// did not retain.
+		_ = a.endpoint.Cancel(a.lastRequest)
 		if err := a.endpoint.WaitReconnect(ctx, a.lastRequest, tcpReconnectWaiter{}); err != nil {
 			return err
 		}
