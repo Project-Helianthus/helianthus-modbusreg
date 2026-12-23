@@ -43,6 +43,7 @@ func preserveHuaweiPVReceipts(facts []semreg.FactCandidate, receipts map[semreg.
 			fact.Quality.Availability = semreg.AvailabilityDegraded
 			if !slices.Contains(fact.Quality.Reasons, reason) {
 				fact.Quality.Reasons = append(slices.Clone(fact.Quality.Reasons), reason)
+				slices.Sort(fact.Quality.Reasons)
 			}
 		}
 		kept = append(kept, fact)

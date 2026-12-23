@@ -341,6 +341,10 @@ func (p *Publisher) observedCandidate(st stamp, pl plan, binding semreg.NativeBi
 		received.ClockID = "clock.utc"
 	}
 	value := f.value
+	reasons := []semreg.DefinitionID{}
+	if f.native.Open == reasonSignNotStated {
+		reasons = append(reasons, semreg.ReasonDirectionUnstated)
+	}
 	source := st.source
 	epoch := st.epoch
 	generation := st.generation
@@ -348,7 +352,7 @@ func (p *Publisher) observedCandidate(st stamp, pl plan, binding semreg.NativeBi
 	return semreg.FactCandidate{
 		CandidateID: id, Key: factKey(f.dim, f.element, n), Value: &value,
 		Quality: semreg.Quality{Assertion: semreg.AssertionObserved, Qualification: semreg.QualificationQualified, Promotion: semreg.PromotionPromoted,
-			Validity: semreg.ValidityGood, Availability: semreg.AvailabilityAvailable, Freshness: semreg.FreshnessFresh, Reasons: []semreg.DefinitionID{}},
+			Validity: semreg.ValidityGood, Availability: semreg.AvailabilityAvailable, Freshness: semreg.FreshnessFresh, Reasons: reasons},
 		Times:           semreg.Times{ReceivedAt: received, ReceiptMonotonic: mono, EvaluatedAt: received, EvaluateMonotonic: mono},
 		FreshnessPolicy: p.cfg.Freshness, BindingID: &bound, SourceEpochID: &epoch, DriverGeneration: &generation,
 		Origin: semreg.OriginRef{OriginID: semreg.OriginID("origin:" + family + ":" + h), Kind: semreg.OriginNativeObservation,

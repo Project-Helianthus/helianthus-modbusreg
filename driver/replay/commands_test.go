@@ -626,12 +626,20 @@ func TestFactoryChargerPublishesThePauseReadback(t *testing.T) {
 	readFeedFixture(t, "testdata/newfeeds.json", &fixture)
 	for _, generation := range []int{1, 2} {
 		t.Run(strconv.Itoa(generation), func(t *testing.T) {
-			replayChargerPause(t, fixture.Charger, generation)
+			replayChargerPause(t, fixture.Charger, generation, 0)
 		})
 	}
 }
 
-func replayChargerPause(t *testing.T, fixture chargerFeed, generation int) {
+// A host can read one reply in two parts with a pause between two bytes; the
+// driver publishes the same facts from it.
+func TestFactoryChargerReadsAReplyWithAPauseBetweenBytes(t *testing.T) {
+	var fixture struct{ Charger chargerFeed }
+	readFeedFixture(t, "testdata/newfeeds.json", &fixture)
+	replayChargerPause(t, fixture.Charger, 1, 5*time.Millisecond)
+}
+
+func replayChargerPause(t *testing.T, fixture chargerFeed, generation int, gap time.Duration) {
 	t.Helper()
 	peer, serialPath := openReplayPTY(t)
 	// This bounds a replay that hangs; each step below waits for its own event.
@@ -650,7 +658,7 @@ func replayChargerPause(t *testing.T, fixture chargerFeed, generation int) {
 	}
 	var position atomic.Int32
 	done := make(chan error, 1)
-	go func() { done <- serveChargerFeed(ctx, peer, wire, &position) }()
+	go func() { done <- serveChargerFeed(ctx, peer, wire, &position, gap) }()
 	session, stop := startCommandReplay(t, ctx, chargerFeedConfig(t, serialPath, node), fmt.Sprintf("epoch:charger-%d", generation), generation, nil)
 	before := session.batch(t, ctx, 0)
 	assertFeedQuantity(t, chargerFact(t, before, "evse.limit.allocated_current"), "unit.ampere", fixture.Initial)
@@ -700,7 +708,9 @@ func chargerFeedConfig(t *testing.T, path string, node byte) contract.Config {
 		}})}
 }
 
-func serveChargerFeed(ctx context.Context, peer *os.File, exchanges []rtuExchange, position *atomic.Int32) error {
+// serveChargerFeed answers as the station does. With a gap, the station's reply
+// arrives in two writes separated by it.
+func serveChargerFeed(ctx context.Context, peer *os.File, exchanges []rtuExchange, position *atomic.Int32, gap time.Duration) error {
 	// Let the factory configure the pseudo-terminal in raw mode before the station sends its probe.
 	if err := awaitReplayPTYRaw(ctx, peer); err != nil {
 		return err
@@ -732,6 +742,13 @@ func serveChargerFeed(ctx context.Context, peer *os.File, exchanges []rtuExchang
 			return err
 		}
 		position.Add(1)
+		if gap > 0 {
+			if _, err := peer.Write(reply[:len(reply)/2]); err != nil {
+				return err
+			}
+			time.Sleep(gap)
+			reply = reply[len(reply)/2:]
+		}
 		if _, err := peer.Write(reply); err != nil {
 			return err
 		}

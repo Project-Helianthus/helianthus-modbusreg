@@ -368,7 +368,7 @@ func (r *run) plant(c hw.ProviderCycle) error {
 				}
 				system = &n
 			}
-			src := source{path: path, native: Native{Source: v.key, Unit: v.unit, Value: v.native}}
+			src := source{path: path, native: Native{Source: v.key, Unit: v.unit, Value: v.native}, unstated: directionUnstated[rw.el.id]}
 			if v.retained {
 				src.retentionReason = huaweiPlantRetained
 			}

@@ -22,6 +22,9 @@ type Row struct {
 	// ZeroAbsent marks a point whose zero word is a placeholder, not a value
 	// (rule 14).
 	ZeroAbsent bool
+	// Unstated marks a signed point whose source states no direction: the value
+	// is published as read with the direction mark.
+	Unstated bool
 }
 
 // Convert applies the row to an exact native value.
@@ -52,7 +55,7 @@ const (
 // unit repairs; the cumulative counters stay ampere-hours.
 var growattRows = []Row{
 	{Native: "pack_voltage_volts", NativeUnit: "V", Element: "storage.pack.voltage", Dimension: dimPack, Unit: unitVolt, Conv: identity},
-	{Native: "pack_current_amps", NativeUnit: "A", Element: "storage.pack.current", Dimension: dimPack, Unit: unitAmpere, Conv: identity, Loss: lossCurrentSign},
+	{Native: "pack_current_amps", NativeUnit: "A", Element: "storage.pack.current", Dimension: dimPack, Unit: unitAmpere, Conv: identity, Loss: lossCurrentSign, Unstated: true},
 	{Native: "soc_percent", NativeUnit: "percent", Element: "storage.state.soc", Dimension: dimPack, Unit: unitRatio, Conv: percent},
 	{Native: "temperature_celsius", NativeUnit: "degree Celsius", Element: "storage.temperature.pack", Dimension: dimPack, Unit: unitKelvin, Conv: toKelvin},
 	{Native: "cumulative_charge_amp_hours", NativeUnit: "Ah", Element: "storage.capacity.charge", Dimension: dimPack, Unit: unitAmpereHour, Conv: identity, Loss: lossCounter},

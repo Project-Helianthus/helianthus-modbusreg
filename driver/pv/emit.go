@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	"slices"
 	"sort"
 
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -47,6 +48,8 @@ type source struct {
 	path            string
 	native          Native
 	retentionReason semreg.DefinitionID
+	// unstated marks a signed value whose source states no direction.
+	unstated bool
 }
 
 // emit publishes one fact. dimText names the subject of the dimension.
@@ -64,6 +67,10 @@ func (r *run) emit(node driver.NodeRef, el element, dimText string, value semreg
 		c.Quality.Reasons = append(c.Quality.Reasons, src.retentionReason)
 	case huaweiPlantRetained:
 		c.Quality.Availability = semreg.AvailabilityDegraded
+	}
+	if src.unstated {
+		c.Quality.Reasons = append(c.Quality.Reasons, semreg.ReasonDirectionUnstated)
+		slices.Sort(c.Quality.Reasons)
 	}
 	if err := c.Validate(); err != nil {
 		return err

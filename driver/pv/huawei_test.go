@@ -1,6 +1,7 @@
 package pv
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -203,7 +204,7 @@ func TestRetainedHuaweiPlantPowerKeepsDegradedAvailability(t *testing.T) {
 		t.Fatalf("plant active-power facts = %d, want 1", len(facts))
 	}
 	quality := facts[0].Candidate.Quality
-	if quality.Availability != semreg.AvailabilityDegraded || quality.Freshness != semreg.FreshnessFresh || len(quality.Reasons) != 0 {
+	if quality.Availability != semreg.AvailabilityDegraded || quality.Freshness != semreg.FreshnessFresh || !slices.Equal(quality.Reasons, []semreg.DefinitionID{semreg.ReasonDirectionUnstated}) {
 		t.Fatalf("retained plant quality changed: %+v", quality)
 	}
 }

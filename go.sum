@@ -1,5 +1,7 @@
 github.com/Project-Helianthus/helianthus-modbus v0.3.1-0.20261206183628-8911411f0a44 h1:b9N1tKVUrB3/WcI8mKus/fbshqUpT0ZqXgIuckn9rJo=
 github.com/Project-Helianthus/helianthus-modbus v0.3.1-0.20261206183628-8911411f0a44/go.mod h1:S+G2EijV7WCm9HBYUVhK5T0FsfU6qDFU3EKvrHMr/Ek=
+github.com/Project-Helianthus/helianthus-modbus v0.3.1-0.20261222232852-99da36a5fc02 h1:bes/uQ9As6Wdvjht8qRVgIpQyl8oPTTPy5PhAyZOXpw=
+github.com/Project-Helianthus/helianthus-modbus v0.3.1-0.20261222232852-99da36a5fc02/go.mod h1:S+G2EijV7WCm9HBYUVhK5T0FsfU6qDFU3EKvrHMr/Ek=
 github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261203220654-98e9f53e0b7b h1:mtLEtFtnEf7hNmdcbZDZSulgkBw2EdfIM6TxkAUWf5w=
 github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261203220654-98e9f53e0b7b/go.mod h1:Nk9VAXLA7iJBXbWPRL6s5+DWqc2OJkUzg8zdlDdUdes=
 github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261204222750-92234144c391 h1:+qYuK+ZhEHCSg7h4LqlWOclQpY+OCD+hc4oa4CpKXH8=
@@ -8,6 +10,8 @@ github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261207070650-f789aab067
 github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261207070650-f789aab0671e/go.mod h1:Nk9VAXLA7iJBXbWPRL6s5+DWqc2OJkUzg8zdlDdUdes=
 github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261222155606-7f82f1d7f3cc h1:QnHd6GwKq8f+xAXGNokDGKYgQNGCPz5ltfLiAUmtdfg=
 github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261222155606-7f82f1d7f3cc/go.mod h1:Nk9VAXLA7iJBXbWPRL6s5+DWqc2OJkUzg8zdlDdUdes=
+github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261223000553-bd7bb194ad43 h1:jCWWQY+JlE45F7jMWn/UChFxDHZdL7X/AMJFU0izvQ4=
+github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261223000553-bd7bb194ad43/go.mod h1:Nk9VAXLA7iJBXbWPRL6s5+DWqc2OJkUzg8zdlDdUdes=
 golang.org/x/mod v0.17.0/go.mod h1:hTbmBsO62+eylJbnUtE2MGJUyE7QWk4xUqPFrRgJ+7c=
 golang.org/x/sync v0.11.0/go.mod h1:Czt+wKu1gCyEFDUtn0jG5QVvpJ6rzVqr5aXyt9drQfk=
 golang.org/x/sys v0.30.0 h1:QjkSwP/36a20jFYWkSue1YwXzLmsV5Gfq7Eiy72C1uc=

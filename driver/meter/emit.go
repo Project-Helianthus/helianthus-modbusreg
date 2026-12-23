@@ -38,6 +38,8 @@ type source struct {
 	native   Native
 	retained bool
 	derived  *derivation
+	// unstated marks a signed value whose source states no direction.
+	unstated bool
 }
 
 var errNoSourcePath = errors.New("the candidate template carries no native source path")
@@ -69,6 +71,9 @@ func (r *run) emit(node driver.NodeRef, el element, dimText string, value semreg
 	native := evidence("evidence.native", src.path, src.native.Unit, src.native.Value.Coefficient, fmt.Sprint(src.native.Value.Exponent10))
 	c.Evidence = withEvidence(c.Evidence, native)
 	c.Quality.Reasons = []semreg.DefinitionID{}
+	if src.unstated {
+		c.Quality.Reasons = append(c.Quality.Reasons, semreg.ReasonDirectionUnstated)
+	}
 	kind := driver.OriginMeasured
 	if src.retained {
 		c.Quality.Availability = semreg.AvailabilityDegraded

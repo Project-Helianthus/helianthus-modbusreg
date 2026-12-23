@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	wire "github.com/Project-Helianthus/helianthus-modbus"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/rows/pv"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
@@ -178,6 +179,10 @@ func evaluateHuaweiBatteryPoint(childUnit uint8, generation uint64, facts []huaw
 				return p, result, err
 			}
 			result, err := evaluateWords(a, fact.Key, nativeUnit, words, n, binding)
+			// No catalogue card states the direction of a battery current word.
+			if err == nil && binding.element == huaweiCurrent.element {
+				pv.MarkDirectionUnstated(&result)
+			}
 			return p, result, err
 		}
 		if fact.Availability != huawei.FactValue {
