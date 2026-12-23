@@ -285,6 +285,39 @@ semantic element: an export-positive meter value is negated, and a value whose
 direction is not stated is published as read with
 `quality.reason.direction_unstated`.
 
+## Managed endpoints without blocks
+
+A managed `huawei.smartlogger`, `huawei.sdongle` or `huawei.emma` endpoint
+publishes what a cycle reads from its label, family, address and units. The
+driver forms each of the `pv`, `huawei_storage` and `huawei_meter` blocks that
+the options do not hold, one by one. A formed block starts no setting owner and
+declares no setting route. A block the options hold is used as given.
+
+| Values | Resource slots | Freshness |
+| --- | --- | --- |
+| PV values of each inverter | `label/unit` and `label/unit#1` | `pv.telemetry.fast.v1`, 60 s, retained 300 s |
+| Battery of each child that shows a storage unit | `label/unit` | `policy:gateway-storage-native-receipt`, 60 s, retained 300 s |
+| Each meter with a decoded value | `label/unit` | `pv.telemetry.fast.v1`, 60 s, retained 300 s |
+| EMMA site battery, grid point meter and load | `label/site` | as for a battery and a meter |
+
+No storage system, site or grid connection is formed. A child without a battery
+gives no battery resource. A meter has no role: it publishes phase voltages and
+currents, and energy counters whose direction is stated. Its power stays a
+native point. The native points of such a meter are on the node `label/unit/meter`,
+because the inverter of a unit holds the node `label/unit`. Without a grid
+connection the EMMA grid point publishes its two energy counters and the load,
+and no exchange power.
+
+The meter groups decode no frequency. The counters of the SmartLogger meters and
+of the EMMA built-in sensor state no direction and stay native points. The
+S-Dongle meter status word is not decoded, so a child that answers the meter
+area gives a meter whatever its values are. The EMMA site battery and the
+batteries of its children are separate resources with no stated relation.
+
+A `huawei_meter` block without `freshness` takes the meter policy above. A `pv`
+block of an EMMA states its `freshness`, and without a `system` its children
+keep their instance-key anchors.
+
 ## Read allowlist
 
 The providers send FC03 reads of the listed identity extents, including the

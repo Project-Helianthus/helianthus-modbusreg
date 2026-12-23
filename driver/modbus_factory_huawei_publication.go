@@ -34,7 +34,11 @@ func huaweiMeterPath(family string) meter.Path {
 	}
 }
 
-func makeHuaweiStorage(identity semdriver.ResourceIdentity, session semdriver.Session, stamp semreg.PublicationBatch, options *huaweiStorageOptions) (*storage.Publisher, error) {
+func makeHuaweiStorage(identity semdriver.ResourceIdentity, session semdriver.Session, stamp semreg.PublicationBatch, label string, options *huaweiStorageOptions) (*storage.Publisher, error) {
+	childSlot := ""
+	if options.formed {
+		childSlot = label
+	}
 	scope := identity.Scope()
 	batteries := make([]storage.HuaweiBattery, len(options.Batteries))
 	for index, battery := range options.Batteries {
@@ -42,12 +46,16 @@ func makeHuaweiStorage(identity semdriver.ResourceIdentity, session semdriver.Se
 	}
 	return storage.New(storage.Config{
 		Installation: scope.Installation, Driver: scope.Driver, Instance: scope.Instance, Bridge: scope.Bridge,
-		System: options.System, Huawei: batteries, EMMASite: options.EMMASite, Freshness: options.Freshness,
+		System: options.System, Huawei: batteries, HuaweiChildSlot: childSlot, EMMASite: options.EMMASite, Freshness: options.Freshness,
 		First: stamp.DriverGeneration == "1",
 	}, identity, session)
 }
 
-func makeHuaweiMeter(identity semdriver.ResourceIdentity, path meter.Path, options *huaweiMeterOptions) (*meter.Publisher, error) {
+func makeHuaweiMeter(identity semdriver.ResourceIdentity, path meter.Path, label string, options *huaweiMeterOptions) (*meter.Publisher, error) {
+	childSlot := ""
+	if options.formed {
+		childSlot = label
+	}
 	scope := identity.Scope()
 	meters := make([]meter.HuaweiMeter, len(options.Meters))
 	for index, operand := range options.Meters {
@@ -59,7 +67,7 @@ func makeHuaweiMeter(identity semdriver.ResourceIdentity, path meter.Path, optio
 	}
 	return meter.New(meter.Config{
 		Installation: scope.Installation, Driver: scope.Driver, Instance: scope.Instance, Bridge: scope.Bridge,
-		Site: meter.Site{Slot: options.Site, GridConnections: options.GridConnections}, Huawei: meters, GridPoints: points, Freshness: options.Freshness,
+		Site: meter.Site{Slot: options.Site, GridConnections: options.GridConnections}, Huawei: meters, HuaweiChildSlot: childSlot, GridPoints: points, Freshness: options.Freshness,
 	}, identity)
 }
 

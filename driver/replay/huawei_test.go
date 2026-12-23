@@ -206,7 +206,7 @@ func runHuaweiReplay(t *testing.T, name string, input huaweiInput, run huaweiRun
 	if report := stop(); !report.Confirmed || report.Err != nil {
 		t.Fatalf("stop: %+v", report)
 	}
-	if got := len(session.batches); got != len(steps) {
+	if got := len(photovoltaicBatches(session.batches)); got != len(steps) {
 		t.Errorf("committed %d Huawei publication batches, want %d", got, len(steps))
 	}
 	if run == huaweiDriven {
@@ -237,7 +237,7 @@ func recordHuaweiRefreshes(t *testing.T, ctx context.Context, session *replaySes
 	var prior map[sem.CandidateID]sem.FactCandidate
 	for i, step := range steps {
 		native := waitHuaweiCycle(t, ctx, session, i+1)
-		batch := session.batch(t, ctx, i)
+		batch := photovoltaicBatch(t, ctx, session, i)
 		if run == huaweiDriven && i == 1 {
 			recordLoggerCounterChange(t, result, session, batch, prior, native, step)
 			return
@@ -250,6 +250,32 @@ func recordHuaweiRefreshes(t *testing.T, ctx context.Context, session *replaySes
 			result.withdrawals = append(result.withdrawals, map[string]any{"step": step, "count": len(batch.FactWithdrawals)})
 		}
 		t.Logf("%s: %s %s, %d published candidates", step, native.Outcome, native.Reason, len(batch.FactUpserts))
+	}
+}
+
+// photovoltaicBatches lists the batches of the PV publisher. The replayed
+// endpoint holds only a pv block, so its batteries and meters are published as
+// well, each in batches of their own.
+func photovoltaicBatches(batches []sem.PublicationBatch) []sem.PublicationBatch {
+	return slices.DeleteFunc(slices.Clone(batches), func(batch sem.PublicationBatch) bool {
+		return slices.ContainsFunc(batch.FactUpserts, func(fact sem.FactCandidate) bool {
+			id := string(fact.CandidateID)
+			return strings.HasPrefix(id, "candidate:modbus.huawei-meter:") || strings.HasPrefix(id, "candidate:modbus-storage:")
+		})
+	})
+}
+
+func photovoltaicBatch(t *testing.T, ctx context.Context, session *replaySession, index int) sem.PublicationBatch {
+	t.Helper()
+	for next := 0; ; next++ {
+		batch := session.batch(t, ctx, next)
+		if len(photovoltaicBatches([]sem.PublicationBatch{batch})) == 0 {
+			continue
+		}
+		if index == 0 {
+			return batch
+		}
+		index--
 	}
 }
 

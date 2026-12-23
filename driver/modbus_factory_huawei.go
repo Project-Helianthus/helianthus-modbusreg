@@ -77,7 +77,7 @@ func newHuaweiInstance(plan semdriver.InstancePlan, config resolvedTCP) (*huawei
 		provider, err = huawei.NewSmartLoggerReadOnlyProvider(opts)
 	case "huawei.sdongle":
 		provider, err = huawei.NewSDongleReadOnlyProvider(opts)
-	case "huawei.emma":
+	case familyEMMA:
 		provider, err = huawei.NewEMMAReadOnlyProvider(opts)
 	}
 	if err != nil {
@@ -223,13 +223,13 @@ func (i *huaweiInstance) makePublishers(session semdriver.Session) (huaweiPublis
 		}
 	}
 	if options.HuaweiMeter != nil {
-		publishers.meter, err = makeHuaweiMeter(identity, path, options.HuaweiMeter)
+		publishers.meter, err = makeHuaweiMeter(identity, path, options.Label, options.HuaweiMeter)
 		if err != nil {
 			return publishers, err
 		}
 	}
 	if options.HuaweiStorage != nil {
-		publishers.storage, err = makeHuaweiStorage(identity, publishers.session, stamp, options.HuaweiStorage)
+		publishers.storage, err = makeHuaweiStorage(identity, publishers.session, stamp, options.Label, options.HuaweiStorage)
 	}
 	return publishers, err
 }
