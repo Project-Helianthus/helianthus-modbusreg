@@ -238,7 +238,7 @@
         "facts": 4
       }
     ],
-    "published_when": "huawei_storage names the child unit of the inverter",
+    "published_when": "the child unit of the inverter shows a storage unit, and either huawei_storage names that child unit or, on a SmartLogger, S-Dongle or EMMA endpoint, the options hold no huawei_storage block",
     "settings_written": {
       "cards": [
         "MA-V200"
@@ -247,7 +247,7 @@
         47247,
         47249
       ],
-      "when": "huawei_storage also names a system and the child shows a battery"
+      "when": "huawei_storage names the child unit and a system, and the child shows a battery"
     },
     "port_definitions": "the two consulted LUNA2000 port definitions cover commercial and utility-scale storage, not the residential packs behind the EMMA, so no battery field rests on them and no document is pinned here"
   },

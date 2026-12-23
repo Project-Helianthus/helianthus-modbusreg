@@ -226,7 +226,7 @@ func TestHuaweiBatteryRecordStatesWhatTheCodeReadsAndWrites(t *testing.T) {
 		!reflect.DeepEqual(huaweiStringSlice(t, luna["answered_with_data_on"]), []string{"SUN2000 MAP0 series"}) ||
 		luna["presence_grade"] != "PROVEN" || luna["meanings_grade"] != "HYPOTHESIS" || luna["zero_word_rule_grade"] != "HYPOTHESIS" ||
 		luna["presence_word_grade"] != "UNKNOWN" || luna["facts_admitted"] != true ||
-		luna["published_when"] != "huawei_storage names the child unit of the inverter" {
+		luna["published_when"] != "the child unit of the inverter shows a storage unit, and either huawei_storage names that child unit or, on a SmartLogger, S-Dongle or EMMA endpoint, the options hold no huawei_storage block" {
 		t.Fatalf("LUNA2000 battery groups: %#v", luna)
 	}
 
@@ -281,7 +281,7 @@ func TestHuaweiBatteryRecordStatesWhatTheCodeReadsAndWrites(t *testing.T) {
 	for card := range settings {
 		sort.Ints(settings[card])
 	}
-	if !reflect.DeepEqual(wanted, settings) || written["when"] != "huawei_storage also names a system and the child shows a battery" {
+	if !reflect.DeepEqual(wanted, settings) || written["when"] != "huawei_storage names the child unit and a system, and the child shows a battery" {
 		t.Fatalf("recorded settings %v, bound rows %v", wanted, settings)
 	}
 	sun := decodeHuaweiObject(t, "../profiles/vendors/huawei/sun2000-disposition.json")
