@@ -210,9 +210,9 @@ func (w *Writer) decodeSupply(d driver.Dispatch) (SupplyRequest, string) {
 	return request, ""
 }
 
-// utcTime reads a time on one of the UTC clocks.
+// utcTime reads a time on the UTC clock.
 func utcTime(value semreg.Value) (time.Time, bool) {
-	if value.Kind != semreg.ValueTime || value.Time == nil || (value.Time.ClockID != "clock.utc" && value.Time.ClockID != "wall.utc") {
+	if value.Kind != semreg.ValueTime || value.Time == nil || value.Time.ClockID != "clock.utc" {
 		return time.Time{}, false
 	}
 	ns, err := strconv.ParseInt(string(value.Time.UnixNanoseconds), 10, 64)

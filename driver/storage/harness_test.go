@@ -92,7 +92,7 @@ func (f fakeSession) Prepare(mutate func(*semreg.PublicationBatch)) (semreg.Publ
 		BatchID: semreg.BatchID(fmt.Sprintf("batch:%s:%d:%d", s.source, s.generation, s.k.sequence+1)),
 		AssetID: s.asset, SourceID: s.source, SourceEpochID: s.epoch, DriverGeneration: semreg.Uint64(strconv.FormatUint(s.generation, 10)),
 		Sequence: semreg.Uint64(strconv.FormatUint(s.k.sequence+1, 10)), ExpectedSemanticRevision: semreg.Uint64(strconv.FormatUint(s.k.sequence, 10)),
-		ObservedAt:    semreg.TimePoint{UnixNanoseconds: "1800000000000000000", ClockID: "wall.utc", UncertaintyNS: "0"},
+		ObservedAt:    semreg.TimePoint{UnixNanoseconds: "1800000000000000000", ClockID: "clock.utc", UncertaintyNS: "0"},
 		SourceUpserts: []semreg.SourceDescriptor{}, SourceRetirements: []semreg.SourceEpochID{}, BindingUpserts: []semreg.NativeBinding{},
 		IdentityLinkUpserts: []semreg.IdentityLink{}, FactUpserts: []semreg.FactCandidate{}, FactWithdrawals: []semreg.CandidateID{},
 		ServiceUpserts: []semreg.ServiceInstance{}, ServiceWithdrawals: []semreg.ServiceInstanceID{},
