@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -226,6 +227,61 @@ func TestSunSpecMeterRelationsFollowTheConfigurationOnTheHost(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A grid meter that the configuration replaces or drops is never bound again;
+// the publication of another meter ends its relation. The meter of the other
+// grid connection is read in its own publication and keeps its relation.
+func TestSunSpecReplacedGridMeterEndsItsRelationOnTheHost(t *testing.T) {
+	t.Parallel()
+	const own = `{"position":2,"role":"grid_connection","grid_connection":"gc-1"}`
+	block := func(external string) string {
+		return `"meter":{"site":"site-1","grid_connections":["gc-1","gc-2"],"meters":[` + own + external + `]},`
+	}
+	external := func(unit string) string {
+		return `,{"unit":` + unit + `,"position":2,"role":"grid_connection","grid_connection":"gc-2"}`
+	}
+	starts := startsOnOneState(t, meterOnlyImage(t), block(external("200")), block(external("201")), block(""))
+	stated := []string{
+		"infrastructure.relation.grid_connection_meter gc-1 > unit-1.position-2",
+		siteRelation,
+		"infrastructure.relation.site_grid_connection site-1 > gc-2",
+	}
+	for start, want := range [][]string{
+		sortedRelations(stated, []string{"infrastructure.relation.grid_connection_meter gc-2 > unit-200.position-2"}),
+		sortedRelations(stated, []string{"infrastructure.relation.grid_connection_meter gc-2 > unit-201.position-2"}),
+		sortedRelations(stated),
+	} {
+		if got := relationsOfDefinition(topologyRelations(t, starts[start]), "infrastructure."); !reflect.DeepEqual(got, want) {
+			t.Fatalf("start %d: relations %v, want %v", start, got, want)
+		}
+	}
+}
+
+func TestHuaweiReplacedGridMeterEndsItsRelationOnTheHost(t *testing.T) {
+	t.Parallel()
+	replaced := strings.Replace(dongleSite, "meter-one", "meter-two", 1)
+	feeder := strings.Replace(replaced, `,"role":"grid_connection","grid_connection":"gc-1"`, `,"role":"feeder"`, 1)
+	state := t.TempDir()
+	for start, step := range []struct {
+		block string
+		want  []string
+	}{
+		{dongleSite, []string{"infrastructure.relation.grid_connection_meter gc-1 > meter-one", siteRelation}},
+		{replaced, []string{"infrastructure.relation.grid_connection_meter gc-1 > meter-two", siteRelation}},
+		{feeder, []string{siteRelation}},
+	} {
+		config := addressOnlyConfig(t, familySDongle, "[1,2]", time.Hour, topologyDongleReplies(t))
+		config.Options = json.RawMessage(`{"label":"east","family":"huawei.sdongle","units":[1,2],` + step.block + nativePacing(time.Hour) + `}`)
+		host := openNativeTestHost(t, state, config, unpacedProvider(t, familySDongle, 1, 2))
+		got := relationsOfDefinition(topologyRelations(t, host.snapshot(t)), "infrastructure.")
+		if !reflect.DeepEqual(got, sortedRelations(step.want)) {
+			t.Fatalf("start %d: relations %v, want %v", start, got, step.want)
+		}
+		if err := host.Close(managedStepContext(t)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

@@ -64,7 +64,7 @@ func (r *run) sunSpecMeter(unit uint8, d sunspec.CapabilityDecision) error {
 	if !ok {
 		return nil
 	}
-	slot := fmt.Sprintf("unit-%d.position-%d", unit, source.Ordinal)
+	slot := sunSpecSlot(unit, source.Ordinal)
 	role, gc := Role(""), ""
 	for _, c := range r.p.cfg.SunSpec {
 		if c.Unit == unit && c.Position == source.Ordinal {

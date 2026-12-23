@@ -11,6 +11,7 @@ import (
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/limits"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/meter"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
@@ -386,6 +387,41 @@ func updateMeterRelations(batch *semreg.PublicationBatch, cut semdriver.Semantic
 		}
 	}
 	sortRelationKeys(batch.RelationWithdrawals)
+}
+
+// endUnconfiguredMeterRelations withdraws each grid-connection meter relation
+// that the configuration no longer names. Such a meter may never be bound again,
+// so the publication of any meter ends it.
+func endUnconfiguredMeterRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, owner *meter.Publisher) {
+	for _, snapshot := range cut.Snapshots {
+		resources := make(map[semreg.ResourceID]semreg.Resource, len(snapshot.Resources))
+		for _, resource := range snapshot.Resources {
+			resources[resource.ResourceID] = resource
+		}
+		slot := func(id semreg.ResourceID) string {
+			if value := resources[id].Anchor.Slot; value != nil {
+				return *value
+			}
+			return ""
+		}
+		// The site of a grid connection is the one its site relation names.
+		sites := make(map[semreg.ResourceID]string)
+		for _, relation := range snapshot.Relations {
+			if relation.Definition.ID == "infrastructure.relation.site_grid_connection" {
+				sites[relation.To] = slot(relation.From)
+			}
+		}
+		for _, relation := range snapshot.Relations {
+			if relation.Definition.ID != "infrastructure.relation.grid_connection_meter" {
+				continue
+			}
+			if !owner.ConfiguresGridMeter(sites[relation.From], slot(relation.From), slot(relation.To)) {
+				batch.RelationWithdrawals = append(batch.RelationWithdrawals, relationKey(relation))
+			}
+		}
+	}
+	sortRelationKeys(batch.RelationWithdrawals)
+	batch.RelationWithdrawals = slices.Compact(batch.RelationWithdrawals)
 }
 
 func heldRelations(cut semdriver.SemanticCut) map[semreg.RelationKey]bool {

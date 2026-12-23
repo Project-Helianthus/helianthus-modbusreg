@@ -106,6 +106,7 @@ func publishHuaweiMeter(ctx context.Context, session *endpointPublicationSession
 		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
 		session.updateGraph(batch)
 		updateMeterRelations(batch, cut, publication.Relations())
+		endUnconfiguredMeterRelations(batch, cut, owner)
 	})
 	if err != nil {
 		return err

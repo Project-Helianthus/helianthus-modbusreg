@@ -1,6 +1,8 @@
 package meter
 
 import (
+	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
@@ -32,4 +34,25 @@ func (p Publication) Relations() []semreg.RelationInstance {
 	}
 	sort.Slice(out, func(i, j int) bool { return order(out[i]) < order(out[j]) })
 	return out
+}
+
+// ConfiguresGridMeter reports whether the configuration names the meter at slot
+// as a meter of that grid connection of that site, whichever publication reads
+// it.
+func (p *Publisher) ConfiguresGridMeter(site, gridConnection, slot string) bool {
+	if site == "" || site != p.cfg.Site.Slot || !slices.Contains(p.cfg.Site.GridConnections, gridConnection) {
+		return false
+	}
+	return slices.ContainsFunc(p.cfg.SunSpec, func(m SunSpecMeter) bool {
+		return m.Role == RoleGridConnection && m.GridConnection == gridConnection && sunSpecSlot(m.Unit, m.Position) == slot
+	}) || slices.ContainsFunc(p.cfg.Huawei, func(m HuaweiMeter) bool {
+		return m.Role == RoleGridConnection && m.GridConnection == gridConnection && m.Slot == slot
+	}) || slices.ContainsFunc(p.cfg.GridPoints, func(g HuaweiGridPoint) bool {
+		return g.GridConnection == gridConnection && g.Slot == slot
+	})
+}
+
+// sunSpecSlot is the slot of the SunSpec meter at a native position of a unit.
+func sunSpecSlot(unit uint8, position uint32) string {
+	return fmt.Sprintf("unit-%d.position-%d", unit, position)
 }
