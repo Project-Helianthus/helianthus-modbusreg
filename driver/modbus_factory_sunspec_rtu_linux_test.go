@@ -169,7 +169,8 @@ func TestManagedSunSpecRTULinuxPTYFaults(t *testing.T) {
 		detail string
 		mutate func([]byte) []byte
 	}{
-		{"wrong unit", "unit_id", func(b []byte) []byte { b[0] = 8; return sunSpecRTUCRC(b[:len(b)-2]) }},
+		// The transport passes over the frame of another unit and waits for its own.
+		{"wrong unit", context.DeadlineExceeded.Error(), func(b []byte) []byte { b[0] = 8; return sunSpecRTUCRC(b[:len(b)-2]) }},
 		{"bad CRC", "crc16", func(b []byte) []byte { b[len(b)-1] ^= 0x80; return b }},
 		{"short frame", "rtu_read_response_length", func(b []byte) []byte { return b[:len(b)-3] }},
 		{"no response", context.DeadlineExceeded.Error(), func([]byte) []byte { return nil }},

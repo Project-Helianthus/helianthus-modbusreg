@@ -346,11 +346,24 @@ func TestDocumentedPauseReadbackWithOmittedInhibitPublishesNothing(t *testing.T)
 }
 
 func pushDocumentedSet(r *rig, sent, returned scalars) {
+	pushDocumentedExchange(r, 32, sent, returned, 995)
+}
+
+// settings is a t6 of a station with the given maximum: the installation
+// settings and an empty Wi-Fi interface member.
+func settings(maximum uint32) []byte {
+	current := append([]byte{0x08}, varint(uint64(maximum))...)
+	return append(append([]byte{0x0a, byte(len(current))}, current...), 0x1a, 0x00)
+}
+
+// pushDocumentedExchange scripts one t5 → t6, t25 → t25, t27 → t28 of a station
+// with the given maximum, with receipts from the given wall second on.
+func pushDocumentedExchange(r *rig, maximum uint32, sent, returned scalars, wall int64) {
 	sent.configured = nil
 	r.ep.push(
-		step{echo: true, terminal: terminal(6, 6, []byte{0x0a, 0x02, 0x08, 0x20, 0x1a, 0x00}), wall: 995},
-		step{terminal: terminal(6, 25, readbackBody(sent)), wall: 1000},
-		r.readback(returned, 1002),
+		step{echo: true, terminal: terminal(6, 6, settings(maximum)), wall: wall},
+		step{terminal: terminal(6, 25, readbackBody(sent)), wall: wall + 5},
+		r.readback(returned, wall+7),
 	)
 }
 
