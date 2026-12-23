@@ -35,6 +35,14 @@ func sunSpecRTUTestConfig(path string) semdriver.Config {
 	}
 }
 
+// sunSpecRTUStepConfig keeps the read cycle out of a test that takes each
+// acquisition itself.
+func sunSpecRTUStepConfig(path string) semdriver.Config {
+	config := sunSpecRTUTestConfig(path)
+	config.Options = json.RawMessage(strings.Replace(string(config.Options), `"unit_id":7`, `"unit_id":7,"pacing":{"cycle":3600000000000}`, 1))
+	return config
+}
+
 func TestManagedSunSpecRTUPlan(t *testing.T) {
 	factory := new(Factory)
 	config := sunSpecRTUTestConfig("/dev/synthetic-sunspec")
@@ -349,7 +357,7 @@ func readSunSpecRTUEvidence(t *testing.T, session *sunSpecRTUTestSession) ([]byt
 
 func TestManagedSunSpecRTULifecycle(t *testing.T) {
 	ctx := managedStepContext(t)
-	cfg := sunSpecRTUTestConfig("/dev/synthetic-sunspec")
+	cfg := sunSpecRTUStepConfig("/dev/synthetic-sunspec")
 	running := constructSunSpecRTU(t, cfg)
 	ep := &sunSpecRTUTestEndpoint{generation: 1, image: sunSpecRTUImage(t, 103, 123.4, true)}
 	running.open = func(cfg modbus.RTUProductionConfig) (sunSpecRTUEndpoint, error) {
@@ -459,7 +467,7 @@ func (f sunSpecRTUHostFactory) Construct(ctx context.Context, plan semdriver.Ins
 
 func TestManagedSunSpecRTUHostPublication(t *testing.T) {
 	ctx := managedStepContext(t)
-	cfg := sunSpecRTUTestConfig("/dev/synthetic-sunspec")
+	cfg := sunSpecRTUStepConfig("/dev/synthetic-sunspec")
 	ep := &sunSpecRTUTestEndpoint{generation: 1, image: sunSpecRTUImage(t, 103, 123.4, true)}
 	started := make(chan startObservation, 1)
 	host, err := runtime.OpenHost(ctx, life.Installation{

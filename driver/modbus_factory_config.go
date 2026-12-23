@@ -163,6 +163,7 @@ type growattOptions struct {
 	Battery   string                 `json:"battery"`
 	System    string                 `json:"system"`
 	Freshness semreg.FreshnessPolicy `json:"freshness"`
+	Pacing    serialPacing           `json:"pacing"`
 }
 
 func (s serialOperand) timing() (modbus.RTUTiming, error) {
