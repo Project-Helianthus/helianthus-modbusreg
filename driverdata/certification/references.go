@@ -96,7 +96,8 @@ func (f *Finding) Error() string {
 }
 
 // Firmware is the firmware record of an entry. Firmware is a floor, not a
-// ceiling: a release covers itself and every later release.
+// ceiling: a release covers itself and every later release. The upper end of a
+// range is information and limits nothing.
 type Firmware struct {
 	Form               FirmwareForm
 	Release            string
@@ -628,9 +629,10 @@ func compareReleases(left, right string) int {
 	return 0
 }
 
-// CoverageOf reports whether a firmware record covers a release. A release
-// that is not dot-separated integers has no order and is covered by no
-// stated release or range; a record with firmware not stated reports
+// CoverageOf reports whether a firmware record covers a release: the stated
+// release, or the lower end of a range, and every later one. A release that is
+// not dot-separated integers has no order and is covered by no stated release
+// or range; a record with firmware not stated reports
 // NotStated for every release.
 func CoverageOf(firmware Firmware, release string) Coverage {
 	if firmware.Form == FirmwareNotStated {
@@ -644,9 +646,6 @@ func CoverageOf(firmware Firmware, release string) Coverage {
 		floor = firmware.From
 	}
 	if compareReleases(release, floor) < 0 {
-		return NotCovered
-	}
-	if firmware.Form == FirmwareRange && compareReleases(release, firmware.To) > 0 {
 		return NotCovered
 	}
 	return Covered

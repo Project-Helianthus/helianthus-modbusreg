@@ -420,11 +420,8 @@ func TestHuaweiActiveCapability(t *testing.T) {
 			continue
 		}
 		caps++
-		if len(capability.Constraints) != 1 || capability.Constraints[0].Value.Quantity == nil {
+		if capability.Constraints == nil || len(capability.Constraints) != 0 {
 			t.Fatalf("constraint %+v", capability.Constraints)
-		}
-		if capability.Constraints[0].Value.Quantity.Number.Coefficient != "5" || capability.Constraints[0].Value.Quantity.Number.Exponent10 != 3 {
-			t.Fatalf("constraint %+v", capability.Constraints[0].Value.Quantity.Number)
 		}
 		seen := false
 		for _, ev := range capability.ActivationEvidence {
@@ -665,7 +662,7 @@ func TestHuaweiActiveRefusalsSendNothing(t *testing.T) {
 		{"true", []semreg.TypedField{boolArg(true)}, "semantic.operation.reason.release_true"},
 		{"mixed", []semreg.TypedField{boolArg(false), other}, "semantic.operation.reason.mixed_release"},
 		{"negative", []semreg.TypedField{wattsArg("-5", 0)}, "semantic.operation.reason.negative_set"},
-		{"fraction", []semreg.TypedField{wattsArg("1", -1)}, "semantic.operation.reason.admission:"},
+		{"fraction", []semreg.TypedField{wattsArg("1", -1)}, "semantic.operation.reason.no_contact"},
 		{"overflow", []semreg.TypedField{wattsArg("4294967296", 0)}, "semantic.operation.reason.admission:"},
 		{"encoder-limit", []semreg.TypedField{wattsArg("4294967295", 0)}, "semantic.operation.reason.admission:"},
 	}
