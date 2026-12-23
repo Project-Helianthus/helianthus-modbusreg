@@ -119,7 +119,7 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 	i.config.events.start()
 	read := openHuaweiProviderSession(access)
 	if err := i.provider.Start(sharedHuaweiSession{read}); err != nil {
-		return errors.Join(err, i.close(ctx))
+		return errors.Join(transportFailure(err), i.close(ctx))
 	}
 	if pacing := i.config.options.Pacing; pacing != nil && pacing.Cycle > 0 {
 		session = newRetainedNativeSession(session)
@@ -128,8 +128,12 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 		}
 	}
 	first := time.Now()
-	if err := i.observeHuawei(ctx, session.Native(), publishers, read); err != nil {
-		return errors.Join(err, i.close(ctx))
+	cycle, err := i.readFirstCycle(ctx, read)
+	if err != nil {
+		return errors.Join(deviceFailure(err), i.close(ctx))
+	}
+	if err := i.commitHuawei(ctx, session.Native(), publishers, cycle, read); err != nil {
+		return errors.Join(transportFailure(err), i.close(ctx))
 	}
 	if err := i.registerNativeMethods(session.Native(), publishers); err != nil {
 		return errors.Join(err, i.close(ctx))
@@ -149,6 +153,29 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 		})
 	}
 	return nil
+}
+
+// huaweiSilentRequestLimit is the number of requests without any reply that
+// ends the first cycle of a path that tolerates a dropped first request: that
+// one and two more. Its full cadence of repeats lasts longer than the default
+// start budget of a host.
+const huaweiSilentRequestLimit = 3
+
+// readFirstCycle reads the cycle that Start needs. A lost connection ends it,
+// because no later read can use that connection, and so does a silent S-Dongle.
+func (i *huaweiInstance) readFirstCycle(ctx context.Context, read *huaweiProviderSession) (huawei.ProviderCycle, error) {
+	cycleCtx, end := context.WithCancel(ctx)
+	defer end()
+	read.end = end
+	if i.config.options.Family == familySDongle {
+		read.silentLimit = huaweiSilentRequestLimit
+	}
+	defer func() { read.end, read.silentLimit = nil, 0 }()
+	cycle, err := i.refreshHuawei(cycleCtx, read)
+	if failure := read.firstCycleFailure(); failure != nil && (err == nil || read.lost != nil || read.gaveUp) {
+		return cycle, failure
+	}
+	return cycle, err
 }
 
 func (i *huaweiInstance) recoverHuawei(ctx context.Context, read *huaweiProviderSession) *huaweiProviderSession {
@@ -177,15 +204,26 @@ func (i *huaweiInstance) recoverHuawei(ctx context.Context, read *huaweiProvider
 }
 
 func (i *huaweiInstance) observeHuawei(ctx context.Context, native semdriver.NativeRegistry, out huaweiPublishers, read *huaweiProviderSession) error {
+	cycle, err := i.refreshHuawei(ctx, read)
+	if err != nil {
+		return err
+	}
+	return i.commitHuawei(ctx, native, out, cycle, read)
+}
+
+func (i *huaweiInstance) refreshHuawei(ctx context.Context, read *huaweiProviderSession) (huawei.ProviderCycle, error) {
 	read.evidence = nil
 	cycle, err := i.provider.Refresh(ctx)
 	if err != nil {
 		i.latest.Store(nil)
 		i.status.fail(huaweiRefreshFailed)
-		return err
 	}
+	return cycle, err
+}
+
+func (i *huaweiInstance) commitHuawei(ctx context.Context, native semdriver.NativeRegistry, out huaweiPublishers, cycle huawei.ProviderCycle, read *huaweiProviderSession) error {
 	i.latest.Store(&cycle)
-	err = registerHuaweiCycle(native, cycle)
+	err := registerHuaweiCycle(native, cycle)
 	if err == nil {
 		err = i.publishCycle(ctx, out, cycle, read.evidence)
 	}
@@ -219,19 +257,19 @@ func (i *huaweiInstance) makePublishers(session semdriver.Session) (huaweiPublis
 			LoggerSlot: i.plan.Transports[0].LinkNodeSlot,
 		}), identity)
 		if err != nil {
-			return publishers, err
+			return publishers, rejectedConfiguration(err)
 		}
 	}
 	if options.HuaweiMeter != nil {
 		publishers.meter, err = makeHuaweiMeter(identity, path, options.Label, options.HuaweiMeter)
 		if err != nil {
-			return publishers, err
+			return publishers, rejectedConfiguration(err)
 		}
 	}
 	if options.HuaweiStorage != nil {
 		publishers.storage, err = makeHuaweiStorage(identity, publishers.session, stamp, options.Label, options.HuaweiStorage)
 	}
-	return publishers, err
+	return publishers, rejectedConfiguration(err)
 }
 
 func (i *huaweiInstance) FenceWithdrawal() {

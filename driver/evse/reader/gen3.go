@@ -280,10 +280,17 @@ func retryableChargerLifecycleError(err error) bool {
 
 func redactSerial(err error) error {
 	var pathErr *fs.PathError
-	if errors.As(err, &pathErr) {
-		return fmt.Errorf("serial %s: %w", pathErr.Op, pathErr.Err)
+	if !errors.As(err, &pathErr) {
+		return err
 	}
-	return err
+	redacted := fmt.Errorf("serial %s: %w", pathErr.Op, pathErr.Err)
+	// The redacted error keeps the lifecycle failure that it reports.
+	for _, failure := range []error{tesla.ErrTeslaGen3ReadAcquisitionUnavailable, tesla.ErrTeslaGen3HSCActivationFailed} {
+		if errors.Is(err, failure) {
+			return fmt.Errorf("%w: %w", failure, redacted)
+		}
+	}
+	return redacted
 }
 
 func (r *ChargerReader) poll(ctx context.Context, done chan struct{}) {

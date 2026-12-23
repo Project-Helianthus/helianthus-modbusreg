@@ -31,6 +31,8 @@ type LegacyConfig struct {
 	Profile       tesla.LegacyWallConnectorProfile
 	Binding       *LegacyBinding
 	OnObservation func(context.Context, LegacyObservation)
+	// OnSourceLost is called once when the source ends while the monitor runs.
+	OnSourceLost func(error)
 }
 
 // LegacyDisposition describes whether a validated frame belongs to a configured connector.
@@ -192,7 +194,13 @@ func (m *LegacyMonitor) receive(ctx context.Context, source session.ByteSource) 
 	n := 0
 	for !m.fenced.Load() {
 		b, err := source.ReceiveByte(ctx)
-		if err != nil || m.fenced.Load() {
+		if err != nil {
+			if m.cfg.OnSourceLost != nil && ctx.Err() == nil && !m.fenced.Load() {
+				m.cfg.OnSourceLost(err)
+			}
+			return
+		}
+		if m.fenced.Load() {
 			return
 		}
 		if b == delimiter {

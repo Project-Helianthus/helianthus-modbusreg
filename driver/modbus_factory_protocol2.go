@@ -80,21 +80,23 @@ func (i *protocolIIInstance) Start(ctx context.Context, session semdriver.Sessio
 	if err != nil {
 		return err
 	}
-	i.endpoint, err = i.open(modbus.RTUProductionConfig{
+	endpoint, err := i.open(modbus.RTUProductionConfig{
 		Endpoint: string(i.instance),
 		Serial: modbus.RTUSerialConfig{Path: serial.SerialPath, Baud: serial.Baud,
 			DataBits: 8, Parity: serial.Parity, StopBits: serial.StopBits},
 		Timing: timing, ResponseTimeout: serial.ResponseTimeout, Enabled: true, Admission: i,
 	})
 	if err != nil {
-		return growattEndpointError(err)
+		return serialOpenFailure(growattEndpointError(err))
 	}
+	// A failed open can return a nil endpoint inside a non-nil interface.
+	i.endpoint = endpoint
 	err = i.observe(ctx, session, identity)
 	if err == nil {
 		return nil
 	}
 	i.FenceWithdrawal()
-	return errors.Join(err, i.closeEndpoint())
+	return errors.Join(transportFailure(err), i.closeEndpoint())
 }
 
 func (i *protocolIIInstance) FenceWithdrawal() { i.fenced.Store(true) }
@@ -136,7 +138,7 @@ func (i *protocolIIInstance) observe(ctx context.Context, session semdriver.Sess
 	}
 	telemetry, err := observer.Observe(ctx)
 	if err != nil {
-		return err
+		return deviceFailure(err)
 	}
 	registry := session.Native()
 	node, err := registry.Node(semdriver.NodeSpec{

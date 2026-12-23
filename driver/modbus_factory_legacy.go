@@ -65,7 +65,7 @@ func planLegacy(config semdriver.Config, options legacyOptions) (semdriver.Insta
 	}
 	plan := semdriver.InstancePlan{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Transports: []semdriver.TransportClaim{{
 		Provider: "helianthus-modbus", ConfigKey: transport.SerialPath, AccessDomain: "serial", Share: semdriver.ShareExclusive,
-	}}}
+	}}, RetryPolicy: startRetry(0, 0)}
 	return plan, resolvedLegacy{path: transport.SerialPath, profile: profile, binding: binding, freshness: options.Freshness}, plan.Validate()
 }
 
@@ -75,6 +75,25 @@ type legacyInstance struct {
 	monitor    atomic.Pointer[reader.LegacyMonitor]
 	fenced     atomic.Bool
 	publishErr atomic.Pointer[string]
+	// lost closes when the receive-only source ends while the instance runs.
+	lost chan struct{}
+}
+
+var (
+	_ semdriver.TerminalFailureSource       = (*legacyInstance)(nil)
+	_ semdriver.TerminalFailureDetailSource = (*legacyInstance)(nil)
+)
+
+func newLegacyInstance(config resolvedLegacy) *legacyInstance {
+	return &legacyInstance{config: config, lost: make(chan struct{})}
+}
+
+// TerminalFailure closes when the source was lost after it had opened.
+func (i *legacyInstance) TerminalFailure() <-chan struct{} { return i.lost }
+
+// TerminalFailureDetail describes the lost source.
+func (*legacyInstance) TerminalFailureDetail() semdriver.FailureDetail {
+	return semdriver.FailureDetail{Class: semdriver.FailureTransportClosed, Cause: causeSerialLost}
 }
 
 func (i *legacyInstance) Start(ctx context.Context, session semdriver.Session) error {
@@ -101,7 +120,9 @@ func (i *legacyInstance) Start(ctx context.Context, session semdriver.Session) e
 			i.publishErr.Store(nil)
 		}
 	}
-	monitor := reader.NewLegacyMonitor(cfg, i.open)
+	cfg.OnSourceLost = func(error) { close(i.lost) }
+	var openErr error
+	monitor := reader.NewLegacyMonitor(cfg, openPassiveSource(i.open, &openErr))
 	if !i.monitor.CompareAndSwap(nil, monitor) || i.fenced.Load() {
 		return errors.New("the legacy Wall Connector instance has started or been fenced")
 	}
@@ -122,7 +143,24 @@ func (i *legacyInstance) Start(ctx context.Context, session semdriver.Session) e
 	}); err != nil {
 		return err
 	}
-	return monitor.Start(ctx, session)
+	err = monitor.Start(ctx, session)
+	if openErr != nil {
+		return serialOpenFailure(err)
+	}
+	return err
+}
+
+// openPassiveSource opens the receive-only source and keeps the error of the
+// open in failed.
+func openPassiveSource(open func(string, uint32) (session.ByteSource, error), failed *error) func(string, uint32) (session.ByteSource, error) {
+	if open == nil {
+		open = session.OpenPassiveSerial
+	}
+	return func(path string, baud uint32) (session.ByteSource, error) {
+		source, err := open(path, baud)
+		*failed = err
+		return source, err
+	}
 }
 
 type legacyNativeRecord struct {

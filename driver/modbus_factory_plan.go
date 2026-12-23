@@ -2,12 +2,42 @@ package driver
 
 import (
 	"errors"
+	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
 const modbusKind semdriver.DriverKind = "modbusreg"
+
+// startRetry retries a failed start without end, with the times of the Gen 3
+// charger unless the caller names others.
+func startRetry(initial, ceiling time.Duration) semdriver.RetryPolicy {
+	if initial <= 0 {
+		initial = time.Second
+	}
+	if ceiling <= 0 {
+		ceiling = 5 * time.Second
+	}
+	return semdriver.RetryPolicy{
+		Budget:       1,
+		InitialDelay: initial,
+		MaxDelay:     ceiling,
+		JitterRatio:  -1, // The host treats a negative ratio as zero jitter.
+		Persistent: semdriver.PersistentRetry{
+			Enabled: true, InitialDelay: initial, MaxDelay: ceiling,
+		},
+	}
+}
+
+// tcpStartRetry takes the backoff floor and ceiling of the endpoint's pacing
+// when they are set.
+func tcpStartRetry(pacing *tcpPacing) semdriver.RetryPolicy {
+	if pacing == nil {
+		return startRetry(0, 0)
+	}
+	return startRetry(pacing.BackoffFloor, pacing.BackoffCeiling)
+}
 
 type resolvedTCP struct {
 	tcp         tcpOperand
@@ -98,7 +128,8 @@ func planModbus(config semdriver.Config, options tcpOptions) (semdriver.Instance
 	}
 	plan := semdriver.InstancePlan{
 		Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance),
-		Transports: []semdriver.TransportClaim{claim},
+		Transports:  []semdriver.TransportClaim{claim},
+		RetryPolicy: tcpStartRetry(resolved.options.Pacing),
 	}
 	if err := plan.Validate(); err != nil {
 		return semdriver.InstancePlan{}, resolvedTCP{}, err
@@ -132,6 +163,7 @@ func planGrowatt(config semdriver.Config, options growattOptions) (semdriver.Ins
 			Provider: "helianthus-modbus", ConfigKey: resolved.serial.SerialPath,
 			AccessDomain: "serial", Share: semdriver.ShareExclusive,
 		}},
+		RetryPolicy: startRetry(0, 0),
 	}
 	if err := plan.Validate(); err != nil {
 		return semdriver.InstancePlan{}, resolvedGrowatt{}, err

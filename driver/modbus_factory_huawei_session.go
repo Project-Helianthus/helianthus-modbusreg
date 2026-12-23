@@ -12,6 +12,7 @@ import (
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	modbussession "github.com/Project-Helianthus/helianthus-modbus/session"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
 // huaweiProviderSession gives the registry provider one owned TCP generation.
@@ -19,6 +20,63 @@ type huaweiProviderSession struct {
 	access     *tcpRegisterAccess
 	connection modbus.TCPConnectionHandle
 	evidence   []string
+
+	// silentLimit, when set, is the number of requests without any reply that
+	// ends a cycle. silent counts them and gaveUp says that the limit ended it.
+	silentLimit int
+	silent      int
+	gaveUp      bool
+
+	// answered, unanswered and lost tell a first cycle that reached the device
+	// from one that did not. unanswered is the first failed exchange and lost
+	// the first one that found the connection closed.
+	answered   bool
+	unanswered error
+	lost       error
+	// end stops the running cycle: its connection is lost or silentLimit is
+	// reached.
+	end func()
+}
+
+func (s *huaweiProviderSession) noteFailure(err error) {
+	class, _, ok := exchangeFailure(err)
+	switch {
+	case !ok:
+		return
+	case class == semdriver.FailureOther:
+		// An exception or an invalid reply comes from the device.
+		s.answered = true
+		return
+	case class == semdriver.FailureTransportClosed && s.lost == nil:
+		s.lost = err
+		s.endCycle()
+	}
+	if s.unanswered == nil {
+		s.unanswered = err
+	}
+	s.silent++
+	if !s.answered && s.silent == s.silentLimit {
+		s.gaveUp = true
+		s.endCycle()
+	}
+}
+
+func (s *huaweiProviderSession) endCycle() {
+	if s.end != nil {
+		s.end()
+	}
+}
+
+// firstCycleFailure returns the failure of a cycle that lost its connection or
+// got no reply at all.
+func (s *huaweiProviderSession) firstCycleFailure() error {
+	if s.lost != nil {
+		return s.lost
+	}
+	if !s.answered {
+		return s.unanswered
+	}
+	return nil
 }
 
 var _ huawei.ProviderSession = (*huaweiProviderSession)(nil)
@@ -129,20 +187,26 @@ func (s *huaweiProviderSession) exchange(ctx context.Context, enqueue func(uint6
 		return modbus.WireResponse{}, errors.New("the Huawei provider read did not dispatch")
 	}
 	if _, err := a.endpoint.Write(ctx, dispatch); err != nil {
-		return modbus.WireResponse{}, huaweiReadError(err)
+		err = huaweiReadError(err)
+		s.noteFailure(err)
+		return modbus.WireResponse{}, err
 	}
 	for ctx.Err() == nil {
 		batch, err := a.endpoint.Read(ctx, s.connection)
 		if err != nil {
-			return modbus.WireResponse{}, huaweiReadError(err)
+			err = huaweiReadError(err)
+			s.noteFailure(err)
+			return modbus.WireResponse{}, err
 		}
 		for _, response := range batch.Responses {
 			if response.Deliverable() && match(response.Provenance()) {
+				s.answered = true
 				s.evidence = append(s.evidence, fmt.Sprintf("sha256:%x", sha256.Sum256(response.Bytes())))
 				return response, nil
 			}
 		}
 	}
+	s.noteFailure(ctx.Err())
 	return modbus.WireResponse{}, ctx.Err()
 }
 

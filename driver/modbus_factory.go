@@ -48,7 +48,13 @@ func (*Factory) Descriptor() semdriver.Descriptor {
 }
 
 // Plan resolves the configured transport and options without opening an endpoint.
+// A refusal is a rejected configuration, which a host does not retry.
 func (f *Factory) Plan(config semdriver.Config) ([]semdriver.InstancePlan, error) {
+	plans, err := f.plan(config)
+	return plans, rejectedConfiguration(err)
+}
+
+func (f *Factory) plan(config semdriver.Config) ([]semdriver.InstancePlan, error) {
 	var options factoryOptions
 	if err := decodeOperand(config.Options, &options); err != nil {
 		return nil, err
@@ -117,7 +123,7 @@ func (f *Factory) Construct(_ context.Context, plan semdriver.InstancePlan) (sem
 		return nil, errors.New("instance does not match an enabled Modbus plan")
 	}
 	if record.legacy != nil {
-		return &legacyInstance{config: *record.legacy}, nil
+		return newLegacyInstance(*record.legacy), nil
 	}
 	if record.sunSpecRTU != nil {
 		return newSunSpecRTUInstance(plan.Instance, *record.sunSpecRTU), nil
@@ -137,7 +143,11 @@ func (f *Factory) Construct(_ context.Context, plan semdriver.InstancePlan) (sem
 	case "huawei.smartlogger", "huawei.sdongle", "huawei.emma":
 		config := *record.tcp
 		config.events = f.huaweiTransport.counter(config.options.Family)
-		return newHuaweiInstance(plan, config)
+		instance, err := newHuaweiInstance(plan, config)
+		if err != nil {
+			return nil, rejectedConfiguration(err)
+		}
+		return instance, nil
 	}
 	return nil, errors.New("the configured Modbus TCP family has no managed composition")
 }
@@ -178,15 +188,17 @@ func (i *growattInstance) Start(ctx context.Context, session semdriver.Session) 
 	if err != nil {
 		return err
 	}
-	i.endpoint, err = i.open(modbus.RTUProductionConfig{
+	endpoint, err := i.open(modbus.RTUProductionConfig{
 		Endpoint: string(i.instance),
 		Serial: modbus.RTUSerialConfig{Path: serial.SerialPath, Baud: serial.Baud,
 			DataBits: 8, Parity: serial.Parity, StopBits: serial.StopBits},
 		Timing: timing, ResponseTimeout: serial.ResponseTimeout, Enabled: true, Admission: i,
 	})
 	if err != nil {
-		return growattEndpointError(err)
+		return serialOpenFailure(growattEndpointError(err))
 	}
+	// A failed open can return a nil endpoint inside a non-nil interface.
+	i.endpoint = endpoint
 	native := newRetainedNativeSession(session).Native()
 	_, err = i.observe(ctx, native, publisher)
 	if err == nil {
@@ -196,7 +208,7 @@ func (i *growattInstance) Start(ctx context.Context, session semdriver.Session) 
 		return nil
 	}
 	i.FenceWithdrawal()
-	return errors.Join(err, i.closeEndpoint())
+	return errors.Join(transportFailure(err), i.closeEndpoint())
 }
 
 func (i *growattInstance) publisher(session semdriver.Session) (*storage.Publisher, error) {
@@ -209,11 +221,12 @@ func (i *growattInstance) publisher(session semdriver.Session) (*storage.Publish
 	if err != nil {
 		return nil, err
 	}
-	return storage.New(storage.Config{
+	publisher, err := storage.New(storage.Config{
 		Installation: scope.Installation, Driver: scope.Driver, Instance: scope.Instance, Bridge: scope.Bridge,
 		System: i.config.options.System, Battery: i.config.options.Battery, Freshness: i.config.options.Freshness,
 		First: stamp.DriverGeneration == "1",
 	}, identity, session)
+	return publisher, rejectedConfiguration(err)
 }
 
 func resourceIdentity(session semdriver.Session, instance semdriver.InstanceKey) (semdriver.ResourceIdentity, error) {
@@ -323,7 +336,7 @@ func (i *growattInstance) observe(ctx context.Context, registry semdriver.Native
 	}
 	status, err := publisher.NativeStatus(ctx, reader)
 	if err != nil {
-		return growattObservationResult{}, err
+		return growattObservationResult{}, deviceFailure(err)
 	}
 	if i.fenced.Load() {
 		return growattObservationResult{}, errors.New("the Growatt RS-485 instance is fenced")
@@ -333,7 +346,7 @@ func (i *growattInstance) observe(ctx context.Context, registry semdriver.Native
 	}
 	unit, profile, qualified := status.ReadOnlyQualification()
 	if !qualified {
-		return growattObservationResult{}, errors.New("the Growatt RS-485 base observation has no valid receipt")
+		return growattObservationResult{}, deviceFailure(errors.New("the Growatt RS-485 base observation has no valid receipt"))
 	}
 	observation := storage.GrowattObservation{Status: status.Status, Receipt: status.Receipt}
 	if status.Diagnostic != nil {
