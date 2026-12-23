@@ -139,6 +139,10 @@ func (w *Writer) completion(d driver.Dispatch, r Result) driver.Completion {
 	refs = append(refs, request)
 	dispatch.Delivery, dispatch.PossibleSideEffect, dispatch.Evidence = operation.DeliveryUnknown, true, ordered(request)
 	step := driver.CompoundStep{Point: "t25_t26", Attempted: true, Delivery: operation.DeliveryUnknown}
+	if r.Level == LevelNoEffect {
+		// The station's refusal and its code reach the caller.
+		step.Reason = r.Reason
+	}
 	if r.Native.Acknowledged || r.Level == LevelNoEffect {
 		at := r.AckAt
 		if at.IsZero() {

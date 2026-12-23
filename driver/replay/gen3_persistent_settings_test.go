@@ -33,7 +33,6 @@ func TestManagedWallConnectorRefusesPersistentSettingsAtPlan(t *testing.T) {
 						"wc.get_provisional": {"Freshness": 1000000000, "Retention": 2000000000},
 						"wc.configure_settings": {"Freshness": 1000000000, "Retention": 2000000000}
 					},
-					"ProvisionalReadbackQualified": true,
 					"PersistentIdentityCapacity": 3,
 					"PersistentSettingsQualified": true
 				},

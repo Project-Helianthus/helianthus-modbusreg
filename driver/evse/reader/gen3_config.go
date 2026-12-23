@@ -3,8 +3,6 @@ package reader
 import (
 	"fmt"
 	"reflect"
-	"strconv"
-	"strings"
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
@@ -28,24 +26,22 @@ const (
 // lifecycle requires from its caller is supplied here and none has a default.
 // The serial path is configuration: it reaches only the opener.
 type ChargerConfig struct {
-	Endpoint                     string
-	SerialPath                   string
-	Node                         byte
-	Version                      string
-	ResponseTimeout              time.Duration
-	MaxResponseDelay             time.Duration
-	MaxQuiescence                time.Duration
-	PollInterval                 time.Duration
-	AcquisitionDeadline          time.Duration
-	ActivationTimeout            time.Duration
-	ReadinessProbe               bool `json:",omitempty"`
-	MaxAttempts                  int
-	PersistentIdentityCapacity   int
-	Operations                   []tesla.FC100Operation
-	Windows                      map[tesla.FC100Operation]tesla.Gen3ReadWindow
-	ProvisionalReadbackQualified bool
-	ProvisionalSetQualified      bool
-	PersistentSettingsQualified  bool
+	Endpoint                    string
+	SerialPath                  string
+	Node                        byte
+	Version                     string
+	ResponseTimeout             time.Duration
+	MaxResponseDelay            time.Duration
+	MaxQuiescence               time.Duration
+	PollInterval                time.Duration
+	AcquisitionDeadline         time.Duration
+	ActivationTimeout           time.Duration
+	ReadinessProbe              bool `json:",omitempty"`
+	MaxAttempts                 int
+	PersistentIdentityCapacity  int
+	Operations                  []tesla.FC100Operation
+	Windows                     map[tesla.FC100Operation]tesla.Gen3ReadWindow
+	PersistentSettingsQualified bool
 }
 
 // ConfigError names the field that stops a block from opening.
@@ -175,53 +171,13 @@ type SetterAvailability struct {
 	Reason    string
 }
 
-// firmware reads the build label the way the native read lifecycle does: three
-// dot-separated numbers, or three underscore-separated numbers after "wc3_".
-func firmware(label string) ([3]uint64, bool) {
-	var version [3]uint64
-	label = strings.TrimSpace(label)
-	sep := "."
-	if strings.HasPrefix(label, "wc3_") {
-		label, sep = strings.TrimPrefix(label, "wc3_"), "_"
-	}
-	parts := strings.Split(label, sep)
-	if len(parts) != len(version) {
-		return version, false
-	}
-	for i, part := range parts {
-		v, err := strconv.ParseUint(part, 10, 64)
-		if err != nil {
-			return version, false
-		}
-		version[i] = v
-	}
-	return version, true
-}
-
-// documentedLayout identifies the firmware covered by TEDAPI Specification
-// §§6.4.10–6.4.11 during declaration validation.
-func (c ChargerConfig) documentedLayout() bool {
-	v, ok := firmware(c.Version)
-	return ok && (v == [3]uint64{26, 34, 0} || v == [3]uint64{26, 42, 0})
-}
-
-// Setter derives the setter's availability from the same rule the native t25
-// operation applies to the configured build: a documented layout qualifies on
-// its own; any other build qualifies only at the 24.44.3 floor with the
-// explicit t25/t26 declaration and the t27/t28 read declaration. The actual
-// off-poll t28 window must also be valid. A missing or invalid window makes the
-// setter unavailable only; the five reads are unaffected.
+// Setter derives the setter's availability from the version rule of the native
+// t25 operation: every build from 24.44.3 on has it. The off-poll t28 window
+// must also be valid; a missing or invalid window makes the setter unavailable
+// only, and the five reads are unaffected.
 func (c ChargerConfig) Setter() SetterAvailability {
-	if !c.documentedLayout() {
-		if v, ok := firmware(c.Version); !ok || v != [3]uint64{24, 44, 3} {
-			return SetterAvailability{Field: "version", Reason: "t25/t26 is not qualified for this build"}
-		}
-		switch {
-		case !c.ProvisionalSetQualified:
-			return SetterAvailability{Field: "provisional_set_qualified", Reason: "t25/t26 is not qualified for this build"}
-		case !c.ProvisionalReadbackQualified:
-			return SetterAvailability{Field: "provisional_readback_qualified", Reason: "t27/t28 is not qualified for this build"}
-		}
+	if reason := tesla.CurrentLimitVersionRefusal(c.Version); reason != "" {
+		return SetterAvailability{Field: "version", Reason: reason}
 	}
 	if reason := windowReason(c.Windows[tesla.FC100OperationWCGetProvisional]); reason != "" {
 		return SetterAvailability{Field: windowField(tesla.FC100OperationWCGetProvisional), Reason: reason}
@@ -248,23 +204,25 @@ type UnpublishedCapability struct {
 func (c ChargerConfig) UnpublishedCapabilities() []UnpublishedCapability {
 	if s := c.Setter(); !s.Available {
 		return []UnpublishedCapability{{Capability: SetAllocated.Capability, Field: s.Field, Reason: s.Reason},
+			{Capability: SetAllocatedWithExpiry.Capability, Field: s.Field, Reason: s.Reason},
 			{Capability: SetSupply.Capability, Field: s.Field, Reason: s.Reason}}
 	}
 	return []UnpublishedCapability{{Capability: SetAllocated.Capability, Reason: ReasonSetterOwnerUnavailable},
+		{Capability: SetAllocatedWithExpiry.Capability, Reason: ReasonSetterOwnerUnavailable},
 		{Capability: SetSupply.Capability, Reason: ReasonSetterOwnerUnavailable}}
 }
 
-// CurrentLimitWritable is true only from the qualified t25 operation, never
-// from configuration alone. A running managed instance publishes that
-// capability when it starts the connector setting owner.
+// CurrentLimitWritable is true where the setter is available. A running managed
+// instance publishes its capabilities when it starts the connector setting
+// owner.
 func (c ChargerConfig) CurrentLimitWritable() bool { return c.Setter().Available }
 
 // PeriodicProvisionalRead reports whether t27 is polled: it is selected in
-// Operations and its read is qualified for the build.
+// Operations and the version has a current limit.
 func (c ChargerConfig) PeriodicProvisionalRead() bool {
 	for _, op := range c.Operations {
 		if op == tesla.FC100OperationWCGetProvisional {
-			return c.ProvisionalReadbackQualified || c.documentedLayout()
+			return tesla.CurrentLimitVersionRefusal(c.Version) == ""
 		}
 	}
 	return false
@@ -286,17 +244,12 @@ func (c ChargerConfig) acquisitionConfig(deps ChargerDeps) (tesla.Gen3ReadAcquis
 		WCSystemInfoOperationVersion:       tesla.HSCWCSystemInfoCompatibilityV1,
 		WCLoadSharingStateOperationVersion: tesla.HSCWCLoadSharingStateCompatibilityV1,
 	}
-	if c.ProvisionalReadbackQualified {
-		profile.WCProvisionalReadbackOperationVersion = tesla.HSCFC100OperationCompatibilityV1
-		profile.WCProvisionalReadbackQualified = true
-	}
 	hsc, err := tesla.NewHSCProfile(profile)
 	if err != nil {
 		return tesla.Gen3ReadAcquisitionConfig{}, &ConfigError{"node", err.Error()}
 	}
 	gen3Config := tesla.Gen3HSCProfileConfig{
 		Enabled: true, Version: c.Version, ActivationCapable: true, PrivateFunctionCapable: true, OperationCapable: true,
-		ProvisionalSetQualified: c.ProvisionalSetQualified,
 	}
 	if c.PersistentSettingsQualified {
 		gen3Config.PersistentSettingsOperationVersion = tesla.HSCFC100OperationCompatibilityV1

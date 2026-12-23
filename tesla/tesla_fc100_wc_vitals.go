@@ -150,7 +150,7 @@ func (profile HSCProfile) OperationAdmissionFor(operation string) TEDAPIOperatio
 			return TEDAPIOperationAdmission{State: TEDAPIAdmissionAllowedWCSystemInfo, OutboundAllowed: true}
 		}
 	case TEDAPIOperationWCProvisionalReadback:
-		if profile.config.WCProvisionalReadbackOperationVersion == HSCFC100OperationCompatibilityV1 && profile.config.WCProvisionalReadbackQualified {
+		if profile.config.WCProvisionalReadbackOperationVersion == HSCFC100OperationCompatibilityV1 {
 			return TEDAPIOperationAdmission{State: "allowed_wc_provisional_readback", OutboundAllowed: true}
 		}
 	case TEDAPIOperationWCLoadSharingStateV1:

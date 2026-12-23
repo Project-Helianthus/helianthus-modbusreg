@@ -44,9 +44,10 @@ type SupplyRequest struct {
 // ApplySupply performs one command of the supply operation with the native
 // requests of the allocated current: disabled pauses, an enabled supply with a
 // current sets that current rounded down to whole amperes, and one without a
-// current releases the limit. A rounded current below 6 A or above the
-// configured current, a minimum above the current that would be sent and an end
-// time that has passed are answered before anything is sent.
+// current releases the limit. A rounded current below 6 A, a minimum above the
+// current that would be sent and an end time that has passed are answered before
+// anything is sent. No bound is read for the current; the station decides about
+// it.
 //
 // At the end time the writer sends the pause. A later request of either
 // operation that hands the peer a t25 replaces the end time. The end time is not
@@ -65,7 +66,7 @@ func (w *Writer) ApplySupply(ctx context.Context, guard operation.GuardClaims, r
 		if request.Current != nil || request.Minimum != nil || !request.Until.IsZero() {
 			return refused(ReasonDisabledParameter)
 		}
-		return w.held(guard, pauseRequest(), w.send(ctx, guard, pauseRequest(), 0, Result{}, confirmSupply))
+		return w.held(guard, pauseRequest(), w.send(ctx, guard, pauseRequest(), 0, Result{}, confirmSupply), driverLifetime)
 	}
 	if !request.Until.IsZero() && !request.Until.After(w.clock.Now()) {
 		return refused(ReasonEndPassed)

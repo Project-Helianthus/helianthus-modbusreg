@@ -101,7 +101,6 @@ type HSCProfileConfig struct {
 	WCSystemInfoOperationVersion          string
 	WCLoadSharingStateOperationVersion    string
 	WCProvisionalReadbackOperationVersion string
-	WCProvisionalReadbackQualified        bool
 }
 
 // HSCProfile retains the immutable profile gate decision.

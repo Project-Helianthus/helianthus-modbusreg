@@ -65,6 +65,8 @@ var (
 	ReadMeter     = Capability{"evse.capability.read.meter", "evse.service.meter"}
 	SetAllocated  = Capability{"evse.capability.set_allocated_current", "evse.service.connector"}
 	SetSupply     = Capability{"evse.capability.set_supply", "evse.service.evse"}
+	// SetAllocatedWithExpiry is the set of an allocated current with its end.
+	SetAllocatedWithExpiry = Capability{"evse.capability.set_allocated_current_with_expiry", "evse.service.connector"}
 )
 
 // Capabilities lists the read capabilities published for a charger.
@@ -237,13 +239,18 @@ func (p ChargerPublication) candidate(f Fact, evaluated At, revision uint64) sem
 // constraints are the values a capability states. The EVSE pack admits the
 // supply capability only with one observation of evse.status.supply, and the
 // capability is published before any readback: it states charging_enabled. The
-// state of the charger is the fact, never this constraint.
+// state of the charger is the fact, never this constraint. The set with an expiry
+// needs one of evse.limit.allocated_current in the same way: it states the
+// minimum limit of 6 A, which admits and refuses no request.
 func constraints(c Capability) []semreg.TypedField {
-	if c != SetSupply {
-		return []semreg.TypedField{}
+	switch c {
+	case SetSupply:
+		return []semreg.TypedField{{ID: ElementSupply, Value: symbolValue(SymbolSupplyChargingEnabled)}}
+	case SetAllocatedWithExpiry:
+		return []semreg.TypedField{{ID: ElementAllocatedCurrent, Value: semreg.Value{Kind: semreg.ValueQuantity,
+			Quantity: &semreg.Quantity{Number: semreg.Decimal{Coefficient: "6"}, Unit: "unit.ampere"}}}}
 	}
-	value := symbolValue(SymbolSupplyChargingEnabled)
-	return []semreg.TypedField{{ID: ElementSupply, Value: value}}
+	return []semreg.TypedField{}
 }
 
 func symbolValue(symbol string) semreg.Value {

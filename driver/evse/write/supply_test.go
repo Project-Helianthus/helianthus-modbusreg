@@ -106,15 +106,15 @@ func refusalReason(t *testing.T, c driver.Completion) string {
 
 func TestTheSupplyFollowsAnEnableAndADisable(t *testing.T) {
 	r := newRig(t)
-	r.setFor(32, device(16, 900, false))
+	r.setFor(device(16, 900, false))
 	if got := r.published(); got != "" {
 		t.Fatalf("published %q before any set", got)
 	}
 	r.confirmed(r.supply(amps16, enable), reader.SymbolSupplyChargingEnabled)
-	r.wantLog("t27", "t25(16,900,false)", "t27")
+	r.wantLog("t25(16,900,false)", "t27")
 	r.exchange(device(6, 900, true), 1100, 1102)
 	r.confirmed(r.supply(disable), reader.SymbolSupplyDisabled)
-	r.wantLog("t27", "t25(16,900,false)", "t27", "t25(6,900,true)", "t27")
+	r.wantLog("t25(16,900,false)", "t27", "t25(6,900,true)", "t27")
 	r.exchange(device(16, 900, false), 1200, 1202)
 	r.confirmed(r.supply(amps16, enable), reader.SymbolSupplyChargingEnabled)
 	// A later read without a pause keeps what the set established; one with a
@@ -151,10 +151,10 @@ func TestAMaximumIsRoundedDownToWholeAmperes(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
-			r.setFor(32, device(tc.want, 900, false))
+			r.setFor(device(tc.want, 900, false))
 			r.confirmed(r.supply(tc.args...), reader.SymbolSupplyChargingEnabled)
 			want := "t25(" + strconv.FormatUint(uint64(tc.want), 10) + ",900,false)"
-			r.wantLog("t27", want, "t27")
+			r.wantLog(want, "t27")
 		})
 	}
 }
@@ -223,7 +223,7 @@ func TestTheSupplyOperationRefusesBeforeAnySend(t *testing.T) {
 		r.wantLog()
 	})
 	t.Run("a build without a setter", func(t *testing.T) {
-		r := newRig(t, func(c *reader.ChargerConfig) { c.ProvisionalSetQualified = false })
+		r := newRig(t, withoutReadbackWindow)
 		if got := refusalReason(t, r.supply(disable)); got != ReasonNotWritable {
 			t.Fatalf("%q", got)
 		}
@@ -232,20 +232,22 @@ func TestTheSupplyOperationRefusesBeforeAnySend(t *testing.T) {
 		}
 		r.wantLog()
 	})
-	t.Run("above the configured current", func(t *testing.T) {
-		r := newRig(t)
-		r.seed(idle(16), 990)
-		if got := refusalReason(t, r.supply(currentArg(ArgumentID, "20", 0), enable)); got != ReasonAboveConfig {
-			t.Fatalf("%q", got)
-		}
-		r.wantLog()
-	})
+}
+
+// The configured current bounds no set of the supply operation either.
+func TestTheSupplyOperationSendsACurrentAboveTheConfiguredOne(t *testing.T) {
+	r := newRig(t)
+	r.seed(idle(16), 990)
+	r.setFor(device(20, 900, false))
+	r.confirmed(r.supply(currentArg(ArgumentID, "20", 0), enable), reader.SymbolSupplyChargingEnabled)
+	r.wantLog("t25(20,900,false)", "t27")
 }
 
 func TestAnEnableWithoutACurrentIsTheRelease(t *testing.T) {
 	t.Run("24.44.3", func(t *testing.T) {
 		r := newRig(t)
-		r.setFor(32, device(32, 900, false))
+		r.ep.push(r.readback(idle(32), 990))
+		r.setFor(device(32, 900, false))
 		r.confirmed(r.supply(currentArg(MinimumCurrentID, "32", 0), enable), reader.SymbolSupplyChargingEnabled)
 		r.wantLog("t27", "t25(32,900,false)", "t27")
 		if r.armed() {
@@ -262,11 +264,19 @@ func TestAnEnableWithoutACurrentIsTheRelease(t *testing.T) {
 	})
 	for _, version := range documentedBuilds {
 		t.Run(version, func(t *testing.T) {
-			r, frame := limitInForce(t, version, 16, 0)
-			released := device(16, 900, false)
-			pushDocumentedExchange(r, 16, released, released, 1095)
+			r, frame := limitInForce(t, version, 0)
+			want := []string{frame, frameReadbackQuery}
+			// The removal form ends the pause and leaves the station its default
+			// limit.
+			if version == "26.42.0" {
+				released := device(16, 900, false)
+				pushDocumentedRelease(r, 16, released, released, 1095)
+				want = append(want, frameSettingsQuery, limitFrame(16, false), frameReadbackQuery)
+			} else {
+				pushRemoval(r, 1095)
+				want = append(want, frameRemoval, frameReadbackQuery)
+			}
 			r.confirmed(r.supply(currentArg(MinimumCurrentID, "6", 0), enable), reader.SymbolSupplyChargingEnabled)
-			want := []string{frameSettingsQuery, frame, frameReadbackQuery, frameSettingsQuery, limitFrame(16, false), frameReadbackQuery}
 			r.wantFrames(want...)
 			if r.armed() {
 				t.Fatal("the pause is still renewed")
@@ -282,7 +292,7 @@ func TestAnEnableWithoutACurrentIsTheRelease(t *testing.T) {
 func TestAReadbackThatDiffersDoesNotConfirmTheSupply(t *testing.T) {
 	t.Run("a pause is still reported", func(t *testing.T) {
 		r := newRig(t)
-		r.setFor(32, device(16, 900, true))
+		r.setFor(device(16, 900, true))
 		c := r.supply(amps16, enable)
 		if c.Outcome != operation.OutcomeConflict || c.Readback == nil || c.Readback.Relation != operation.ReadbackContradicts {
 			t.Fatalf("outcome %s", c.Outcome)
@@ -290,7 +300,7 @@ func TestAReadbackThatDiffersDoesNotConfirmTheSupply(t *testing.T) {
 	})
 	t.Run("no pause is reported", func(t *testing.T) {
 		r := newRig(t)
-		r.setFor(32, device(6, 900, false))
+		r.setFor(device(6, 900, false))
 		c := r.supply(disable)
 		if c.Outcome != operation.OutcomeConflict || c.Readback == nil || c.Readback.Relation != operation.ReadbackContradicts {
 			t.Fatalf("outcome %s", c.Outcome)
@@ -298,7 +308,7 @@ func TestAReadbackThatDiffersDoesNotConfirmTheSupply(t *testing.T) {
 	})
 	t.Run("another current", func(t *testing.T) {
 		r := newRig(t)
-		r.setFor(32, device(12, 900, false))
+		r.setFor(device(12, 900, false))
 		c := r.supply(amps16, enable)
 		if c.Outcome != operation.OutcomeAcknowledgedUnverified || c.Readback != nil {
 			t.Fatalf("outcome %s", c.Outcome)
@@ -348,7 +358,7 @@ func count(log []string, entry string) (n int) {
 
 func TestTheEndTimeSendsThePauseOnceAfterRenewals(t *testing.T) {
 	r := newRig(t)
-	r.setFor(32, device(16, 900, false))
+	r.setFor(device(16, 900, false))
 	r.enableUntil(2001)
 	on := device(16, 900, false)
 	r.tick(on, 1301, 2001)
@@ -356,7 +366,7 @@ func TestTheEndTimeSendsThePauseOnceAfterRenewals(t *testing.T) {
 	r.tick(on, 1901, 2001)
 	waitFor(t, "the next renewal", func() bool { return r.clk.dueAt(unix(2201)) })
 	r.tick(device(6, 900, true), 2001)
-	r.wantLog("t27", set16, "t27", set16, "t27", set16, "t27", set16, "t27", pause, "t27")
+	r.wantLog(set16, "t27", set16, "t27", set16, "t27", set16, "t27", pause, "t27")
 	if got := r.published(); got != reader.SymbolSupplyDisabled {
 		t.Fatalf("published %q", got)
 	}
@@ -371,14 +381,14 @@ func TestTheEndTimeSendsThePauseOnceAfterRenewals(t *testing.T) {
 
 func TestAnEndTimeAtARenewalSendsOnlyThePause(t *testing.T) {
 	r := newRig(t)
-	r.setFor(32, device(16, 900, false))
+	r.setFor(device(16, 900, false))
 	r.enableUntil(1301)
 	waitFor(t, "both waits", func() bool { r.clk.mu.Lock(); defer r.clk.mu.Unlock(); return len(r.clk.waiters) == 2 })
 	r.exchange(device(6, 900, true), 1301, 1303)
 	r.clk.advance(RenewPeriod)
-	r.wantRequests(5)
+	r.wantRequests(4)
 	time.Sleep(nothing)
-	r.wantLog("t27", set16, "t27", pause, "t27")
+	r.wantLog(set16, "t27", pause, "t27")
 }
 
 func TestALaterRequestReplacesTheEndTime(t *testing.T) {
@@ -394,7 +404,7 @@ func TestALaterRequestReplacesTheEndTime(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
-			r.setFor(32, on)
+			r.setFor(on)
 			r.enableUntil(1201)
 			returned := on
 			switch name {
@@ -416,7 +426,7 @@ func TestALaterRequestReplacesTheEndTime(t *testing.T) {
 	}
 	t.Run("a later end time", func(t *testing.T) {
 		r := newRig(t)
-		r.setFor(32, on)
+		r.setFor(on)
 		r.enableUntil(1101)
 		r.exchange(on, 1050, 1052)
 		r.enableUntil(1201)
@@ -437,7 +447,7 @@ func TestALaterRequestReplacesTheEndTime(t *testing.T) {
 	} {
 		t.Run(name+" keeps the end time", func(t *testing.T) {
 			r := newRig(t)
-			r.setFor(32, on)
+			r.setFor(on)
 			r.enableUntil(1201)
 			if name == "a rejected set" {
 				r.ep.push(step{echo: true, terminal: terminal(4, 1, []byte{0x0a, 0x02, 0x08, 0x03}), wall: 1100})
@@ -457,16 +467,16 @@ func TestALaterRequestReplacesTheEndTime(t *testing.T) {
 // ends at its time.
 func TestTheEndTimeOfAnUnconfirmedSetSendsThePause(t *testing.T) {
 	r := newRig(t)
-	r.setFor(32, device(12, 900, false))
+	r.setFor(device(12, 900, false))
 	r.supply(amps16, untilArg(unix(1201), "clock.utc"), enable)
 	r.tick(device(6, 900, true), 1201)
-	r.wantLog("t27", set16, "t27", pause, "t27")
+	r.wantLog(set16, "t27", pause, "t27")
 }
 
 // The pause of an end time that a read held off is tried again.
 func TestAPauseThatWasNotSentAtTheEndTimeIsTriedAgain(t *testing.T) {
 	r := newRig(t)
-	r.setFor(32, device(16, 900, false))
+	r.setFor(device(16, 900, false))
 	r.enableUntil(1201)
 	waitFor(t, "the end", func() bool { return r.clk.dueAt(unix(1201)) })
 	hold, release := make(chan struct{}), make(chan struct{})
@@ -488,13 +498,13 @@ func TestAPauseThatWasNotSentAtTheEndTimeIsTriedAgain(t *testing.T) {
 	}
 	r.exchange(device(6, 900, true), 1202, 1204)
 	r.clk.advance(EndRetryPeriod)
-	r.wantRequests(6)
-	r.wantLog("t27", set16, "t27", "poll", pause, "t27")
+	r.wantRequests(5)
+	r.wantLog(set16, "t27", "poll", pause, "t27")
 }
 
 func TestStoppingTheWriterDropsTheEndTime(t *testing.T) {
 	r := newRig(t)
-	r.setFor(32, device(16, 900, false))
+	r.setFor(device(16, 900, false))
 	r.enableUntil(1201)
 	if report := r.writer.Stop(ctxb()); !report.Confirmed {
 		t.Fatalf("%+v", report)
@@ -502,13 +512,13 @@ func TestStoppingTheWriterDropsTheEndTime(t *testing.T) {
 	r.exchange(device(6, 900, true), 1201, 1203)
 	r.clk.advance(time.Hour)
 	time.Sleep(nothing)
-	r.wantLog("t27", set16, "t27")
+	r.wantLog(set16, "t27")
 }
 
 // The two operations share one request in force: only the latest is renewed.
 func TestTheTwoOperationsShareOneRequestInForce(t *testing.T) {
 	r := newRig(t)
-	r.setFor(32, device(16, 900, false))
+	r.setFor(device(16, 900, false))
 	r.confirmed(r.supply(amps16, enable), reader.SymbolSupplyChargingEnabled)
 	r.exchange(device(12, 900, false), 1100, 1102)
 	r.execute(quantityArg(amperes("12", 0)))
@@ -516,7 +526,7 @@ func TestTheTwoOperationsShareOneRequestInForce(t *testing.T) {
 	waitFor(t, "a renewal wait", func() bool { return r.clk.dueAt(unix(1301)) })
 	r.exchange(device(12, 900, false), 1301, 1303)
 	r.clk.advance(RenewPeriod)
-	r.wantRequests(7)
+	r.wantRequests(6)
 	time.Sleep(nothing)
-	r.wantLog("t27", set16, "t27", "t25(12,900,false)", "t27", "t25(12,900,false)", "t27")
+	r.wantLog(set16, "t27", "t25(12,900,false)", "t27", "t25(12,900,false)", "t27")
 }

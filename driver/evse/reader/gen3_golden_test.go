@@ -222,12 +222,7 @@ func (d donorSequence) replay(t *testing.T, in replayInput) (sequence2, sequence
 	}
 
 	clk.set(donorClock(base, 3*time.Second))
-	// The documented layout's setter first queries the installation maximum, a
-	// terminal of its own that carries the settings body of the donor's t8.
-	query := d.persistentFirst
-	query.ReceiptMonotonic += int64(500 * time.Millisecond)
-	installation := terminal(6, 6, terminalBody(t, in.persistentFirst, 8))
-	ep.endpoint.push(d.step(query, true, installation), d.step(d.set, false, in.ack), d.step(d.readback, true, in.readback))
+	ep.endpoint.push(d.step(d.set, false, in.ack), d.step(d.readback, true, in.readback))
 	result := settle(t, reader, tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: d.limit, LimitTimeoutSeconds: nativeSetTimeoutSeconds})
 	if err := reader.IngestSetResult(context.Background(), result); err != nil {
 		t.Fatal(err)

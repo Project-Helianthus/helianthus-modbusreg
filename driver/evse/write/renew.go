@@ -15,15 +15,27 @@ type ending struct {
 	stop chan struct{}
 }
 
-// held follows a command that sent a t25. A limit that the native comparison
-// establishes to be in force is sent again at the renewal period with the same
-// request; a sent request that does not establish one ends the renewal, and a
-// command that sent nothing leaves it as it was. A sent request also replaces
-// the end time of the request before it. The caller holds the lifecycle lock.
-func (w *Writer) held(guard operation.GuardClaims, request tesla.ProvisionalCurrentLimitRequest, r Result) Result {
+// lifetime says who chose the lifetime of a request.
+type lifetime int
+
+const (
+	// driverLifetime is renewed while the limit is in force.
+	driverLifetime lifetime = iota
+	// statedLifetime is the caller's and ends the limit: it is not renewed.
+	statedLifetime
+)
+
+// held follows a command that sent a t25. A limit without a stated lifetime that
+// the native comparison establishes to be in force is sent again at the renewal
+// period with the same request; another sent request ends the renewal. A command
+// that sent nothing, and a request the station rejected, which had no effect,
+// leave the renewal as it was. A sent request that was not rejected also
+// replaces the end time of the request before it. The caller holds the lifecycle
+// lock.
+func (w *Writer) held(guard operation.GuardClaims, request tesla.ProvisionalCurrentLimitRequest, r Result, chosen lifetime) Result {
 	switch {
-	case !r.LimitRequestSent():
-	case r.Matches:
+	case !r.LimitRequestSent() || r.Level == LevelNoEffect:
+	case r.Matches && chosen == driverLifetime:
 		w.disarm()
 		w.renewal = &renewal{stop: make(chan struct{})}
 		w.wg.Add(1)
@@ -105,7 +117,7 @@ func (w *Writer) endOnce(e *ending, guard operation.GuardClaims) bool {
 		return false
 	}
 	w.cancelEnd()
-	w.held(guard, pauseRequest(), result)
+	w.held(guard, pauseRequest(), result, driverLifetime)
 	return true
 }
 

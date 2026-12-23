@@ -13,7 +13,7 @@ is not a firmware range or a qualification claim.
 | `wc.get_system_info` | 6 | 9 → 10 | Hardware identity and capability provenance |
 | `wc.get_load_sharing_state` | 6 | 11 → 12 | Native current capability and limits |
 | `wc.get_provisional` | 6 | 27 → 28 | Provisional parameters and separate configured-current scalar |
-| `wc.set_provisional` | 6 | 25 → 25 (26.34.0, 26.42.0); 25 → 26 (qualified 24.44.3 compatibility only) | Provisional parameters; a separate 27 → 28 read establishes returned state |
+| `wc.set_provisional` | 6 | 25 → 25 (layouts of 26.34.0 and 26.42.0); 25 → 26 (layout of 24.44.3) | Provisional parameters; a separate 27 → 28 read establishes returned state |
 | `wc.configure_settings` | 6 | 7 → 8 | Current-only persistent configuration; t8 is returned settings |
 
 ## Vitals
@@ -47,20 +47,22 @@ The TEDAPI Specification §§6.4.10–6.4.11 and 7.1 and the RS-485 Site
 Controller Protocol §5.4 define the RS-485 exchange on 26.34.0 and 26.42.0.
 The t25 terminal can equal the request or omit default-valued members; it is
 not a readback. A correlated status error is a rejection, not an ACK.
-The specification does not define this exchange on 24.44.3; its explicitly
-qualified t26 compatibility path is unchanged. The catalog codec still
-represents that compatibility contract, not the firmware-selected reply.
+The specification does not define this exchange on 24.44.3; the driver uses the
+t26 compatibility layout there. The catalog codec still represents that
+compatibility contract, not the firmware-selected reply. The current-limit
+operation is admitted on 24.44.3 and every later version, and a version uses the
+layout of the highest of 24.44.3, 26.34.0 and 26.42.0 that is not above it.
 
-On the documented path the setter queries installation settings (6/5 → 6/6)
-under the same reservation and deadline. It uses the returned installation
-maximum as its current ceiling, not the t28 configured-current scalar, whose
-meaning is not specified (TEDAPI Specification §§6.4.3, 6.4.11 and 7.8). The
-query is private to the setter, not a public catalog operation. After a
-successful t25 reply, the setter reads t27 → t28. It preserves presence
-independently of value. On 26.34.0 the timeout reports remaining time and
-zero current or zero request timeout removes the limit. This driver sends
-neither: its release is a 900-second limit at the installation maximum of the
-same query. The effect of a current limit on 26.42.0 is not specified.
+The setter reads no bound before a t25. After a successful t25 reply it reads
+t27 → t28 and preserves presence independently of value. On 26.34.0 the timeout
+reports remaining time and zero current or zero request timeout removes the
+limit; the release of that layout is this removal form. The release of the
+26.42.0 layout reads the installation settings (6/5 → 6/6) under the same
+reservation and deadline and sends their maximum for 900 seconds. The query is
+private to the setter, not a public catalog operation. The effect of a current
+limit on 26.42.0 is not specified. The
+[read acquisition page](tesla-gen3-read-acquisition.md#readback-and-native-calls)
+states each release form.
 
 The TEDAPI Specification §§6.4.4, 6.6.2 and 7.8 defines the settings
 pair on RS-485 for 26.34.0 and 26.42.0. The specification does not say

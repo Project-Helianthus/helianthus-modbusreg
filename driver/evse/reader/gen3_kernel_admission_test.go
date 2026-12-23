@@ -17,7 +17,6 @@ func TestKernelAdmitsEveryBatchTheReaderCommitsUnchanged(t *testing.T) {
 		"zero current and zero timeout dispositions": func(t *testing.T) (*ChargerReader, *fakeSession) {
 			cfg := syntheticConfig(fiveOperations...)
 			cfg.Operations = append(append([]tesla.FC100Operation(nil), fiveOperations...), tesla.FC100OperationWCGetProvisional)
-			cfg.ProvisionalReadbackQualified = true
 			reader, session, _ := run(t, cfg, func(e *scriptedEndpoint) {
 				pushPolls(e, cfg.Operations, scalars{limit: u(0), timeout: u(0), inhibit: b(false), configured: u(0)})
 			})
@@ -26,8 +25,7 @@ func TestKernelAdmitsEveryBatchTheReaderCommitsUnchanged(t *testing.T) {
 		},
 		"allocation expired before it was published": func(t *testing.T) (*ChargerReader, *fakeSession) {
 			reader, session, c, clk := startMutation(t)
-			pushMutation(c, scalars{limit: u(6), timeout: u(900), inhibit: b(false), configured: u(32)},
-				scalars{limit: u(12), timeout: u(60), inhibit: b(false), configured: u(32)}, 1000, 1070)
+			pushMutation(c, scalars{limit: u(12), timeout: u(60), inhibit: b(false), configured: u(32)}, 1000, 1070)
 			result := settle(t, reader, tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900})
 			clk.set(time.Unix(1060, 0))
 			if err := reader.IngestSetResult(context.Background(), result); err != nil {

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
+	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
@@ -13,7 +14,7 @@ func TestTheExecutorExistsWhileTheWriterRunsAndIsGoneAfterStop(t *testing.T) {
 	live := r.session.live()
 	routes := r.session.recordedRoutes()
 	sources := r.session.recordedSources()
-	if len(live) != 2 || len(routes) != 2 || len(sources) != 2 {
+	if len(live) != 3 || len(routes) != 3 || len(sources) != 2 {
 		t.Fatalf("executors %d routes %d sources %d", len(live), len(routes), len(sources))
 	}
 	route := routes[0]
@@ -42,6 +43,13 @@ func TestTheExecutorExistsWhileTheWriterRunsAndIsGoneAfterStop(t *testing.T) {
 	}
 	if dimension := routes[1].For.Key.Dimensions[0]; dimension.ID != SupplyDimensionID || *dimension.Value.Text != r.pub.EVSE {
 		t.Fatalf("the supply route is not on the charger: %+v", dimension)
+	}
+	// The setter with a lifetime writes the element of the allocated current and
+	// shares its source.
+	if expiry := routes[2]; expiry.Operation != definition(ExpiryOperationID) || live[2].route.Route != expiry.Route || expiry.For.Key.FactID != ArgumentID ||
+		expiry.Route.CapabilityInstance != r.pub.CapabilityInstanceIdentifier(reader.SetAllocatedWithExpiry) ||
+		expiry.Route.ServiceInstance != r.pub.ServiceInstanceIdentifier(reader.SetAllocatedWithExpiry) {
+		t.Fatalf("expiry route %+v", expiry)
 	}
 	if len(r.session.live()) != 0 {
 		t.Fatal("the executor is still registered after stop")
@@ -74,10 +82,10 @@ func TestTheStartTransactionStagesTheBatchTheSessionRequires(t *testing.T) {
 	}
 }
 
-// A build admitted for reads with no qualified t25 setter keeps its reads, has
-// no route and no executor, and sends nothing.
-func TestABuildWithoutAQualifiedSetterRegistersNoExecutor(t *testing.T) {
-	r := newRig(t, func(c *reader.ChargerConfig) { c.ProvisionalSetQualified = false })
+// A configuration without a t28 window keeps its reads, has no setter, no route
+// and no executor, and sends nothing.
+func TestAConfigurationWithoutASetterRegistersNoExecutor(t *testing.T) {
+	r := newRig(t, withoutReadbackWindow)
 	if r.reader.CurrentLimitWritable() {
 		t.Fatal("the build is writable")
 	}
@@ -128,4 +136,8 @@ func TestAFailedRouteCommitFailsTheStartAndRegistersNothing(t *testing.T) {
 		t.Fatal("an executor was registered without a route")
 	}
 	var _ driver.Instance = w
+}
+
+func withoutReadbackWindow(c *reader.ChargerConfig) {
+	delete(c.Windows, tesla.FC100OperationWCGetProvisional)
 }

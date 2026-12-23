@@ -31,11 +31,27 @@ func TestManagedChargerPollsQualifiedCurrentEvidence(t *testing.T) {
 	charger := instance.(*gen3Instance)
 	charger.open = openChargerCurrentReplay
 	t.Cleanup(func() { instance.Stop(context.Background()) })
-	session := &growattTestSession{instance: "evse-east", members: map[string]semdriver.NativeReader{}}
+	session := chargerTestSession{&growattTestSession{instance: "evse-east", members: map[string]semdriver.NativeReader{}}}
 	if err := instance.Start(ctx, session); err != nil {
 		t.Fatal(err)
 	}
 	waitChargerCurrent(t, ctx, charger.reader.Load())
+}
+
+// chargerTestSession also takes the source, the routes and the executors of the
+// setting owner, which every charger with a setter declares at its start.
+type chargerTestSession struct{ *growattTestSession }
+
+func (s chargerTestSession) Publisher() semdriver.Publisher { return s }
+func (s chargerTestSession) Begin(context.Context) (semdriver.PublicationTransaction, error) {
+	return s, nil
+}
+func (chargerTestSession) DeclareSource(semdriver.Source) error { return nil }
+func (chargerTestSession) DeclareSettingRoute(route semdriver.SettingRoute) error {
+	return route.Validate()
+}
+func (chargerTestSession) RegisterExecutor(semdriver.SettingRoute, semdriver.Executor) (func(), error) {
+	return func() {}, nil
 }
 
 func gen3CurrentTestConfig(t *testing.T) semdriver.Config {
@@ -46,7 +62,6 @@ func gen3CurrentTestConfig(t *testing.T) semdriver.Config {
 		t.Fatal(err)
 	}
 	hsc := options.TeslaHSC
-	hsc.Charger.ProvisionalReadbackQualified = true
 	hsc.Freshness.FreshForNS = "60000000000"
 	hsc.Freshness.RetainForNS = "120000000000"
 	hsc.Charger.Operations = []tesla.FC100Operation{tesla.FC100OperationWCGetProvisional}

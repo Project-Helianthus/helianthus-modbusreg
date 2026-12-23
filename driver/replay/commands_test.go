@@ -652,6 +652,11 @@ func replayChargerPause(t *testing.T, fixture chargerFeed, generation int, gap t
 	const node byte = 16
 	wire := make([]rtuExchange, 0, len(fixture.Exchanges))
 	for _, entry := range fixture.Exchanges {
+		// A set reads no bound: the station expects the pause directly after the
+		// first poll, so it refuses a settings query sent before it.
+		if entry.Name == "installation-current" {
+			continue
+		}
 		wire = append(wire, rtuExchange{Name: entry.Name,
 			Request: hex.EncodeToString(feedRTUFrame(append([]byte{node, 100}, mustHex(t, entry.Request)...))),
 			Reply:   hex.EncodeToString(feedRTUFrame(append([]byte{node, 100}, mustHex(t, entry.Reply)...)))})
@@ -703,8 +708,8 @@ func chargerFeedConfig(t *testing.T, path string, node byte) contract.Config {
 			"charger": map[string]any{"Endpoint": "charger", "Node": node, "Version": "26.34.0",
 				"ResponseTimeout": time.Second, "MaxResponseDelay": 20 * time.Millisecond, "MaxQuiescence": 250 * time.Millisecond,
 				"PollInterval": time.Hour, "AcquisitionDeadline": 3 * time.Second, "ActivationTimeout": time.Second, "MaxAttempts": 1,
-				"Operations": []string{"wc.get_provisional"}, "ProvisionalReadbackQualified": true,
-				"Windows": map[string]any{"wc.get_provisional": map[string]time.Duration{"Freshness": time.Minute, "Retention": 2 * time.Minute}}},
+				"Operations": []string{"wc.get_provisional"},
+				"Windows":    map[string]any{"wc.get_provisional": map[string]time.Duration{"Freshness": time.Minute, "Retention": 2 * time.Minute}}},
 		}})}
 }
 

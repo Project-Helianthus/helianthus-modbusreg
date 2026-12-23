@@ -483,7 +483,6 @@ func TestVitalsReadOfAnotherIdentityIsNotFed(t *testing.T) {
 // readback facts leave the connection as the vitals produced it.
 func TestVitalsAndReadbackFactsStayIndependent(t *testing.T) {
 	cfg := syntheticConfig(append(append([]tesla.FC100Operation(nil), fiveOperations...), tesla.FC100OperationWCGetProvisional)...)
-	cfg.ProvisionalReadbackQualified = true
 	reader, _, _, _ := vitalsRun(t, identifiedBuild, cfg, func(e *scriptedEndpoint) {
 		for _, op := range cfg.Operations {
 			if op == tesla.FC100OperationWCGetVitals {
@@ -657,7 +656,6 @@ func TestVitalsLaterReplyReplacesOrTakesAwayThePower(t *testing.T) {
 // limits; a readback reply replaces the current limits and leaves both.
 func TestVitalsPowerAndCurrentLimitsReplaceEachOtherIndependently(t *testing.T) {
 	cfg := syntheticConfig(tesla.FC100OperationWCGetVitals, tesla.FC100OperationWCGetProvisional)
-	cfg.ProvisionalReadbackQualified = true
 	readback := func(limit uint32) []byte {
 		return terminal(6, 28, readbackBody(scalars{limit: u(limit), timeout: u(600), inhibit: b(false), configured: u(32)}))
 	}

@@ -14,7 +14,7 @@ import (
 
 func TestExecutorAnswersASetWithDeliveryAcknowledgementAndReadback(t *testing.T) {
 	r := newRig(t)
-	r.setFor(32, device(16, 900, false))
+	r.setFor(device(16, 900, false))
 	c := r.execute(quantityArg(amperes("16", 0)))
 	if c.Outcome != operation.OutcomeApplied {
 		t.Fatalf("outcome %s", c.Outcome)
@@ -48,18 +48,18 @@ func TestExecutorAnswersASetWithDeliveryAcknowledgementAndReadback(t *testing.T)
 
 func TestExecutorAnswersAPauseAsAnAmperesSet(t *testing.T) {
 	r := newRig(t)
-	r.setFor(32, device(6, 900, true))
+	r.setFor(device(6, 900, true))
 	c := r.execute(quantityArg(amperes("0", 0)))
 	if c.Outcome != operation.OutcomeApplied || c.Readback == nil {
 		t.Fatalf("outcome %s", c.Outcome)
 	}
-	r.wantLog("t27", "t25(6,900,true)", "t27")
+	r.wantLog("t25(6,900,true)", "t27")
 }
 
 func TestExecutorOutcomesOfAMismatchAndOfMissingEvidence(t *testing.T) {
 	t.Run("another current is a conflict", func(t *testing.T) {
 		r := newRig(t)
-		r.setFor(32, device(12, 900, false))
+		r.setFor(device(12, 900, false))
 		c := r.execute(quantityArg(amperes("16", 0)))
 		if c.Outcome != operation.OutcomeConflict || c.Readback == nil || c.Readback.Relation != operation.ReadbackContradicts {
 			t.Fatalf("outcome %s", c.Outcome)
@@ -67,7 +67,7 @@ func TestExecutorOutcomesOfAMismatchAndOfMissingEvidence(t *testing.T) {
 	})
 	t.Run("another timeout is acknowledged and unverified", func(t *testing.T) {
 		r := newRig(t)
-		r.setFor(32, device(16, 600, false))
+		r.setFor(device(16, 600, false))
 		c := r.execute(quantityArg(amperes("16", 0)))
 		if c.Outcome != operation.OutcomeAcknowledgedUnverified || c.Readback != nil || c.ReadbackSnapshot != nil {
 			t.Fatalf("outcome %s", c.Outcome)
@@ -75,7 +75,7 @@ func TestExecutorOutcomesOfAMismatchAndOfMissingEvidence(t *testing.T) {
 	})
 	t.Run("a zero current without inhibit is acknowledged and unverified", func(t *testing.T) {
 		r := newRig(t)
-		r.setFor(32, device(0, 900, false))
+		r.setFor(device(0, 900, false))
 		c := r.execute(quantityArg(amperes("16", 0)))
 		if c.Outcome != operation.OutcomeAcknowledgedUnverified || c.Readback != nil {
 			t.Fatalf("outcome %s", c.Outcome)
@@ -83,7 +83,7 @@ func TestExecutorOutcomesOfAMismatchAndOfMissingEvidence(t *testing.T) {
 	})
 	t.Run("an acknowledgement without readback", func(t *testing.T) {
 		r := newRig(t)
-		r.ep.push(r.readback(idle(32), 990), r.ack(1000), step{timeout: true})
+		r.ep.push(r.ack(1000), step{timeout: true})
 		c := r.execute(quantityArg(amperes("16", 0)))
 		if c.Outcome != operation.OutcomeAcknowledgedUnverified || c.Acknowledgement == nil || c.Readback != nil {
 			t.Fatalf("outcome %s", c.Outcome)
@@ -91,22 +91,22 @@ func TestExecutorOutcomesOfAMismatchAndOfMissingEvidence(t *testing.T) {
 	})
 	t.Run("possible transmission without acknowledgement", func(t *testing.T) {
 		r := newRig(t)
-		r.ep.push(r.readback(idle(32), 990), step{timeout: true})
+		r.ep.push(step{timeout: true})
 		c := r.execute(quantityArg(amperes("16", 0)))
 		if c.Outcome != operation.OutcomeIndeterminate || c.Dispatch.Delivery != operation.DeliveryUnknown || !c.Dispatch.PossibleSideEffect ||
 			c.Dispatch.Completed != nil || c.Acknowledgement != nil {
 			t.Fatalf("outcome %s dispatch %+v", c.Outcome, c.Dispatch)
 		}
-		r.wantLog("t27", "t25(16,900,false)")
+		r.wantLog("t25(16,900,false)")
 	})
 }
 
-// A pause whose prerequisite t27 times out encoded no t25: the completion
+// A release of 24.44.3 whose t27 times out encoded no t25: the completion
 // carries no t25 request evidence and no t25 delivery state.
-func TestAPauseWhoseConfiguredCurrentReadTimesOutEncodedNoLimitRequest(t *testing.T) {
+func TestAReleaseWhoseConfiguredCurrentReadTimesOutEncodedNoLimitRequest(t *testing.T) {
 	r := newRig(t)
 	r.ep.push(step{timeout: true})
-	c := r.execute(quantityArg(amperes("0", 0)))
+	c := r.execute(booleanArg(false))
 	if c.Outcome != operation.OutcomeFailedNoContact {
 		t.Fatalf("outcome %s", c.Outcome)
 	}
@@ -136,7 +136,6 @@ func TestExecutorRefusesBeforeAnySend(t *testing.T) {
 		{"3 A", []semreg.TypedField{quantityArg(amperes("3", 0))}, ReasonBelowFloor, nil},
 		{"6.5 A", []semreg.TypedField{quantityArg(amperes("65", -1))}, ReasonNotWhole, nil},
 		{"-3 A", []semreg.TypedField{quantityArg(amperes("-3", 0))}, ReasonNegative, nil},
-		{"20 A above 16 A", []semreg.TypedField{quantityArg(amperes("20", 0))}, ReasonAboveConfig, nil},
 		{"the boolean true", []semreg.TypedField{booleanArg(true)}, ReasonReleaseTrue, nil},
 		{"a set and a release", []semreg.TypedField{quantityArg(amperes("16", 0)), enabled}, ReasonArguments, nil},
 		{"no argument", nil, ReasonArguments, nil},
@@ -182,7 +181,7 @@ func TestEveryRequestCarriesANonZeroTimeout(t *testing.T) {
 	for name, amps := range map[string]string{"set": "16", "pause": "0"} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
-			r.setFor(32, device(6, 900, true))
+			r.setFor(device(6, 900, true))
 			result := r.apply(amperes(amps, 0))
 			if !result.HasSent || result.Sent.LimitTimeoutSeconds != LimitTimeoutSeconds {
 				t.Fatalf("sent %+v", result.Sent)

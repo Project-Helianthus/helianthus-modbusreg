@@ -15,7 +15,7 @@ import (
 // setAndHold performs a 16 A set that the device returns as requested.
 func setAndHold(t *testing.T, r *rig, configured uint32) Result {
 	t.Helper()
-	r.setFor(configured, configuredAs(device(16, 900, false), configured))
+	r.setFor(configuredAs(device(16, 900, false), configured))
 	result := r.apply(amperes("16", 0))
 	if result.Level != LevelReadbackConfirmed {
 		t.Fatalf("level %s (%s)", result.Level, result.Reason)
@@ -35,16 +35,16 @@ func TestALimitInForceIsSentAgainEveryThreeHundredSeconds(t *testing.T) {
 	r.exchange(device(16, 900, false), 1300, 1302)
 	r.clk.advance(299 * time.Second)
 	time.Sleep(20 * time.Millisecond)
-	r.wantLog("t27", "t25(16,900,false)", "t27")
+	r.wantLog("t25(16,900,false)", "t27")
 	r.clk.advance(time.Second)
-	r.wantRequests(5)
-	r.wantLog("t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27")
+	r.wantRequests(4)
+	r.wantLog("t25(16,900,false)", "t27", "t25(16,900,false)", "t27")
 	waitFor(t, "the next renewal to wait", func() bool { return r.clk.waiting() == 1 })
 	r.exchange(device(16, 900, false), 1600, 1602)
 	r.clk.advance(300 * time.Second)
-	r.wantRequests(7)
-	r.wantLog("t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27")
-	logRenewalPrior(t, r, "established", 16, true, []string{"t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27"}, true, 16)
+	r.wantRequests(6)
+	r.wantLog("t25(16,900,false)", "t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27")
+	logRenewalPrior(t, r, "established", 16, true, []string{"t25(16,900,false)", "t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27"}, true, 16)
 }
 
 func TestManagedEVSERenewalComparison(t *testing.T) {
@@ -71,7 +71,7 @@ func TestManagedEVSERenewalComparison(t *testing.T) {
 		matched = true
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t)
-			r.setFor(32, tc.initial)
+			r.setFor(tc.initial)
 			initial := r.apply(amperes(tc.setpoint, 0))
 			if initial.Matches != (tc.sends != 0) {
 				t.Fatalf("initial result %+v", initial)
@@ -141,7 +141,7 @@ func TestRenewalDoesNotWaitForTheResultLabel(t *testing.T) {
 	r.session.mu.Lock()
 	r.session.captureErr = errCapture
 	r.session.mu.Unlock()
-	r.setFor(32, device(16, 900, false))
+	r.setFor(device(16, 900, false))
 	result := r.apply(amperes("16", 0))
 	if result.Level != LevelProtocolAck || !result.Matches {
 		t.Fatalf("level %s matches %t", result.Level, result.Matches)
@@ -154,14 +154,14 @@ func TestARequestThatIsNotEstablishedIsNotRenewed(t *testing.T) {
 	for name, returned := range rows {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
-			r.setFor(32, returned)
+			r.setFor(returned)
 			r.apply(amperes("16", 0))
 			if r.clk.waiting() != 0 {
 				t.Fatal("a limit that was not established is renewed")
 			}
 			r.clk.advance(time.Hour)
 			time.Sleep(20 * time.Millisecond)
-			r.wantLog("t27", "t25(16,900,false)", "t27")
+			r.wantLog("t25(16,900,false)", "t27")
 		})
 	}
 	t.Run("a request that was refused leaves a limit in force renewed", func(t *testing.T) {
@@ -179,16 +179,16 @@ func TestARequestThatIsNotEstablishedIsNotRenewed(t *testing.T) {
 
 func TestAPauseIsRenewedWithItsOwnTriple(t *testing.T) {
 	r := newRig(t)
-	r.setFor(32, device(6, 900, true))
+	r.setFor(device(6, 900, true))
 	if result := r.apply(amperes("0", 0)); result.Level != LevelReadbackConfirmed {
 		t.Fatalf("%s %q", result.Level, result.Reason)
 	}
 	waitFor(t, "the renewal to wait", func() bool { return r.clk.waiting() == 1 })
 	r.exchange(device(6, 900, true), 1300, 1302)
 	r.clk.advance(RenewPeriod)
-	r.wantRequests(5)
-	r.wantLog("t27", "t25(6,900,true)", "t27", "t25(6,900,true)", "t27")
-	logRenewalPrior(t, r, "pause", 6, true, []string{"t27", "t25(6,900,true)", "t27", "t25(6,900,true)", "t27"}, true, 0)
+	r.wantRequests(4)
+	r.wantLog("t25(6,900,true)", "t27", "t25(6,900,true)", "t27")
+	logRenewalPrior(t, r, "pause", 6, true, []string{"t25(6,900,true)", "t27", "t25(6,900,true)", "t27"}, true, 0)
 }
 
 // A renewal that is not read back as requested ends the renewal and keeps its
@@ -199,7 +199,7 @@ func TestARenewalThatIsNotConfirmedEndsTheRenewalWithoutRetry(t *testing.T) {
 	waitFor(t, "the renewal to wait", func() bool { return r.clk.waiting() == 1 })
 	r.exchange(device(12, 900, false), 1300, 1302)
 	r.clk.advance(RenewPeriod)
-	r.wantRequests(5)
+	r.wantRequests(4)
 	waitFor(t, "the committed 12 A readback", func() bool {
 		c, ok := r.session.candidate(reader.ElementAllocatedCurrent)
 		return ok && ampsOf(t, c) == 12
@@ -210,8 +210,8 @@ func TestARenewalThatIsNotConfirmedEndsTheRenewalWithoutRetry(t *testing.T) {
 	}
 	r.clk.advance(time.Hour)
 	time.Sleep(20 * time.Millisecond)
-	r.wantLog("t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27")
-	logRenewalPrior(t, r, "mismatch", 12, false, []string{"t27", "t25(16,900,false)", "t27", "t25(16,900,false)", "t27"}, false, 0)
+	r.wantLog("t25(16,900,false)", "t27", "t25(16,900,false)", "t27")
+	logRenewalPrior(t, r, "mismatch", 12, false, []string{"t25(16,900,false)", "t27", "t25(16,900,false)", "t27"}, false, 0)
 }
 
 func logRenewalPrior(t *testing.T, r *rig, name string, rawCurrent uint32, wantArmed bool, wantLog []string, retained bool, wantCurrent uint32) {
@@ -279,15 +279,15 @@ func TestATickThatSendsNothingLeavesTheRenewalArmed(t *testing.T) {
 	<-hold
 	r.clk.advance(RenewPeriod)
 	waitFor(t, "the renewal to wait again", func() bool { return r.clk.waiting() == 1 })
-	r.wantLog("t27", "t25(16,900,false)", "t27", "poll")
+	r.wantLog("t25(16,900,false)", "t27", "poll")
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	r.exchange(device(16, 900, false), 1300, 1302)
 	r.clk.advance(RenewPeriod)
-	r.wantRequests(6)
-	r.wantLog("t27", "t25(16,900,false)", "t27", "poll", "t25(16,900,false)", "t27")
+	r.wantRequests(5)
+	r.wantLog("t25(16,900,false)", "t27", "poll", "t25(16,900,false)", "t27")
 }
 
 func TestStoppingTheWriterEndsTheRenewal(t *testing.T) {
@@ -300,5 +300,5 @@ func TestStoppingTheWriterEndsTheRenewal(t *testing.T) {
 	r.exchange(device(16, 900, false), 1300, 1302)
 	r.clk.advance(time.Hour)
 	time.Sleep(20 * time.Millisecond)
-	r.wantLog("t27", "t25(16,900,false)", "t27")
+	r.wantLog("t25(16,900,false)", "t27")
 }

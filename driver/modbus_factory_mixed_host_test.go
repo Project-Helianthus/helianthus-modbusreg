@@ -262,7 +262,6 @@ func chargerSettingReplayConfig(t *testing.T) semdriver.Config {
 		t.Fatal(err)
 	}
 	hsc := opts.TeslaHSC
-	hsc.Charger.ProvisionalSetQualified = true
 	// Use a single background sample while the fixture invokes each selected
 	// owner. The Gen3 setting itself still performs the on-demand readback.
 	hsc.Charger.PollInterval = time.Hour

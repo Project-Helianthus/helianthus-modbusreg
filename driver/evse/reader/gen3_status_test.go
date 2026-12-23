@@ -108,14 +108,14 @@ func TestLimitsAndStatusDecodeTheProvisionalExchange(t *testing.T) {
 		mismatch bool
 	}{
 		"allowed":         {tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900}, scalars{limit: u(16), timeout: u(900), inhibit: b(false), configured: u(32)}, false},
-		"inhibited":       {tesla.ProvisionalCurrentLimitRequest{}, scalars{limit: u(6), timeout: u(900), inhibit: b(true), configured: u(24)}, false},
+		"inhibited":       {tesla.ProvisionalCurrentLimitRequest{LimitTimeoutSeconds: 900}, scalars{limit: u(6), timeout: u(900), inhibit: b(true), configured: u(24)}, false},
 		"another current": {tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900}, scalars{limit: u(12), timeout: u(900), inhibit: b(false), configured: u(32)}, true},
 		"another timeout": {tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900}, scalars{limit: u(16), timeout: u(60), inhibit: b(false), configured: u(32)}, true},
 		"another inhibit": {tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900}, scalars{limit: u(16), timeout: u(900), inhibit: b(true), configured: u(32)}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			reader, _, c, _ := startMutation(t)
-			pushMutation(c, scalars{limit: u(6), timeout: u(900), inhibit: b(false), configured: u(32)}, tc.readback, 1000, 1010)
+			pushMutation(c, tc.readback, 1000, 1010)
 			if err := reader.IngestSetResult(context.Background(), settle(t, reader, tc.request)); err != nil {
 				t.Fatal(err)
 			}

@@ -3,7 +3,6 @@ package reader
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -62,8 +61,7 @@ func wantDisposition(t *testing.T, reader *ChargerReader, element, reason string
 
 func TestCommittedBatchCarriesTheExpiryDisposition(t *testing.T) {
 	reader, session, c, clk := startMutation(t)
-	pushMutation(c, scalars{limit: u(6), timeout: u(900), inhibit: b(false), configured: u(32)},
-		scalars{limit: u(12), timeout: u(60), inhibit: b(false), configured: u(32)}, 1000, 1070)
+	pushMutation(c, scalars{limit: u(12), timeout: u(60), inhibit: b(false), configured: u(32)}, 1000, 1070)
 	result := settle(t, reader, tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900})
 	clk.set(time.Unix(1060, 0))
 	if err := reader.IngestSetResult(context.Background(), result); err != nil {
@@ -86,7 +84,6 @@ func TestCommittedBatchCarriesTheExpiryDisposition(t *testing.T) {
 func TestCommittedBatchCarriesTheUnresolvedZeroDispositions(t *testing.T) {
 	cfg := syntheticConfig(fiveOperations...)
 	cfg.Operations = append(append([]tesla.FC100Operation(nil), fiveOperations...), tesla.FC100OperationWCGetProvisional)
-	cfg.ProvisionalReadbackQualified = true
 	reader, session, _ := run(t, cfg, func(e *scriptedEndpoint) {
 		pushPolls(e, cfg.Operations, scalars{limit: u(0), timeout: u(0), inhibit: b(false), configured: u(0)})
 	})
@@ -100,21 +97,20 @@ func TestCommittedBatchCarriesTheUnresolvedZeroDispositions(t *testing.T) {
 
 func TestSetterCapabilityAgreesWithTheNativeQualificationOfTheBuild(t *testing.T) {
 	for name, tc := range map[string]struct {
-		version  string
-		readback bool
-		set      bool
-		want     bool
+		version      string
+		want         bool
+		compatLayout bool
 	}{
-		"floor with both declarations":     {"wc3_24_44_3", true, true, true},
-		"floor without the declaration":    {"wc3_24_44_3", true, false, false},
-		"other build with declarations":    {"wc3_25_0_0", true, true, false},
-		"MID line with declarations":       {"MID 25.2.2", true, true, false},
-		"documented layout, no flags":      {"wc3_26_34_0", false, false, true},
-		"documented layout dotted, no set": {"26.42.0", false, false, true},
+		"floor":                      {"wc3_24_44_3", true, true},
+		"later build of the floor":   {"25.10.1", true, true},
+		"MID line":                   {"MID 25.2.2", true, true},
+		"removal layout":             {"wc3_26_34_0", true, false},
+		"installation layout":        {"26.42.0", true, false},
+		"later than the last layout": {"27.1.0", true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := syntheticConfig(fiveOperations...)
-			cfg.Version, cfg.ProvisionalReadbackQualified, cfg.ProvisionalSetQualified = tc.version, tc.readback, tc.set
+			cfg.Version = tc.version
 			if got := cfg.CurrentLimitWritable(); got != tc.want {
 				t.Fatalf("writable %v, want %v (%+v)", got, tc.want, cfg.Setter())
 			}
@@ -131,28 +127,30 @@ func TestSetterCapabilityAgreesWithTheNativeQualificationOfTheBuild(t *testing.T
 			if err := first.Validate(); err != nil {
 				t.Fatal(err)
 			}
-			// The qualified operation is not a published capability: the setter
-			// capability is never in the batch and is reported as not published,
-			// with the build's own reason where the operation is not qualified
-			// and the open pack rule where it is.
+			// The operation is not a published capability of the reader: the
+			// setter capability is never in its batch and is reported as not
+			// published, with the version's own reason where there is no setter
+			// and the missing setting owner where there is.
 			for _, cp := range first.CapabilityUpserts {
 				if cp.Definition.ID == "evse.capability.set_allocated_current" {
 					t.Fatalf("the setter capability is published: %+v", cp)
 				}
 			}
 			unpublished := reader.UnpublishedCapabilities()
-			if len(unpublished) != 2 || unpublished[0].Capability != SetAllocated.Capability || unpublished[0].Reason == "" ||
-				unpublished[1].Capability != SetSupply.Capability || unpublished[1].Reason != unpublished[0].Reason {
+			if len(unpublished) != 3 || unpublished[0].Capability != SetAllocated.Capability || unpublished[0].Reason == "" ||
+				unpublished[1].Capability != SetAllocatedWithExpiry.Capability || unpublished[1].Reason != unpublished[0].Reason ||
+				unpublished[2].Capability != SetSupply.Capability || unpublished[2].Reason != unpublished[0].Reason {
 				t.Fatalf("unpublished capabilities %+v", unpublished)
 			}
 			if got, want := unpublished[0].Reason == ReasonSetterOwnerUnavailable, tc.want; got != want {
 				t.Fatalf("reason %q names the open pack rule %v, want %v", unpublished[0].Reason, got, want)
 			}
-			if documented := tc.version == "wc3_26_34_0" || tc.version == "26.42.0"; documented {
+			// The synthetic poll terminals are those of the 24.44.3 layout.
+			if !tc.compatLayout {
 				return
 			}
-			// The native operation agrees: it refuses an unqualified build with no
-			// traffic, and a qualified build is not refused for its qualification.
+			// The native operation agrees and does not refuse the version before
+			// its send.
 			live, _, c := run(t, cfg, func(e *scriptedEndpoint) { pushPolls(e, cfg.Operations, scalars{}) })
 			waitFor(t, "five reads", func() bool { return len(c.endpoint.sent()) == 5 })
 			var native error
@@ -160,15 +158,11 @@ func TestSetterCapabilityAgreesWithTheNativeQualificationOfTheBuild(t *testing.T
 				_, native = live.Acquisition().SetProvisionalCurrentLimit(context.Background(), tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 6, LimitTimeoutSeconds: 900})
 				return !errors.Is(native, tesla.ErrTeslaGen3ReadAcquisitionBusy)
 			})
-			if refused := refusedForQualification(native); refused == tc.want {
-				t.Fatalf("native setter outcome %v disagrees with writable %v", native, tc.want)
+			if errors.Is(native, modbusreg.ErrQualifiedFunctionNoSend) {
+				t.Fatalf("the native setter refused a writable version: %v", native)
 			}
 		})
 	}
-}
-
-func refusedForQualification(err error) bool {
-	return errors.Is(err, modbusreg.ErrQualifiedFunctionNoSend) && strings.Contains(err.Error(), "not qualified for this build")
 }
 
 func TestPollLoopSurfacesPublicationFailures(t *testing.T) {

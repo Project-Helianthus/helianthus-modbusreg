@@ -12,13 +12,6 @@ import (
 func teslaProvisionalHarness(t *testing.T, poll bool) *teslaGen3ReadHarness {
 	t.Helper()
 	return newTeslaGen3ReadHarness(t, func(config *Gen3ReadAcquisitionConfig) {
-		gen3 := config.Gen3.config
-		gen3.ProvisionalSetQualified = true
-		config.Gen3 = mustTeslaGen3Profile(t, gen3)
-		hsc := teslaGen3ReadProfileConfig()
-		hsc.WCProvisionalReadbackOperationVersion = HSCFC100OperationCompatibilityV1
-		hsc.WCProvisionalReadbackQualified = true
-		config.Profile = mustTeslaHSCProfile(t, hsc)
 		config.Windows[FC100OperationWCGetProvisional] = Gen3ReadWindow{Freshness: time.Second, Retention: 2 * time.Second}
 		if poll {
 			config.Operations = append(config.Operations, FC100OperationWCGetProvisional)
@@ -44,7 +37,7 @@ func teslaPushTerminal(t *testing.T, h *teslaGen3ReadHarness, op FC100Operation,
 }
 
 func TestTeslaProvisionalCurrentLimitEncoder(t *testing.T) {
-	for _, input := range []ProvisionalCurrentLimitRequest{{16, 900, false}, {6, 900, true}} {
+	for _, input := range []ProvisionalCurrentLimitRequest{{16, 900, false, false}, {6, 900, true, false}} {
 		body, err := EncodeTeslaProvisionalCurrentLimitBody(input)
 		if err != nil {
 			t.Fatal(err)
@@ -67,20 +60,19 @@ func TestTeslaProvisionalCurrentLimitSetReadback(t *testing.T) {
 		comparison                  CurrentLimitComparison
 		validated                   bool
 	}{
-		{"match", ProvisionalCurrentLimitRequest{16, 900, false}, ProvisionalCurrentLimitRequest{16, 900, false}, ProvisionalCurrentLimitRequest{16, 900, false}, false, false, CurrentLimitMatch, true},
-		{"different amps", ProvisionalCurrentLimitRequest{16, 900, false}, ProvisionalCurrentLimitRequest{16, 900, false}, ProvisionalCurrentLimitRequest{12, 900, false}, false, false, CurrentLimitMismatch, false},
-		{"different duration", ProvisionalCurrentLimitRequest{16, 900, false}, ProvisionalCurrentLimitRequest{16, 900, false}, ProvisionalCurrentLimitRequest{16, 899, false}, false, false, CurrentLimitMismatch, false},
-		{"different inhibit", ProvisionalCurrentLimitRequest{16, 900, false}, ProvisionalCurrentLimitRequest{16, 900, false}, ProvisionalCurrentLimitRequest{16, 900, true}, false, false, CurrentLimitMismatch, false},
-		{"missing inhibit", ProvisionalCurrentLimitRequest{16, 900, false}, ProvisionalCurrentLimitRequest{16, 900, false}, ProvisionalCurrentLimitRequest{16, 900, false}, true, false, CurrentLimitUnknown, false},
-		{"missing configured", ProvisionalCurrentLimitRequest{16, 900, false}, ProvisionalCurrentLimitRequest{16, 900, false}, ProvisionalCurrentLimitRequest{16, 900, false}, false, true, CurrentLimitMatch, false},
-		{"pause", ProvisionalCurrentLimitRequest{0, 60, false}, ProvisionalCurrentLimitRequest{6, 900, true}, ProvisionalCurrentLimitRequest{6, 900, true}, false, false, CurrentLimitMatch, true},
-		{"pause mismatch", ProvisionalCurrentLimitRequest{0, 0, true}, ProvisionalCurrentLimitRequest{6, 900, true}, ProvisionalCurrentLimitRequest{7, 900, true}, false, false, CurrentLimitMismatch, false},
+		{"match", ProvisionalCurrentLimitRequest{16, 900, false, false}, ProvisionalCurrentLimitRequest{16, 900, false, false}, ProvisionalCurrentLimitRequest{16, 900, false, false}, false, false, CurrentLimitMatch, true},
+		{"different amps", ProvisionalCurrentLimitRequest{16, 900, false, false}, ProvisionalCurrentLimitRequest{16, 900, false, false}, ProvisionalCurrentLimitRequest{12, 900, false, false}, false, false, CurrentLimitMismatch, false},
+		{"different duration", ProvisionalCurrentLimitRequest{16, 900, false, false}, ProvisionalCurrentLimitRequest{16, 900, false, false}, ProvisionalCurrentLimitRequest{16, 899, false, false}, false, false, CurrentLimitMismatch, false},
+		{"different inhibit", ProvisionalCurrentLimitRequest{16, 900, false, false}, ProvisionalCurrentLimitRequest{16, 900, false, false}, ProvisionalCurrentLimitRequest{16, 900, true, false}, false, false, CurrentLimitMismatch, false},
+		{"missing inhibit", ProvisionalCurrentLimitRequest{16, 900, false, false}, ProvisionalCurrentLimitRequest{16, 900, false, false}, ProvisionalCurrentLimitRequest{16, 900, false, false}, true, false, CurrentLimitUnknown, false},
+		{"missing configured", ProvisionalCurrentLimitRequest{16, 900, false, false}, ProvisionalCurrentLimitRequest{16, 900, false, false}, ProvisionalCurrentLimitRequest{16, 900, false, false}, false, true, CurrentLimitMatch, false},
+		{"pause", ProvisionalCurrentLimitRequest{LimitTimeoutSeconds: 60}, ProvisionalCurrentLimitRequest{6, 60, true, false}, ProvisionalCurrentLimitRequest{6, 60, true, false}, false, false, CurrentLimitMatch, true},
+		{"pause mismatch", ProvisionalCurrentLimitRequest{InhibitCharging: true}, ProvisionalCurrentLimitRequest{6, 0, true, false}, ProvisionalCurrentLimitRequest{7, 0, true, false}, false, false, CurrentLimitMismatch, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := teslaProvisionalHarness(t, false)
 			ctx := context.Background()
 			bound := uint32(32)
-			teslaPushTerminal(t, h, FC100OperationWCGetProvisional, teslaReadbackBody(tc.encoded, &bound, false))
 			teslaPushTerminal(t, h, FC100OperationWCSetProvisional, nil)
 			configured := &bound
 			if tc.omitConfigured {
@@ -89,25 +81,23 @@ func TestTeslaProvisionalCurrentLimitSetReadback(t *testing.T) {
 			body := append(teslaReadbackBody(tc.returned, configured, tc.omitInhibit), 0x38, 0x09)
 			teslaPushTerminal(t, h, FC100OperationWCGetProvisional, body)
 			result, err := h.acquisition.SetProvisionalCurrentLimit(ctx, tc.request)
-			if err != nil || result.Requested != tc.request || result.Encoded != tc.encoded || result.Comparison != tc.comparison || result.HasValidated != tc.validated || !result.Acknowledged || h.endpoint().exchanges() != 3 {
+			if err != nil || result.Requested != tc.request || result.Encoded != tc.encoded || result.Comparison != tc.comparison || result.HasValidated != tc.validated || !result.Acknowledged || h.endpoint().exchanges() != 2 {
 				t.Fatalf("result=%+v, err=%v", result, err)
 			}
 			if result.EffectIndeterminate != (tc.comparison == CurrentLimitUnknown) {
 				t.Fatalf("comparison %s: effect indeterminate = %t", result.Comparison, result.EffectIndeterminate)
 			}
 			got, ok := result.Readback.ProvisionalReadback()
-			if !ok || got.LimitCurrentMaxAmps != tc.returned.LimitCurrentMaxAmps || got.HasInhibit == tc.omitInhibit || got.HasConfiguredCurrent == tc.omitConfigured || !sameTeslaReceiptGeneration(result.Set, result.Readback) || !sameTeslaReceiptGeneration(result.Prerequisite, result.Set) {
+			if !ok || got.LimitCurrentMaxAmps != tc.returned.LimitCurrentMaxAmps || got.HasInhibit == tc.omitInhibit || got.HasConfiguredCurrent == tc.omitConfigured || !sameTeslaReceiptGeneration(result.Set, result.Readback) || result.Prerequisite.State != "" {
 				t.Fatalf("readback=%+v", got)
 			}
 			sent := h.endpoint().requests
-			for _, i := range []int{0, 2} {
-				request, err := teslaGen3ExactFC100RequestBody(FC100OperationWCGetProvisional, sent[i].Payload())
-				if err != nil || len(request) != 0 {
-					t.Fatalf("t27 payload=%x: %v", sent[i].Payload(), err)
-				}
+			request, err := teslaGen3ExactFC100RequestBody(FC100OperationWCGetProvisional, sent[1].Payload())
+			if err != nil || len(request) != 0 {
+				t.Fatalf("t27 payload=%x: %v", sent[1].Payload(), err)
 			}
 			wantSetBody, _ := EncodeTeslaProvisionalCurrentLimitBody(tc.encoded)
-			gotSetBody, err := teslaGen3ExactFC100RequestBody(FC100OperationWCSetProvisional, sent[1].Payload())
+			gotSetBody, err := teslaGen3ExactFC100RequestBody(FC100OperationWCSetProvisional, sent[0].Payload())
 			if err != nil || !bytes.Equal(gotSetBody, wantSetBody) || !bytes.Equal(result.Readback.TerminalBody(), body) || !bytes.Equal(result.Readback.terminalPayload(), teslaGen3ReadTerminal(t, FC100OperationWCGetProvisional, body)) {
 				t.Fatalf("exchange evidence is not exact: %x %v", gotSetBody, err)
 			}
@@ -119,62 +109,25 @@ func TestTeslaProvisionalCurrentLimitSetReadback(t *testing.T) {
 	}
 }
 
-func TestTeslaProvisionalCurrentLimitUsesBoundUntilRetentionExpires(t *testing.T) {
-	h := teslaProvisionalHarness(t, false)
-	ctx := context.Background()
-	input := ProvisionalCurrentLimitRequest{16, 900, false}
-	bound := uint32(32)
-	body := teslaReadbackBody(input, &bound, false)
-	teslaPushTerminal(t, h, FC100OperationWCGetProvisional, body)
-	seed, err := h.acquisition.SetProvisionalCurrentLimit(ctx, ProvisionalCurrentLimitRequest{33, 900, false})
-	if err == nil || !seed.NoSend || seed.Prerequisite.State != Gen3ReadEvidenceAck || h.endpoint().exchanges() != 1 {
-		t.Fatalf("initial bound: %+v, %v", seed, err)
-	}
-
-	h.clock.advance(1500 * time.Millisecond)
-	retained, ok := h.acquisition.Retained(FC100OperationWCGetProvisional)
-	if !ok || !retained.Current || retained.Fresh {
-		t.Fatalf("expected a non-fresh but retained bound: %+v", retained)
-	}
-	teslaPushTerminal(t, h, FC100OperationWCSetProvisional, nil)
-	teslaPushTerminal(t, h, FC100OperationWCGetProvisional, body)
-	result, err := h.acquisition.SetProvisionalCurrentLimit(ctx, input)
-	if err != nil || !result.Acknowledged || result.Comparison != CurrentLimitMatch || result.Prerequisite.State != "" || result.Bound.RequestID != seed.Prerequisite.RequestID || h.endpoint().exchanges() != 3 {
-		t.Fatalf("retained bound: %+v, %v", result, err)
-	}
-
-	h.clock.advance(3 * time.Second)
-	result, err = h.acquisition.SetProvisionalCurrentLimit(ctx, input)
-	if err == nil || !result.NoSend || result.Outcome != Gen3ReadEvidenceRejected || h.endpoint().exchanges() != 3 {
-		t.Fatalf("expired bound: %+v, %v", result, err)
-	}
-}
-
-func TestTeslaProvisionalCurrentLimitExpiredPartialDoesNotReopenBound(t *testing.T) {
-	h := teslaProvisionalHarness(t, false)
-	ctx := context.Background()
-	input := ProvisionalCurrentLimitRequest{16, 900, false}
-	teslaPushTerminal(t, h, FC100OperationWCGetProvisional, teslaReadbackBody(input, nil, true))
-	for i := 0; i < 3; i++ {
-		if i == 2 {
-			h.clock.advance(3 * time.Second)
-			if _, ok := h.acquisition.Retained(FC100OperationWCGetProvisional); ok {
-				t.Fatal("expired t28 still retained")
-			}
+// Current and lifetime vary alone: no configured current was read, so none
+// can bound the request, and the lifetime is sent as given.
+func TestTeslaProvisionalCurrentLimitSendsCurrentAndLifetimeAsGiven(t *testing.T) {
+	for _, input := range []ProvisionalCurrentLimitRequest{
+		{6, 900, false, false}, {80, 900, false, false}, {4096, 900, false, false},
+		{12, 0, false, false}, {12, 1, false, false}, {12, 600, false, false}, {12, teslaGen3MaxTimeoutS, false, false},
+	} {
+		h := teslaProvisionalHarness(t, false)
+		teslaPushTerminal(t, h, FC100OperationWCSetProvisional, nil)
+		teslaPushTerminal(t, h, FC100OperationWCGetProvisional, teslaReadbackBody(input, nil, false))
+		result, err := h.acquisition.SetProvisionalCurrentLimit(context.Background(), input)
+		if err != nil || !result.Acknowledged || result.Encoded != input || result.Comparison != CurrentLimitMatch || h.endpoint().exchanges() != 2 {
+			t.Fatalf("%+v: %+v, %v", input, result, err)
 		}
-		result, err := h.acquisition.SetProvisionalCurrentLimit(ctx, input)
-		if err == nil || !result.NoSend || result.Outcome != Gen3ReadEvidenceRejected || h.endpoint().exchanges() != 1 {
-			t.Fatalf("attempt %d: %+v, %v", i, result, err)
+		want, _ := EncodeTeslaProvisionalCurrentLimitBody(input)
+		got, err := teslaGen3ExactFC100RequestBody(FC100OperationWCSetProvisional, h.endpoint().requests[0].Payload())
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%+v: t25 %x, want %x: %v", input, got, want, err)
 		}
-	}
-	if err := h.acquisition.Restart(ctx); err != nil {
-		t.Fatal(err)
-	}
-	bound := uint32(12)
-	teslaPushTerminal(t, h, FC100OperationWCGetProvisional, teslaReadbackBody(input, &bound, false))
-	result, err := h.acquisition.SetProvisionalCurrentLimit(ctx, input)
-	if err == nil || !result.NoSend || h.endpoint().exchanges() != 1 || result.Prerequisite.State != Gen3ReadEvidenceAck {
-		t.Fatalf("successor: %+v, %v", result, err)
 	}
 }
 
@@ -194,14 +147,12 @@ func TestTeslaProvisionalCurrentLimitFailurePhases(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := teslaProvisionalHarness(t, false)
 			ctx := context.Background()
-			bound := uint32(32)
-			input := ProvisionalCurrentLimitRequest{16, 900, false}
-			teslaPushTerminal(t, h, FC100OperationWCGetProvisional, teslaReadbackBody(input, &bound, false))
+			input := ProvisionalCurrentLimitRequest{16, 900, false, false}
 			tc.set.terminal = teslaGen3ReadTerminal(t, FC100OperationWCSetProvisional, nil)
 			h.endpoint().push(tc.set)
 			h.endpoint().push(tc.read)
 			result, err := h.acquisition.SetProvisionalCurrentLimit(ctx, input)
-			count := 2
+			count := 1
 			if tc.ack {
 				count++
 			}
@@ -224,17 +175,17 @@ func TestTeslaProvisionalCurrentLimitFailurePhases(t *testing.T) {
 	}
 }
 
-func TestTeslaProvisionalCurrentLimitPrerequisiteDeadline(t *testing.T) {
-	input := ProvisionalCurrentLimitRequest{16, 900, false}
+func TestTeslaProvisionalCurrentLimitSetDeadline(t *testing.T) {
+	input := ProvisionalCurrentLimitRequest{16, 900, false, false}
 	t.Run("after send", func(t *testing.T) {
 		h := teslaProvisionalHarness(t, false)
 		h.endpoint().push(teslaGen3FakeStep{outcome: "timeout"})
 		result, err := h.acquisition.SetProvisionalCurrentLimit(context.Background(), input)
-		if err != nil || result.Outcome != Gen3ReadEvidenceTimeout || result.NoSend || !result.PossiblyTransmitted || !result.EffectIndeterminate || result.Acknowledged || result.HasEncoded || result.Set.State != "" || result.Comparison != CurrentLimitUnknown {
-			t.Fatalf("prerequisite timeout: %+v, %v", result, err)
+		if err != nil || result.Outcome != Gen3ReadEvidenceTimeout || result.NoSend || !result.PossiblyTransmitted || !result.EffectIndeterminate || result.Acknowledged || !result.HasEncoded || result.Comparison != CurrentLimitUnknown {
+			t.Fatalf("set timeout: %+v, %v", result, err)
 		}
-		if result.Prerequisite.State != Gen3ReadEvidenceTimeout || result.Prerequisite.RequestID == 0 || result.Reason != result.Prerequisite.Cause || h.endpoint().exchanges() != 1 || h.acquisition.State() != Gen3ReadLifecycleUnavailable {
-			t.Fatalf("prerequisite receipt or lifecycle fence lost: %+v", result)
+		if result.Set.State != Gen3ReadEvidenceTimeout || result.Set.RequestID == 0 || result.Prerequisite.State != "" || h.endpoint().exchanges() != 1 || h.acquisition.State() != Gen3ReadLifecycleUnavailable {
+			t.Fatalf("set receipt or lifecycle fence lost: %+v", result)
 		}
 	})
 	t.Run("before send", func(t *testing.T) {
@@ -249,7 +200,7 @@ func TestTeslaProvisionalCurrentLimitPrerequisiteDeadline(t *testing.T) {
 }
 
 func TestTeslaProvisionalCurrentLimitCountdownComparison(t *testing.T) {
-	request := ProvisionalCurrentLimitRequest{16, 900, false}
+	request := ProvisionalCurrentLimitRequest{16, 900, false, false}
 	reply := ProvisionalCurrentLimitReadback{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 899, HasLimitCurrent: true, HasLimitTimeout: true, HasInhibit: true}
 	if compareTeslaProvisional(request, reply, true, true) != CurrentLimitMatch || compareTeslaProvisional(request, reply, true, false) != CurrentLimitMismatch {
 		t.Fatal("remaining time compared as echoed duration")
@@ -258,7 +209,7 @@ func TestTeslaProvisionalCurrentLimitCountdownComparison(t *testing.T) {
 
 func TestTeslaProvisionalCurrentLimitRejectsInvalidIntent(t *testing.T) {
 	h := teslaProvisionalHarness(t, false)
-	for _, input := range []ProvisionalCurrentLimitRequest{{5, 900, false}, {16, 0, false}, {16, 86400, false}, {16, 60, false}, {16, 900, true}} {
+	for _, input := range []ProvisionalCurrentLimitRequest{{LimitCurrentMaxAmps: 1, LimitTimeoutSeconds: 900}, {LimitCurrentMaxAmps: 5, LimitTimeoutSeconds: 900}, {LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 86400}, {LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900, InhibitCharging: true}, {Release: true}} {
 		got, err := h.acquisition.SetProvisionalCurrentLimit(context.Background(), input)
 		if err == nil || !got.NoSend || h.endpoint().exchanges() != 0 {
 			t.Fatalf("invalid input %+v: %+v, %v", input, got, err)
@@ -267,35 +218,21 @@ func TestTeslaProvisionalCurrentLimitRejectsInvalidIntent(t *testing.T) {
 	if err := h.acquisition.Close(); err != nil {
 		t.Fatal(err)
 	}
-	got, err := h.acquisition.SetProvisionalCurrentLimit(context.Background(), ProvisionalCurrentLimitRequest{16, 900, false})
+	got, err := h.acquisition.SetProvisionalCurrentLimit(context.Background(), ProvisionalCurrentLimitRequest{16, 900, false, false})
 	if err == nil || !got.NoSend || h.endpoint().exchanges() != 0 {
 		t.Fatalf("closed lifecycle: %+v, %v", got, err)
 	}
 }
 
-func TestTeslaProvisionalCurrentLimitZeroOrBelowFloorBound(t *testing.T) {
-	for _, bound := range []uint32{0, 5} {
-		h := teslaProvisionalHarness(t, false)
-		teslaPushTerminal(t, h, FC100OperationWCGetProvisional, teslaReadbackBody(ProvisionalCurrentLimitRequest{6, 900, true}, &bound, false))
-		for i := 0; i < 2; i++ {
-			result, err := h.acquisition.SetProvisionalCurrentLimit(context.Background(), ProvisionalCurrentLimitRequest{})
-			observed, ok := result.Bound.ProvisionalReadback()
-			if err == nil || !result.NoSend || h.endpoint().exchanges() != 1 || !ok || !observed.HasConfiguredCurrent || observed.ConfiguredCurrentAmps != bound {
-				t.Fatalf("bound %d attempt %d: %+v, %v", bound, i, result, err)
-			}
-		}
-	}
-}
-
 func TestTeslaProvisionalCurrentLimitStatusIsNotAcknowledgement(t *testing.T) {
-	h := teslaProvisionalHarness(t, false)
-	bound := uint32(32)
-	input := ProvisionalCurrentLimitRequest{16, 900, false}
-	teslaPushTerminal(t, h, FC100OperationWCGetProvisional, teslaReadbackBody(input, &bound, false))
-	h.endpoint().push(teslaGen3FakeStep{terminal: []byte{8, 0x22, 6, 0x0a, 4, 0x0a, 2, 8, 3}})
-	result, err := h.acquisition.SetProvisionalCurrentLimit(context.Background(), input)
-	if err != nil || result.Acknowledged || result.Outcome != Gen3ReadEvidenceRejected || result.NoSend || !result.Set.HasApplicationStatus || result.Set.ApplicationStatus != 3 || h.endpoint().exchanges() != 2 {
-		t.Fatalf("status reply: %+v, %v", result, err)
+	for _, status := range []byte{9, 3, 13} {
+		h := teslaProvisionalHarness(t, false)
+		input := ProvisionalCurrentLimitRequest{16, 900, false, false}
+		h.endpoint().push(teslaGen3FakeStep{terminal: []byte{8, 0x22, 6, 0x0a, 4, 0x0a, 2, 8, status}})
+		result, err := h.acquisition.SetProvisionalCurrentLimit(context.Background(), input)
+		if err != nil || result.Acknowledged || result.Outcome != Gen3ReadEvidenceRejected || result.NoSend || result.EffectIndeterminate || !result.Set.HasApplicationStatus || result.Set.ApplicationStatus != uint64(status) || h.endpoint().exchanges() != 1 {
+			t.Fatalf("status %d: %+v, %v", status, result, err)
+		}
 	}
 }
 
@@ -321,13 +258,11 @@ func TestTeslaProvisionalCurrentLimitSharesOperationDeadline(t *testing.T) {
 	h.acquisition.config.AcquisitionDeadline = 200 * time.Millisecond
 	endpoint := &teslaProvisionalDeadlineEndpoint{Gen3ReadEndpoint: h.acquisition.endpoint}
 	h.acquisition.endpoint = endpoint
-	input := ProvisionalCurrentLimitRequest{16, 900, false}
-	bound := uint32(32)
-	teslaPushTerminal(t, h, FC100OperationWCGetProvisional, teslaReadbackBody(input, &bound, false))
+	input := ProvisionalCurrentLimitRequest{16, 900, false, false}
 	teslaPushTerminal(t, h, FC100OperationWCSetProvisional, nil)
 	h.endpoint().push(teslaGen3FakeStep{outcome: "block"})
 	result, err := h.acquisition.SetProvisionalCurrentLimit(context.Background(), input)
-	if err != nil || result.Outcome != Gen3ReadEvidenceTimeout || !result.Acknowledged || result.Comparison != CurrentLimitUnknown || len(endpoint.deadlines) != 3 {
+	if err != nil || result.Outcome != Gen3ReadEvidenceTimeout || !result.Acknowledged || result.Comparison != CurrentLimitUnknown || len(endpoint.deadlines) != 2 {
 		t.Fatalf("deadline: %+v, %v", result, err)
 	}
 	for _, deadline := range endpoint.deadlines {

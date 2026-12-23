@@ -39,7 +39,7 @@ func TestManagedChargerRegistersTheQualifiedSetting(t *testing.T) {
 			t.Fatal(err)
 		}
 		next := awaitChargerReplay(t, managedStepContext(t), factory)
-		if len(next.cut.SettingRoutes) != 2 {
+		if len(next.cut.SettingRoutes) != 3 {
 			t.Fatalf("restart did not register the fresh setting routes: %+v", next.cut.SettingRoutes)
 		}
 		before := next.endpoint.requests.Load()
@@ -94,13 +94,12 @@ func testManagedChargerHost(t *testing.T, state string, setting checkChargerRout
 		t.Fatal(err)
 	}
 	replay := awaitChargerReplay(t, ctx, factory)
+	// The version alone gives the charger its setter.
+	if len(replay.cut.SettingRoutes) != 3 {
+		t.Fatalf("managed setting routes missing: %+v", replay.cut.SettingRoutes)
+	}
 	if setting != nil {
-		if len(replay.cut.SettingRoutes) != 2 {
-			t.Fatalf("managed setting routes missing: %+v", replay.cut.SettingRoutes)
-		}
 		setting(host, factory, replay)
-	} else if len(replay.cut.SettingRoutes) != 0 {
-		t.Fatalf("unqualified build exposed setting routes: %+v", replay.cut.SettingRoutes)
 	}
 	return replay.resources
 }

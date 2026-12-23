@@ -350,7 +350,6 @@ type Gen3ReadAcquisition struct {
 	// generation that admission must succeed, on this same instance.
 	epochGeneration uint64
 	lastGeneration  uint64
-	readbackSeen    uint64
 	plan            *teslaGen3ReadPlan
 	retained        map[FC100Operation]*teslaGen3ReadRetention
 	// activationObserved is set by the driver or the readiness probe and
@@ -367,9 +366,9 @@ type Gen3ReadAcquisition struct {
 // NewGen3ReadAcquisition validates the explicit configuration and every
 // profile, version, and operation gate. It performs no I/O.
 func NewGen3ReadAcquisition(config Gen3ReadAcquisitionConfig) (*Gen3ReadAcquisition, error) {
-	if config.Gen3.documentedCurrentLimitLayout() && config.Profile.config.WCProvisionalReadbackOperationVersion == "" && !config.Profile.config.WCProvisionalReadbackQualified {
+	// Every version with a current limit reads it back.
+	if _, refusal := config.Gen3.currentLimitLayout(); refusal == "" && config.Profile.config.WCProvisionalReadbackOperationVersion == "" {
 		config.Profile.config.WCProvisionalReadbackOperationVersion = HSCFC100OperationCompatibilityV1
-		config.Profile.config.WCProvisionalReadbackQualified = true
 	}
 	if err := validateTeslaGen3ReadAcquisitionConfig(config); err != nil {
 		return nil, err
@@ -573,7 +572,6 @@ func (acquisition *Gen3ReadAcquisition) startLocked(ctx context.Context) error {
 	acquisition.endpoint = endpoint
 	acquisition.lastGeneration = 0
 	acquisition.epochGeneration = 0
-	acquisition.readbackSeen = 0
 	if acquisition.activationObserved {
 		acquisition.state = Gen3ReadLifecycleReady
 		acquisition.mu.Unlock()

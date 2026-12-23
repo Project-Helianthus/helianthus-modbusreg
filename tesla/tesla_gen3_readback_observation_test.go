@@ -6,7 +6,8 @@ import (
 	"time"
 )
 
-func TestTeslaProvisionalCurrentLimitUnqualifiedPollIsScoped(t *testing.T) {
+// A later build of a layout polls t28 without any declaration.
+func TestTeslaProvisionalCurrentLimitPollOnLaterVersion(t *testing.T) {
 	config := teslaGen3ReadTestConfig(t, nil)
 	gen3 := config.Gen3.config
 	gen3.Version = "wc3_24_44_4"
@@ -26,15 +27,15 @@ func TestTeslaProvisionalCurrentLimitUnqualifiedPollIsScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	endpoint := acquisition.endpoint.(*teslaGen3FakeEndpoint)
-	for _, op := range config.Operations[:5] {
+	for _, op := range config.Operations {
 		endpoint.push(teslaGen3FakeStep{terminal: teslaGen3ReadTerminal(t, op, nil)})
 	}
 	records, err := acquisition.PollOnce(context.Background())
-	if err != nil || len(records) != 5 || endpoint.exchanges() != 5 {
+	if err != nil || len(records) != 6 || endpoint.exchanges() != 6 {
 		t.Fatalf("poll = %d records, %d exchanges, %v", len(records), endpoint.exchanges(), err)
 	}
 	for _, record := range records {
-		if record.State != Gen3ReadEvidenceAck || record.Operation == FC100OperationWCGetProvisional {
+		if record.State != Gen3ReadEvidenceAck {
 			t.Fatalf("unexpected poll record %+v", record)
 		}
 	}
@@ -54,7 +55,7 @@ func TestTeslaProvisionalCurrentLimitPollTypedReadback(t *testing.T) {
 			teslaPushTerminal(t, h, op, nil)
 		}
 		bound := uint32(32)
-		teslaPushTerminal(t, h, FC100OperationWCGetProvisional, teslaReadbackBody(ProvisionalCurrentLimitRequest{16, 899, true}, &bound, false))
+		teslaPushTerminal(t, h, FC100OperationWCGetProvisional, teslaReadbackBody(ProvisionalCurrentLimitRequest{16, 899, true, false}, &bound, false))
 		records, err := h.acquisition.PollOnce(ctx)
 		if err != nil || len(records) != 6 || h.endpoint().exchanges() != 6 {
 			t.Fatalf("poll=%d, %v", len(records), err)
@@ -83,20 +84,18 @@ func TestTeslaProvisionalCurrentLimitPollTypedReadback(t *testing.T) {
 	}
 }
 
-func TestTeslaProvisionalCurrentLimitReadSchemaAndCapabilityAreIndependent(t *testing.T) {
+// A version with a current limit reads it back without a stated schema; another
+// schema admits neither the poll nor the set.
+func TestTeslaProvisionalCurrentLimitReadSchema(t *testing.T) {
 	for _, tc := range []struct {
-		schema    string
-		qualified bool
+		schema string
+		reads  int
 	}{
-		{HSCFC100OperationCompatibilityV1, false}, {"", true}, {"other_schema", true},
+		{"", len(teslaGen3ReadTestOperations) + 1}, {"other_schema", len(teslaGen3ReadTestOperations)},
 	} {
 		h := newTeslaGen3ReadHarness(t, func(config *Gen3ReadAcquisitionConfig) {
-			gen3 := config.Gen3.config
-			gen3.ProvisionalSetQualified = true
-			config.Gen3 = mustTeslaGen3Profile(t, gen3)
 			hsc := teslaGen3ReadProfileConfig()
 			hsc.WCProvisionalReadbackOperationVersion = tc.schema
-			hsc.WCProvisionalReadbackQualified = tc.qualified
 			config.Profile = mustTeslaHSCProfile(t, hsc)
 			config.Operations = append(config.Operations, FC100OperationWCGetProvisional)
 			config.Windows[FC100OperationWCGetProvisional] = Gen3ReadWindow{Freshness: time.Second, Retention: time.Minute}
@@ -104,13 +103,19 @@ func TestTeslaProvisionalCurrentLimitReadSchemaAndCapabilityAreIndependent(t *te
 		for _, operation := range teslaGen3ReadTestOperations {
 			teslaPushTerminal(t, h, operation, nil)
 		}
-		records, err := h.acquisition.PollOnce(context.Background())
-		if err != nil || len(records) != 5 || h.endpoint().exchanges() != 5 {
-			t.Fatalf("schema %q capability %t: %d, %v", tc.schema, tc.qualified, len(records), err)
+		if tc.schema == "" {
+			teslaPushTerminal(t, h, FC100OperationWCGetProvisional, nil)
 		}
-		result, err := h.acquisition.SetProvisionalCurrentLimit(context.Background(), ProvisionalCurrentLimitRequest{16, 900, false})
-		if err == nil || !result.NoSend || h.endpoint().exchanges() != 5 {
-			t.Fatalf("schema %q capability %t: %+v, %v", tc.schema, tc.qualified, result, err)
+		records, err := h.acquisition.PollOnce(context.Background())
+		if err != nil || len(records) != tc.reads || h.endpoint().exchanges() != tc.reads {
+			t.Fatalf("schema %q: %d, %v", tc.schema, len(records), err)
+		}
+		if tc.schema == "" {
+			continue
+		}
+		result, err := h.acquisition.SetProvisionalCurrentLimit(context.Background(), ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900})
+		if err == nil || !result.NoSend || h.endpoint().exchanges() != tc.reads {
+			t.Fatalf("schema %q: %+v, %v", tc.schema, result, err)
 		}
 	}
 }
