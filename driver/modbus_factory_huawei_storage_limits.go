@@ -15,7 +15,7 @@ import (
 
 func (i *huaweiInstance) startHuaweiStorageLimits(ctx context.Context, out huaweiPublishers, cycle huawei.ProviderCycle) error {
 	options := i.config.options.HuaweiStorage
-	if cycle.Gateway.State != huawei.ProviderGatewayIdentified || cycle.Gateway.Generation != cycle.Generation || options.System == "" {
+	if options.formed || cycle.Gateway.State != huawei.ProviderGatewayIdentified || cycle.Gateway.Generation != cycle.Generation || options.System == "" {
 		return nil
 	}
 	system, err := huaweiStorageSystem(ctx, out.session, options.System)

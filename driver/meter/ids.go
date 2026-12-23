@@ -81,6 +81,9 @@ type HuaweiMeter struct {
 	Unit           uint8
 	Role           Role
 	GridConnection string
+
+	// native names the node of the native points; empty, the slot does.
+	native string
 }
 
 // HuaweiGridPoint configures the grid measurement point of the plant and site
@@ -92,17 +95,22 @@ type HuaweiGridPoint struct {
 	GridConnection string
 }
 
-// Config is the configuration of one producer instance.
+// Config is the configuration of one producer instance. Huawei lists the
+// configured meters; HuaweiChildSlot, when set, adds a meter without a role for
+// each unit whose meter words were read, anchored on that slot and the unit. The
+// inverter of the unit holds that name in the driver namespace, so the native
+// points of such a meter are on the node with the suffix /meter.
 type Config struct {
-	Installation string
-	Driver       driver.DriverKind
-	Instance     driver.InstanceKey
-	Bridge       driver.BridgeID
-	Site         Site
-	SunSpec      []SunSpecMeter
-	Huawei       []HuaweiMeter
-	GridPoints   []HuaweiGridPoint
-	Freshness    semreg.FreshnessPolicy
+	Installation    string
+	Driver          driver.DriverKind
+	Instance        driver.InstanceKey
+	Bridge          driver.BridgeID
+	Site            Site
+	SunSpec         []SunSpecMeter
+	Huawei          []HuaweiMeter
+	HuaweiChildSlot string
+	GridPoints      []HuaweiGridPoint
+	Freshness       semreg.FreshnessPolicy
 }
 
 // Allocator turns a node key into its resource id.
