@@ -132,7 +132,18 @@ The conservative product policy sends positive limits of at least 6 A for
 with inhibit true. The specification bounds the request timeout at 86399
 seconds and checks the current against stored capacity; it does not specify
 a nonzero minimum current. The station still applies its own checks. The
-product neither sends a zero-valued release nor defines renewal scheduling.
+setter never sends a zero current or a zero timeout and schedules no renewal;
+the allocated-current writer renews its limit.
+
+The writer's release is a positive 900-second t25 with inhibit false at the
+configured current, after which the writer stops renewing. On 26.34.0 and
+26.42.0 the writer passes `ProvisionalCurrentAtInstallationMaximum` as the
+current. The setter then sends `maxOutputCurrentAmps` of the 6/5 → 6/6 reply
+it reads in the same reservation; the t28 configured-current member is not
+used (TEDAPI Specification §§6.4.3, 6.4.11, 6.6.2 and 7.8). A missing or
+failed reply, or a maximum that is absent or below 6 A, sends no t25 and leaves
+the renewal of a limit in force. Every other build refuses that value. On
+24.44.3 the writer sends the configured current of the latest t28.
 On 26.34.0 the returned timeout is remaining time, so a smaller present
 value is not a mismatch; expiry returns to the hardware default. Current-limit
 behavior on 26.42.0 is not specified (TEDAPI Specification §7.1).
