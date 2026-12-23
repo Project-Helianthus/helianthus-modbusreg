@@ -25,6 +25,8 @@ const (
 	reasonNoCompanion    = "no_battery_or_meter_resource_current_in_the_cut"
 	reasonNoRating       = "rating_register_not_implemented"
 	reasonRatingNotUsed  = "the_maximum_active_power_is_the_nameplate"
+	reasonNoString       = "pv_string_not_present_needs_both_words_and_one_nonzero"
+	reasonStringReads    = "pv_string_voltage_and_current_are_not_of_one_read"
 )
 
 func normalUnit(u string) string {
@@ -136,9 +138,19 @@ func (r *run) childFacts(c hw.ProviderCycle, unit uint8, facts []hw.SUN2000Fact,
 	if err := r.companions(unit, inv); err != nil {
 		return err
 	}
-	inputs, nameplate := huaweiInputs(facts), huaweiNameplate(facts)
+	present, nameplate := huaweiStrings(facts), huaweiNameplate(facts)
 	for _, f := range facts {
-		if err := r.reading(slot, f, system, inv, phases, inputs, nameplate); err != nil {
+		if err := r.reading(slot, f, system, inv, phases, present, nameplate); err != nil {
+			return err
+		}
+	}
+	indexes := make([]int, 0, len(present))
+	for index := range present {
+		indexes = append(indexes, index)
+	}
+	slices.Sort(indexes)
+	for _, index := range indexes {
+		if err := r.stringPower(slot, present[index]); err != nil {
 			return err
 		}
 	}
@@ -162,9 +174,16 @@ func (r *run) companions(unit uint8, inv driver.NodeRef) error {
 	return nil
 }
 
-// huaweiInputs lists the native string indexes whose voltage and current words
-// show a present input. A zero pair is native evidence, not membership.
-func huaweiInputs(facts []hw.SUN2000Fact) map[int]bool {
+// huaweiString is the voltage and current reading of one present string, with
+// the facts published from them.
+type huaweiString struct {
+	voltage, current hw.SUN2000Fact
+	published        []Fact
+}
+
+// huaweiStrings lists the native string indexes whose voltage and current words
+// show a present string. A zero pair is native evidence, not membership.
+func huaweiStrings(facts []hw.SUN2000Fact) map[int]*huaweiString {
 	type pair struct{ v, a *hw.SUN2000Fact }
 	pairs := map[int]*pair{}
 	for i := range facts {
@@ -178,19 +197,50 @@ func huaweiInputs(facts []hw.SUN2000Fact) map[int]bool {
 			pairs[f.Index] = p
 		}
 		switch nameOf(f.Key) {
-		case "pv_string_voltage":
+		case huaweiStringVoltage:
 			p.v = f
-		case "pv_string_current":
+		case huaweiStringCurrent:
 			p.a = f
 		}
 	}
-	out := map[int]bool{}
+	out := map[int]*huaweiString{}
 	for index, p := range pairs {
 		if p.v != nil && p.a != nil && (p.v.Value.Coefficient != 0 || p.a.Value.Coefficient != 0) {
-			out[index] = true
+			out[index] = &huaweiString{voltage: *p.v, current: *p.a}
 		}
 	}
 	return out
+}
+
+// stringPower publishes the power of a string as the product of its voltage and
+// current of one read. A value that was not published gives no power.
+func (r *run) stringPower(slot string, s *huaweiString) error {
+	if len(s.published) != 2 {
+		return nil
+	}
+	v, a := s.voltage, s.current
+	name := strings.TrimSuffix(v.Key, huaweiStringVoltage) + huaweiStringPower
+	path := joinPath(slot, name+"."+strconv.Itoa(v.Index))
+	if v.Cycle != a.Cycle || v.Retained != a.Retained {
+		r.withheld(path, reasonStringReads)
+		return nil
+	}
+	power := new(big.Rat).Mul(decimalRat(v.Value.Coefficient, v.Value.Exponent), decimalRat(a.Value.Coefficient, a.Value.Exponent))
+	d, err := decimalOf(power)
+	if err != nil {
+		return err
+	}
+	value, err := quantity(power, stringPowerEl.unit)
+	if err != nil {
+		return err
+	}
+	src := source{path: path, native: Native{Source: name, Unit: "W", Value: d},
+		inputs: []semreg.CandidateID{s.published[0].Candidate.CandidateID, s.published[1].Candidate.CandidateID}}
+	if v.Retained {
+		src.retentionReason = huaweiChildStale
+	}
+	node := s.published[0].Node
+	return r.emit(node, stringPowerEl, string(node.ID), value, src)
 }
 
 // huaweiNameplate names the rating of a child that is its nameplate: the
@@ -214,7 +264,7 @@ const (
 	huaweiPlantRetained semreg.DefinitionID = "native.huawei.retained_observation"
 )
 
-func (r *run) reading(slot string, f hw.SUN2000Fact, system, inv driver.NodeRef, phases map[string]driver.NodeRef, inputs map[int]bool, nameplate string) error {
+func (r *run) reading(slot string, f hw.SUN2000Fact, system, inv driver.NodeRef, phases map[string]driver.NodeRef, present map[int]*huaweiString, nameplate string) error {
 	name := nameOf(f.Key)
 	local := f.Key
 	if f.Index > 0 {
@@ -272,22 +322,30 @@ func (r *run) reading(slot string, f hw.SUN2000Fact, system, inv driver.NodeRef,
 			return err
 		}
 		return r.publish(n, rw, string(n.ID), rat, src)
-	case onInput:
-		if !inputPresent(inputs, f.Index) {
-			r.withheld(path, "dc_input_not_present_zero_pair_is_not_membership")
-			return nil
-		}
-		n, err := r.node(kindInput, strconv.Itoa(f.Index), &inv)
-		if err != nil {
-			return err
-		}
-		r.link(true, pvDef("pv.relation.inverter_input"), inv, n, gateRule, "native_string_index_with_a_nonzero_voltage_or_current_word")
-		return r.publish(n, rw, string(n.ID), rat, src)
+	case onString:
+		return r.stringReading(inv, f.Index, rw, rat, src, present[f.Index])
 	}
 	return r.publish(inv, rw, string(inv.ID), rat, src)
 }
 
-func inputPresent(inputs map[int]bool, index int) bool { return index > 0 && inputs[index] }
+// stringReading publishes a voltage or current on the string of its native
+// index, a component of the inverter.
+func (r *run) stringReading(inv driver.NodeRef, index int, rw row, value *big.Rat, src source, s *huaweiString) error {
+	if s == nil {
+		r.withheld(src.path, reasonNoString)
+		return nil
+	}
+	n, err := r.node(kindString, strconv.Itoa(index), &inv)
+	if err != nil {
+		return err
+	}
+	r.link(true, pvDef(relInverterString), inv, n, gateRule, "native_string_index_with_a_nonzero_voltage_or_current_word")
+	if err := r.publish(n, rw, string(n.ID), value, src); err != nil {
+		return err
+	}
+	s.published = append(s.published, r.out.Facts[len(r.out.Facts)-1])
+	return nil
+}
 
 // status publishes the operating state, the derating and the fault of a child
 // from the registry's state dictionary. A name absent from the table is

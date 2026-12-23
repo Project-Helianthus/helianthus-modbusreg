@@ -45,8 +45,13 @@ func (f sessionFixture) differences(run string) ([]difference, [3]int) {
 func compareFixture(t *testing.T, fixture sessionFixture, run string, expected map[string]json.RawMessage, observed replayOutput) {
 	t.Helper()
 	actual := observed.classes(t)
+	expected = maps.Clone(expected)
+	// The default dongle run reaches no publication, so its recorded ones stay
+	// open comparisons as they are.
+	if fixture.Name == "logger-tcp" || run == "full" {
+		recordedStringIdentity(t, expected)
+	}
 	if run == "default" {
-		expected = maps.Clone(expected)
 		compareDongleStartupPositions(t, expected, actual)
 	}
 	differences, counts := fixture.differences(run)

@@ -41,6 +41,8 @@ ENERGY_RULE = 5
 # Gateway-allocated resource identifiers of the m1 baseline (graph.md 6.3); dimension values and relation endpoints carry them.
 LOGGER, SYSTEM, INVERTER = "resource:demo-logger-a", "resource:demo-system-alpha", "resource:demo-inverter-alpha"
 INPUTS = ["resource:demo-input-alpha-%d" % n for n in range(1, 9)]
+STRINGS = ["resource:demo-string-alpha-%d" % index for index in range(1, 9)]
+STRING_FACTS = ("pv.string.voltage", "pv.string.current", "pv.string.power")
 
 
 def contract():
@@ -256,10 +258,11 @@ def test_words_decode_with_the_contract_word_form():
 
 ADMITTED = [("pv_string_voltage", 1), ("pv_string_voltage", 2), ("pv_string_current", 1), ("pv_string_current", 2),
             ("input_power", 0), ("active_power", 0), ("energy_accumulated", 0), ("energy_current_hour", 0), ("energy_current_day", 0)]
-OWN_FACT = {("pv_string_voltage", 1): None, ("pv_string_voltage", 2): None,
-            ("pv_string_current", 1): None, ("pv_string_current", 2): None,
-            ("input_power", 0): ("pv.dc.aggregate_power", INVERTER), ("active_power", 0): ("pv.ac.aggregate_active_power", INVERTER),
-            ("energy_accumulated", 0): ("pv.energy.generated", SYSTEM), ("energy_current_hour", 0): None, ("energy_current_day", 0): ("pv.energy.yield_day", SYSTEM)}
+# Changing a string word changes its own fact and the power that word is an operand of; a power with a zero operand stays zero.
+OWN_FACT = {("pv_string_voltage", 1): {("pv.string.voltage", STRINGS[0]), ("pv.string.power", STRINGS[0])}, ("pv_string_voltage", 2): {("pv.string.voltage", STRINGS[1])},
+            ("pv_string_current", 1): {("pv.string.current", STRINGS[0]), ("pv.string.power", STRINGS[0])}, ("pv_string_current", 2): {("pv.string.current", STRINGS[1]), ("pv.string.power", STRINGS[1])},
+            ("input_power", 0): {("pv.dc.aggregate_power", INVERTER)}, ("active_power", 0): {("pv.ac.aggregate_active_power", INVERTER)},
+            ("energy_accumulated", 0): {("pv.energy.generated", SYSTEM)}, ("energy_current_hour", 0): set(), ("energy_current_day", 0): {("pv.energy.yield_day", SYSTEM)}}
 
 
 @parametrize("key,index", ADMITTED)
@@ -274,8 +277,7 @@ def test_each_consumed_word_changes_exactly_its_own_fact(key, index):
     fact["words"] = split_words(raw, spec["words"], spec["type"].startswith("I"))
     after = by_key(project(base))
     changed = {name for name in set(before) | set(after) if before.get(name) != after.get(name)}
-    expected = OWN_FACT[(key, index)]
-    assert changed == (set() if expected is None else {expected})
+    assert changed == OWN_FACT[(key, index)]
 
 
 def test_scale_gain_and_unit_conversion_for_each_form():
@@ -362,20 +364,88 @@ def test_negative_active_power_is_published_as_signed_watts():
     assert row == {"native_id": "active_power", "outcome": "transformed", "target": "pv.ac.aggregate_active_power"}
 
 
-def test_a_string_pair_never_creates_an_input_whatever_its_words_are():
+def test_a_zero_pair_is_no_string_and_one_nonzero_word_makes_one():
     document = case()
     for key in ("pv_string_voltage", "pv_string_current"):
         assert int(document["facts"][fact_position(document, key, 3)]["value"]["coefficient"]) == 0
-    assert not any(text == INPUTS[2] for _, text in by_key(project(document)))
+    output = project(document)
+    assert not any(text == STRINGS[2] for _, text in by_key(output)) and STRINGS[2] not in {record["resource_id"] for record in output["resources"]}
     position = fact_position(document, "pv_string_current", 3)
     document["facts"][position]["value"]["coefficient"] = "1"
     document["facts"][position]["words"] = [1]
     output = project(document)
-    assert not any(fact_id in ("pv.dc.voltage", "pv.dc.current") or text == INPUTS[2] for fact_id, text in by_key(output))
+    published = by_key(output)
+    assert [published[(fact_id, STRINGS[2])]["value"]["quantity"]["number"] for fact_id in STRING_FACTS] == [
+        {"coefficient": "0", "exponent10": 0}, {"coefficient": "1", "exponent10": -2}, {"coefficient": "0", "exponent10": 0}]
+    assert not any(fact_id in ("pv.dc.voltage", "pv.dc.current") or text in INPUTS for fact_id, text in published)
     assert not any(record["kind"] == "resource.dc_input" for record in output["resources"]) and not any(rel["definition"] == "pv.relation.inverter_input" for rel in output["relations"])
     rows = [row for row in output["native_dispositions"] if row["native_id"] in ("pv_string_voltage", "pv_string_current")]
-    assert len(rows) == 16 and {(row["outcome"], row["reason"]) for row in rows} == {("native_only", "pv.reason.string_reading_names_no_distinct_input")}
-    assert sorted({row["index"] for row in rows}) == list(range(1, 9)) and not any("target" in row for row in rows)
+    assert len(rows) == 16 and sorted({row["index"] for row in rows}) == list(range(1, 9))
+    assert {row["index"] for row in rows if "target" in row} == {1, 2, 3}
+    assert {(row["outcome"], row.get("reason")) for row in rows if row["index"] > 3} == {("withheld", "pv.reason.string_not_present")}
+
+
+@parametrize("baseline,powers", [
+    # Voltage words at gain 10 by current words at gain 100, by hand: 601.2 V x 7.50 A and 598.4 V x 0 A.
+    ("m1", {1: ("4509", 0), 2: ("0", 0)}),
+    ("m3", {1: ("6447", -1), 2: ("0", 0), 3: ("60564", -2), 4: ("56238", -2), 5: ("61914", -2), 6: ("53416", -2), 7: ("6589", -1), 8: ("0", 0)}),
+])
+def test_each_present_string_publishes_its_power_below_the_inverter(baseline, powers):
+    output = project(case(baseline))
+    published = {(f["key"]["fact_id"], f["key"]["dimensions"][0]["value"]["text"]): f for f in output["facts"]}
+    strings = {item["resource_id"]: item["parent"] for item in output["resources"] if item["kind"] == "resource.pv_string"}
+    found = {subject: (f["value"]["quantity"]["number"]["coefficient"], f["value"]["quantity"]["number"]["exponent10"]) for (fact_id, subject), f in published.items() if fact_id == "pv.string.power"}
+    text = case(baseline)["identity"]["resources"]["strings"]
+    assert found == {text[index - 1]: number for index, number in powers.items()}
+    assert set(strings) == set(found) and set(strings.values()) == {case(baseline)["identity"]["resources"]["inverter"]}
+    assert {(rel["from"], rel["to"]) for rel in output["relations"] if rel["definition"] == "pv.relation.inverter_string"} == {(parent, item) for item, parent in strings.items()}
+    for subject in found:
+        voltage, current, power = (published[(fact_id, subject)] for fact_id in STRING_FACTS)
+        assert power["derived_from"] == [voltage["key"], current["key"]] and power["evidence_grade"] == "hypothesis"
+        assert power["value"]["quantity"]["unit"] == "unit.watt" and "derived_from" not in voltage
+
+
+def test_the_power_of_a_retained_read_is_retained_with_its_receipt():
+    document = retained_case()
+    origin = document["facts"][fact_position(document, "energy_accumulated", 0)]["origin"]
+    document["groups"][1]["outcome"] = "FAILED"
+    for fact in document["facts"]:
+        if fact["key"] in ("pv_string_voltage", "pv_string_current"):
+            fact.update({"retained": True, "observation_id": "observation:demo-0003", "observation_revision": 3, "origin": dict(origin)})
+    power = next(f for f in project(document)["facts"] if f["key"]["fact_id"] == "pv.string.power")
+    assert power["retained"] is True and (power["receipt_wall"], power["receipt_monotonic"], power["clock_epoch"]) == ("2025-12-31T23:00:00Z", 3000000000, "clock-epoch:demo-0")
+    assert power["observation_revision"] == 3
+
+
+@parametrize("key", ["pv_string_voltage", "pv_string_current"])
+def test_a_missing_word_gives_no_string_and_no_power(key):
+    document = case()
+    position = fact_position(document, key, 1)
+    for member in ("value", "words"):
+        del document["facts"][position][member]
+    document["facts"][position].update({"availability": "UNKNOWN", "grade": "unknown"})
+    output = project(document)
+    assert not any(text == STRINGS[0] for _, text in by_key(output))
+    assert ("pv.string.power", STRINGS[1]) in by_key(output)
+
+
+def test_a_capture_without_a_present_string_withholds_the_three_string_items():
+    scenario = next(s for s in contract()["scenarios"] if s["id"] == "PV-POS-009-all-inputs-zero")
+    output = v.run_scenario(scenario, contract())
+    withheld = {item["item_id"]: item["reason"] for item in output["dispositions"] if item["item_id"].startswith("pv.string.")}
+    assert withheld == dict.fromkeys(STRING_FACTS, "pv.reason.string_not_present")
+
+
+def test_a_catalog_that_states_a_string_element_otherwise_is_rejected():
+    for element in graph_rules.string_elements():
+        catalog = copy.deepcopy(graph_rules.load_catalog())
+        name = element["ref"]["id"]
+        catalog["elements"] = [item for item in catalog["elements"] if item["ref"]["id"] != name] + [element]
+        v.validate_contract(contract(), catalog)
+        for member, value in (("disposition", "unsupported"), ("element_kind", "other"), ("attributes", {**element["attributes"], "cardinality": "one_to_one"})):
+            catalog["elements"][-1] = {**element, member: value}
+            with Raises(ValueError, match="string element"):
+                v.validate_contract(contract(), catalog)
 
 
 def test_unknown_is_absence_and_never_zero():
@@ -563,6 +633,7 @@ def test_fact_keys_follow_the_pack_dimensions_and_relations():
         assert [dimension["id"] for dimension in key["dimensions"]] == [pack[key["fact_id"]]["dimension"]]
         assert not any(dimension["id"] == "pv.dimension.phase" for dimension in key["dimensions"])
     assert [(r["definition"], r["from"], r["to"], r["basis_class"]) for r in out["relations"]] == [
+        ("pv.relation.inverter_string", INVERTER, STRINGS[0], "gate_rule"), ("pv.relation.inverter_string", INVERTER, STRINGS[1], "gate_rule"),
         ("pv.relation.system_inverter", SYSTEM, INVERTER, "gate_rule"), ("relation.relays", LOGGER, INVERTER, "native_observation")]
 
 
@@ -570,9 +641,9 @@ def test_relation_endpoints_and_dimension_values_are_published_resources():
     """REL-8 and RES-5: every endpoint and every subject is a published ResourceID, never dimension text."""
     out = project(case())
     kinds = {r["resource_id"]: r["kind"] for r in out["resources"]}
-    assert kinds == {LOGGER: "resource.equipment", SYSTEM: "resource.pv_system", INVERTER: "resource.inverter"}
+    assert kinds == {LOGGER: "resource.equipment", SYSTEM: "resource.pv_system", INVERTER: "resource.inverter", STRINGS[0]: "resource.pv_string", STRINGS[1]: "resource.pv_string"}
     assert [r["resource_id"] for r in out["resources"]] == sorted(kinds)
-    assert {r["resource_id"]: r.get("parent") for r in out["resources"]} == {LOGGER: None, SYSTEM: None, INVERTER: None}
+    assert {r["resource_id"]: r.get("parent") for r in out["resources"]} == {LOGGER: None, SYSTEM: None, INVERTER: None, STRINGS[0]: INVERTER, STRINGS[1]: INVERTER}
     for record in out["relations"]:
         assert record["from"] in kinds and record["to"] in kinds
     for fact in out["facts"]:
@@ -622,7 +693,8 @@ def normalized(value):
 
 INVERTER_PLACES = {"resource", "fact:pv.ac.aggregate_active_power", "fact:pv.dc.aggregate_power", "fact:pv.status.operating",
                    "source_key:pv.ac.aggregate_active_power", "source_key:pv.dc.aggregate_power", "source_key:pv.status.operating",
-                   "relation:pv.relation.system_inverter:to", "relation:relation.relays:to"}
+                   "relation:pv.relation.system_inverter:to", "relation:relation.relays:to", "relation:pv.relation.inverter_string:from", "parent"}
+STRING_PLACES = {"resource", "relation:pv.relation.inverter_string:to"} | {kind + fact_id for kind in ("fact:", "source_key:") for fact_id in STRING_FACTS}
 INPUT_PLACES = set()  # no native word names an input, so an input resource reaches no record
 
 
@@ -636,6 +708,10 @@ INPUT_PLACES = set()  # no native word names an input, so an input resource reac
     ("identity.resources.inputs.1", INPUTS[1], INPUT_PLACES),  # inputs keyed by position in the published list instead of the native index
     ("identity.resources.inputs.2", INPUTS[2], set()),  # an input with a zero pair published as a resource
     ("identity.resources.inputs.7", INPUTS[7], set()),  # the eighth slot off by one
+    ("identity.resources.strings.0", STRINGS[0], STRING_PLACES),  # a string keyed by "string:<n>" instead of its allocated ResourceID
+    ("identity.resources.strings.1", STRINGS[1], STRING_PLACES),  # strings keyed by position in the published list instead of the native index
+    ("identity.resources.strings.2", STRINGS[2], set()),  # a string with a zero pair published as a resource
+    ("identity.resources.strings.7", STRINGS[7], set()),  # the eighth slot off by one
     ("identity.asset_id", "asset:demo-alpha", set()),  # a dimension value or endpoint still derived from the asset
 ])
 def test_each_resource_identity_reaches_exactly_its_own_records(path, old, places):
@@ -650,6 +726,7 @@ def test_each_resource_identity_reaches_exactly_its_own_records(path, old, place
 @parametrize("path,value", [
     ("identity.resources.inverter", None), ("identity.resources.logger", ""), ("identity.resources", None),
     ("identity.resources.inputs", INPUTS[:7]), ("identity.resources.inputs.2", INPUTS[0]),
+    ("identity.resources.strings", STRINGS[:7]), ("identity.resources.strings.2", STRINGS[0]), ("identity.resources.strings.0", INPUTS[0]),
     ("identity.resources.system", INVERTER), ("identity.resources.logger", "asset:demo-alpha"), ("identity.resources.inverter", "binding:semantic-pv:demo-alpha"),
     ("identity.resources.inverter", "resource:serial-0001"), ("identity.resources.system", "resource:huawei-a"), ("identity.resources.inverter", "1"),
     ("identity.resources.phases", ["resource:demo-phase-alpha-1"]),
@@ -816,9 +893,10 @@ def page():
 
 
 @parametrize("old,new", [
-    ("| `pv_string_voltage` | native_only | `pv.reason.string_reading_names_no_distinct_input` | capability | unrepresentable |", "| `pv_string_voltage` | native_only | `pv.reason.string_reading_names_no_distinct_input` | capability | withheld |"),
+    ("| `pv_string_voltage` | I16, V, gain 10 | `pv.string.voltage` |", "| `pv_string_voltage` | I16, V, gain 10 | `pv.dc.voltage` |"),
     ("| `input_power` | I32, kW, gain 1000 | `pv.dc.aggregate_power` |", "| `input_power` | I32, kW, gain 1000 | `pv.dc.power` |"),
-    ("| `pv_string_current` | native_only | `pv.reason.string_reading_names_no_distinct_input` | capability | unrepresentable |", "| `pv_string_current` | withheld | `pv.reason.string_reading_names_no_distinct_input` | capability | withheld |"),
+    ("| `pv.string.current` | `unit.ampere`, factor 1, offset 0 |", "| `pv.string.current` | `unit.ampere`, factor 10, offset 0 |"),
+    ("| `pv.relation.inverter_string` | `gate_rule` | `resource.inverter` | `resource.pv_string` |", "| `pv.relation.inverter_string` | `gate_rule` | `resource.pv_array` | `resource.pv_string` |"),
     ("| `pv.energy.generated` | `unit.joule`, factor 3600000, offset 0 |", "| `pv.energy.generated` | `unit.kilowatt_hour`, factor 1, offset 0 |"),
     ("| `pv.energy.generated` | `unit.joule`, factor 3600000, offset 0 |", "| `pv.energy.generated` | `unit.joule`, factor 3600, offset 0 |"),
     ("| `pv.dc.aggregate_power` | `unit.watt`, factor 1000, offset 0 |", "| `pv.dc.aggregate_power` | `unit.watt`, factor 1000, offset 1 |"),
@@ -827,7 +905,7 @@ def page():
     ("| `PV-NEG-018-error-precedence` |", "| `PV-NEG-099-other` |"),
     ("Proven only where its native register definition is Proven", "Proven where a document says so"),
     ("outbound_allowed=false", "outbound allowed"),
-    ("| `string_power` | `none` | `resource.pv_string` | `pv.dimension.string` | `unit.watt` |", "| `string_power` | `none` | `resource.dc_input` | `pv.dimension.input` | `unit.watt` |"),
+    ("| `string_power` | `none` | `pv.string.power` | `resource.pv_string` | `pv.dimension.string` | `unit.watt` |", "| `string_power` | `none` | `pv.string.power` | `resource.dc_input` | `pv.dimension.input` | `unit.watt` |"),
     ("| `resource.pv_string` | component | `native_slot` | `native_position` | `resource.inverter` |", "| `resource.pv_string` | component | `native_slot` | `native_position` | `resource.pv_array` |"),
 ])
 def test_page_must_match_the_contract(old, new):
@@ -898,7 +976,7 @@ def test_baselines_are_synthetic():
         assert baseline["identity"]["asset_id"].startswith("asset:demo-")
         assert baseline["source"]["source_id"].startswith("source:gateway-demo-")
         resources = baseline["identity"]["resources"]
-        assert all(item.startswith("resource:demo-") for item in [resources["logger"], resources["system"], resources["inverter"]] + resources["inputs"])
+        assert all(item.startswith("resource:demo-") for item in [resources["logger"], resources["system"], resources["inverter"]] + resources["inputs"] + resources["strings"])
 
 
 def test_identity_carries_no_class_token_and_no_derivation():
@@ -971,7 +1049,7 @@ STRING_RESOURCE = {"kind": "resource.pv_string", "anchor_class": "component", "a
 VOLTAGE_AGGREGATE = {"fact": "pv.dc.voltage", "subject_kind": "resource.dc_input", "coverage": []}
 
 # (name, edits, expected error). Indices: resources logger, system, inverter, input, phase; relations relays, system to
-# inverter, inverter to input; selectors profile identifier, class token; aggregates DC power, AC power, energy.
+# inverter, inverter to input, inverter to string, inverter to phase; selectors profile identifier, class token; aggregates DC power, AC power, energy.
 GRAPH_NEGATIVES = [
     # Item 5: a class token, routed unit or profile offered as an anchor source.
     ("class_token_as_anchor_source", [("set", "graph.resources.2.anchor_source", "class_token")], "graph anchor_source_not_allowed $.graph.resources[2].anchor_source"),
@@ -987,13 +1065,13 @@ GRAPH_NEGATIVES = [
     ("two_paths_two_identities", [("set", "graph.joins", [])], "graph_joins"),
     ("join_of_one_observation", [("set", "graph.joins.0.observations", ["observed_directly"])], "graph invalid_value $.graph.joins[0].observations"),
     # Item 5: a relation record whose endpoint is not a published resource.
-    ("dangling_battery_endpoint", [("append", "graph.relations", BATTERY_RELAYS)], "graph dangling_endpoint $.graph.relations[4].to_kind"),
+    ("dangling_battery_endpoint", [("append", "graph.relations", BATTERY_RELAYS)], "graph dangling_endpoint $.graph.relations[5].to_kind"),
     ("dangling_logger_endpoint", [("set", "graph.resources.0.kind", "resource.meter")], "graph dangling_endpoint $.graph.relations[0].from_kind"),
     # Resources (section 15 item 1): kind, class, basis, source, scheme, parent and evidence each varied.
     ("resource_kind_not_member", [("set", "graph.resources.4.kind", "resource.not_a_catalog_kind")], "graph kind_not_member $.graph.resources[4].kind"),
     ("resource_duplicated_string_kind", [("append", "graph.resources", STRING_RESOURCE)], "graph duplicate_entry $.graph.resources[6]"),
     # The string resource is stated: a component of the inverter at its native position, on its own dimension.
-    ("string_resource_dropped", [("delete", "graph.resources.5", None)], "graph_resources"),
+    ("string_resource_dropped", [("delete", "graph.resources.5", None)], "graph dangling_endpoint $.graph.relations[3].to_kind"),
     ("string_parent_system", [("set", "graph.resources.5.parent_kind", "resource.pv_system")], "graph_parent"),
     ("string_anchored_on_label", [("set", "graph.resources.5.anchor_basis", "operator_slot"), ("set", "graph.resources.5.anchor_source", "operator_label")], "graph_anchor"),
     ("string_token_stability_unstated", [("set", "graph.resources.5.evidence", ["native_contract:pv_string_index_1_to_8"])], "graph_evidence"),
@@ -1008,7 +1086,16 @@ GRAPH_NEGATIVES = [
     ("string_power_from_voltage_twice", [("set", "strings.quantities.2.transform.operands", ["pv_string_voltage", "pv_string_voltage"])], "strings"),
     ("string_power_from_any_read", [("set", "strings.quantities.2.transform.scope", "any_read")], "strings"),
     ("string_names_an_input_element", [("set", "strings.quantities.0.element", "pv.dc.voltage")], "strings"),
-    ("string_parent_relation_stated_absent", [("set", "strings.resource.parent_relation.outcome", "absent")], "strings"),
+    ("string_parent_relation_other", [("set", "strings.resource.parent_relation", "pv.relation.inverter_input")], "strings"),
+    ("string_present_on_a_zero_pair", [("set", "strings.resource.present_when", "any_value")], "strings"),
+    ("string_power_named_as_current", [("set", "strings.quantities.2.element", "pv.string.current")], "strings"),
+    ("string_power_grade_raised", [("set", "strings.quantities.2.grade_ceiling", "proven")], "strings"),
+    ("string_power_loss_dropped", [("set", "strings.quantities.2.disposition.loss", [])], "strings"),
+    ("identity_string_slots", [("set", "identity.resources.strings.slots", 9)], "identity contract"),
+    ("string_relation_dropped", [("delete", "graph.relations.3", None)], "graph_relations"),
+    ("string_relation_by_configuration", [("set", "graph.relations.3.basis_class", "configuration")], "graph basis_class_not_admitted $.graph.relations[3].basis_class"),
+    ("string_relation_from_system", [("set", "graph.relations.3.from_kind", "resource.pv_system")], "graph endpoint_kind_mismatch $.graph.relations[3].from_kind"),
+    ("array_string_withheld_by_earlier_catalog", [("set", "unstated_relations.0.withheld_by", "catalog:no_relation_from_an_inverter_to_its_strings_and_no_array_statement")], "unstated_relations"),
     ("string_inputs_statement_dropped", [("set", "strings.inputs", "none")], "strings"),
     ("input_anchor_class", [("set", "graph.resources.3.anchor_class", "equipment")], "graph anchor_class_mismatch $.graph.resources[3].anchor_class"),
     ("input_anchored_on_label", [("set", "graph.resources.3.anchor_basis", "operator_slot"), ("set", "graph.resources.3.anchor_source", "operator_label")], "graph_anchor"),
@@ -1097,7 +1184,7 @@ def catalog_with(element_id, mutate_attributes):
     ("pv.energy.generated", lambda a: a["subject"].update(kind="resource.inverter"), "graph subject_kind_mismatch $.graph.aggregates[2].subject_kind"),
     ("pv.dimension.input", lambda a: a.update(resource_kind="resource.pv_string"), "graph_resources"),
     ("pv.relation.inverter_input", lambda a: a.update(basis_classes=["configuration"]), "graph basis_class_not_admitted $.graph.relations[2].basis_class"),
-    ("pv.relation.inverter_phase", lambda a: a.update(from_kinds=["resource.pv_system"]), "graph endpoint_kind_mismatch $.graph.relations[3].from_kind"),
+    ("pv.relation.inverter_phase", lambda a: a.update(from_kinds=["resource.pv_system"]), "graph endpoint_kind_mismatch $.graph.relations[4].from_kind"),
     ("pv.ac.aggregate_active_power", lambda a: a.update(aggregation="member"), "graph not_an_aggregate $.graph.aggregates[1].fact"),
 ])
 def test_catalog_facts_are_looked_up_not_repeated(element_id, mutate_attributes, expected):
@@ -1178,20 +1265,21 @@ def test_string_declaration_is_a_string_resource_and_not_a_dc_input():
     assert {quantity["subject_kind"] for quantity in document["strings"]["quantities"]} == {"resource.pv_string"}
     assert {quantity["dimension"] for quantity in document["strings"]["quantities"]} == {"pv.dimension.string"}
     assert document["strings"]["resource"]["parent_kind"] == kinds["inverter"]
-    # The native string words stay on the string declaration: native-only, no DC-input element, subject or dimension.
-    rules = [rule for rule in document["field_rules"] if rule["native_id"] in ("pv_string_voltage", "pv_string_current")]
-    assert len(rules) == 2 and all(rule["disposition"] == {"outcome": "native_only", "reason": "pv.reason.string_reading_names_no_distinct_input"} for rule in rules)
-    assert not any(set(rule) & v.INPUT_RULE_MEMBERS for rule in rules)
-    assert not {"pv.dc.voltage", "pv.dc.current"} & {item["item_id"] for item in document["projection"]["requested_items"]}
+    # Each native string word maps to its string element, never to a DC-input element, subject or dimension.
+    rules = {rule["native_id"]: rule for rule in document["field_rules"] if rule["native_id"] in ("pv_string_voltage", "pv_string_current")}
+    assert {name: rule["target"] for name, rule in rules.items()} == {"pv_string_voltage": "pv.string.voltage", "pv_string_current": "pv.string.current"}
+    assert {(rule["subject_kind"], rule["dimension"]) for rule in rules.values()} == {("resource.pv_string", "pv.dimension.string")}
+    requested = {item["item_id"] for item in document["projection"]["requested_items"]}
+    assert set(STRING_FACTS) <= requested and not {"pv.dc.voltage", "pv.dc.current"} & requested
 
 
 @parametrize("name,substitute", [
-    ("input-target", lambda rule: rule.update(target="pv.dc.voltage")),
+    ("input-target", lambda rule: rule.update(target="pv.dc.voltage", requested={"kind": "fact", "item_id": "pv.dc.voltage"})),
     ("input-subject", lambda rule: rule.update(subject_kind="resource.dc_input")),
     ("input-dimension", lambda rule: rule.update(dimension="pv.dimension.input")),
     ("input-measurement-point", lambda rule: rule.update(measurement_point="dc_input_terminals")),
-    ("mapped-outcome", lambda rule: rule.update(disposition={"outcome": "exact", "loss": []})),
-    ("other-reason", lambda rule: rule.update(disposition={"outcome": "native_only", "reason": "pv.reason.no_defined_input_beyond_eighth"})),
+    ("native-only", lambda rule: rule.update(disposition={"outcome": "native_only", "reason": "pv.reason.no_defined_input_beyond_eighth"})),
+    ("other-string-element", lambda rule: rule.update(target="pv.string.power", requested={"kind": "fact", "item_id": "pv.string.power"})),
 ])
 def test_a_dc_input_substitution_of_a_string_rule_is_rejected(name, substitute):
     for native_id in ("pv_string_voltage", "pv_string_current"):

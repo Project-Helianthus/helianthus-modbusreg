@@ -1,36 +1,23 @@
 package infrastructure
 
 import (
-	"encoding/binary"
-	"fmt"
 	"maps"
 	"slices"
 	"testing"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/meter"
 	publisher "github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
-	rows "github.com/Project-Helianthus/helianthus-modbusreg/driver/rows/pv"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/identity"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/graph"
-	pvpack "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/packs/pv"
-	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/roweval"
 )
 
 func TestHuaweiGraphIdentities(t *testing.T) {
 	catalog, err := graph.Embedded()
 	if err != nil {
 		t.Fatal(err)
-	}
-	profiles, err := huawei.CatalogMonitoringProfiles()
-	if err != nil {
-		t.Fatal(err)
-	}
-	i := slices.IndexFunc(profiles, func(p huawei.CatalogMonitoringProfile) bool { return p.StringCount() >= 2 })
-	if i < 0 {
-		t.Fatal("no two-string profile")
 	}
 	pack := semreg.PackRef{ID: "helianthus.pack.infrastructure", Version: "1.0.0"}
 	meterRelation := semreg.DefinitionRef{Pack: pack, ID: "infrastructure.relation.grid_connection_meter", Version: "1.0.0"}
@@ -44,7 +31,7 @@ func TestHuaweiGraphIdentities(t *testing.T) {
 		nodes map[driver.NodeKey]driver.NodeRef
 		links map[driver.LinkKey]bool
 	}
-	run := func(installation string, kind driver.DriverKind, instance driver.InstanceKey, bridge driver.BridgeID, slot string, sample uint16, indices []int) topology {
+	run := func(installation string, kind driver.DriverKind, instance driver.InstanceKey, bridge driver.BridgeID, slot string, sample uint16) topology {
 		t.Helper()
 		alloc := newGraphAllocator(t)
 		cycle := huawei.ProviderCycle{Path: huawei.ProviderPathSDongle, Cycle: uint64(sample), Meter: []huawei.ProviderMeterGroup{{UnitID: 1, Facts: []huawei.ProviderMeterFact{
@@ -126,7 +113,6 @@ func TestHuaweiGraphIdentities(t *testing.T) {
 			}
 		}
 
-		addStringSubjects(t, alloc, profiles[i], inverter, driver.NodeKey{Installation: installation, Driver: kind, Instance: instance}, template, sample, indices, result.nodes)
 		refs := make(map[driver.NodeRef]semreg.DefinitionID, len(result.nodes))
 		for key, ref := range result.nodes {
 			if other, ok := refs[ref]; ok {
@@ -134,8 +120,15 @@ func TestHuaweiGraphIdentities(t *testing.T) {
 			}
 			refs[ref] = key.Kind
 		}
+		stringRelation := semreg.DefinitionRef{Pack: semreg.PackRef{ID: "helianthus.pack.pv", Version: "1.0.0"}, ID: "pv.relation.inverter_string", Version: "1.0.0"}
+		for _, index := range []string{"1", "2"} {
+			key := driver.LinkKey{Type: stringRelation, From: inverter, To: node("resource.pv_string", index, inverter.ID)}
+			if !result.links[key] {
+				t.Fatalf("missing directed link %+v", key)
+			}
+		}
 		for key := range result.links {
-			if refs[key.From] == "" || refs[key.To] == "" || refs[key.From] == "resource.pv_string" || refs[key.To] == "resource.pv_string" {
+			if refs[key.From] == "" || refs[key.To] == "" || refs[key.To] == "resource.pv_string" && key.Type != stringRelation {
 				t.Fatalf("unexpected graph endpoints: %+v", key)
 			}
 		}
@@ -153,8 +146,8 @@ func TestHuaweiGraphIdentities(t *testing.T) {
 		{"installation.one", "modbus", "instance.one", "bridge.one", "meter-one"},
 		{"installation.two", "modbus.synthetic", "instance.two", "bridge.two", "meter-two"},
 	} {
-		first := run(cfg.installation, cfg.kind, cfg.instance, cfg.bridge, cfg.slot, 3582, []int{1, 2})
-		second := run(cfg.installation, cfg.kind, cfg.instance, cfg.bridge, cfg.slot, 4015, []int{2, 1})
+		first := run(cfg.installation, cfg.kind, cfg.instance, cfg.bridge, cfg.slot, 3582)
+		second := run(cfg.installation, cfg.kind, cfg.instance, cfg.bridge, cfg.slot, 4015)
 		if !maps.Equal(first.nodes, second.nodes) || !maps.Equal(first.links, second.links) {
 			t.Fatalf("node or link identities changed across runs: %+v vs %+v", first, second)
 		}
@@ -172,42 +165,4 @@ func newGraphAllocator(t *testing.T) *identity.Allocator {
 		t.Fatal(err)
 	}
 	return alloc
-}
-
-func addStringSubjects(t *testing.T, alloc *identity.Allocator, profile huawei.CatalogMonitoringProfile, inverter driver.NodeRef, base driver.NodeKey, template semreg.FactCandidate, sample uint16, indices []int, nodes map[driver.NodeKey]driver.NodeRef) {
-	t.Helper()
-	// Allocate the row subjects under this inverter in the fixture. The
-	// catalog has no inverter-to-string edge for a publisher to claim.
-	roles := roweval.Roles{
-		Subjects: map[string]roweval.RoleBinding{"string": {ServiceInstance: "service.synthetic.string"}},
-		Catalog:  []semreg.DefinitionIndex{pvpack.New().Definitions()},
-	}
-	for _, index := range indices {
-		key := base
-		key.Kind = "resource.pv_string"
-		key.Anchor = driver.AnchorKey{Parent: inverter.ID, Slot: fmt.Sprint(index)}
-		id, err := alloc.Allocate(key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ref := driver.NodeRef{Bridge: inverter.Bridge, ID: id}
-		offset := uint16(2 * (index - 1))
-		payload := make([]byte, 8)
-		binary.BigEndian.PutUint16(payload[2*offset:], sample+uint16(index))
-		table, err := rows.HuaweiStringRows(profile, index, template.FreshnessPolicy.PolicyID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := roweval.Evaluate(table, roweval.Acquired[rows.HuaweiSelector]{
-			Selector: rows.HuaweiSelector{Function: 3, GroupOffset: 32016, WordOffset: offset, WordCount: 1},
-			Payload:  payload, Template: template, Coordinates: map[string]string{"string-resource": string(ref.ID)},
-			Roles: roles, Descriptors: rows.RegisterReadDescriptors[rows.HuaweiSelector](),
-		})
-		if err != nil || got.Candidate == nil || got.Candidate.Key.FactID != "pv.string.voltage" ||
-			len(got.Candidate.Key.Dimensions) != 1 || got.Candidate.Key.Dimensions[0].ID != "pv.dimension.string" ||
-			got.Candidate.Key.Dimensions[0].Value.Text == nil || *got.Candidate.Key.Dimensions[0].Value.Text != string(ref.ID) {
-			t.Fatalf("string %d: %+v, %v", index, got, err)
-		}
-		nodes[key] = ref
-	}
 }
