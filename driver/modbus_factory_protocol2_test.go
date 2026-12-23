@@ -150,6 +150,8 @@ func (e *protocolIITestEndpoint) Read(_ context.Context, unit byte, req modbus.R
 	}}, modbus.RTUReadEvidence{ReceiptWall: time.Unix(1_800_000_000, 0), ReceivedAt: time.Second, ClockEpoch: "test-monotonic"}, nil
 }
 
+func (*protocolIITestEndpoint) Recover(context.Context) error { return nil }
+
 func (e *protocolIITestEndpoint) Close() error {
 	e.closed = true
 	return nil

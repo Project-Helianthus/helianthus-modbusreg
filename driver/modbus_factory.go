@@ -7,9 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"sync"
-	"sync/atomic"
+	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/storage"
@@ -154,6 +153,7 @@ func (f *Factory) Construct(_ context.Context, plan semdriver.InstancePlan) (sem
 
 type growattEndpoint interface {
 	Read(context.Context, byte, modbus.ReadRegistersRequest) (modbus.ReadRegistersResponse, modbus.RTUReadEvidence, error)
+	Recover(context.Context) error
 	Close() error
 }
 
@@ -166,17 +166,13 @@ type growattInstance struct {
 	config   resolvedGrowatt
 	open     func(modbus.RTUProductionConfig) (growattEndpoint, error)
 
-	fenced        atomic.Bool
-	observeCancel atomic.Pointer[context.CancelFunc]
-	mu            sync.Mutex
-	endpoint      growattEndpoint
-	closeErr      error
+	serialInstance
 }
 
 func (i *growattInstance) Start(ctx context.Context, session semdriver.Session) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if i.fenced.Load() || i.endpoint != nil {
+	if i.fenced.Load() || i.endpoint != nil || i.poll.Load() != nil {
 		return errors.New("the Growatt RS-485 instance has started or been fenced")
 	}
 	publisher, err := i.publisher(session)
@@ -188,27 +184,32 @@ func (i *growattInstance) Start(ctx context.Context, session semdriver.Session) 
 	if err != nil {
 		return err
 	}
-	endpoint, err := i.open(modbus.RTUProductionConfig{
+	port := modbus.RTUProductionConfig{
 		Endpoint: string(i.instance),
 		Serial: modbus.RTUSerialConfig{Path: serial.SerialPath, Baud: serial.Baud,
 			DataBits: 8, Parity: serial.Parity, StopBits: serial.StopBits},
 		Timing: timing, ResponseTimeout: serial.ResponseTimeout, Enabled: true, Admission: i,
-	})
-	if err != nil {
-		return serialOpenFailure(growattEndpointError(err))
 	}
-	// A failed open can return a nil endpoint inside a non-nil interface.
-	i.endpoint = endpoint
+	i.name, i.dial = "Growatt RS-485", func() (growattEndpoint, error) { return i.open(port) }
+	if err := i.openPort(); err != nil {
+		return serialOpenFailure(err)
+	}
 	native := newRetainedNativeSession(session).Native()
-	_, err = i.observe(ctx, native, publisher)
+	read := func(ctx context.Context) error {
+		_, err := i.observe(ctx, native, publisher)
+		return err
+	}
+	first := time.Now()
+	err = i.run(ctx, read)
 	if err == nil {
 		err = i.registerGrowattObservation(native, publisher)
 	}
 	if err == nil {
+		i.every(i.config.options.Pacing.period(), first, read)
 		return nil
 	}
 	i.FenceWithdrawal()
-	return errors.Join(transportFailure(err), i.closeEndpoint())
+	return errors.Join(transportFailure(err), i.closePort())
 }
 
 func (i *growattInstance) publisher(session semdriver.Session) (*storage.Publisher, error) {
@@ -245,37 +246,6 @@ func resourceIdentity(session semdriver.Session, instance semdriver.InstanceKey)
 	return identity, nil
 }
 
-func (i *growattInstance) FenceWithdrawal() {
-	i.fenced.Store(true)
-	if cancel := i.observeCancel.Load(); cancel != nil {
-		(*cancel)()
-	}
-}
-
-func (i *growattInstance) Stop(_ context.Context) semdriver.CloseReport {
-	i.FenceWithdrawal()
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	err := i.closeEndpoint()
-	return semdriver.CloseReport{Confirmed: err == nil, Err: err}
-}
-
-func (i *growattInstance) closeEndpoint() error {
-	if i.endpoint != nil {
-		i.closeErr = growattEndpointError(i.endpoint.Close())
-		i.endpoint = nil
-	}
-	return i.closeErr
-}
-
-func growattEndpointError(err error) error {
-	var pathError *fs.PathError
-	if errors.As(err, &pathError) {
-		return fmt.Errorf("%s Growatt RS-485 endpoint: %w", pathError.Op, pathError.Err)
-	}
-	return err
-}
-
 func (i *growattInstance) AdmitRTURead(request modbus.RTUReadAdmissionRequest) bool {
 	if i.fenced.Load() || request.Endpoint != string(i.instance) || request.UnitID != i.config.options.UnitID ||
 		request.Function != modbus.FunctionReadHoldingRegisters {
@@ -300,12 +270,12 @@ func (i *growattInstance) AdmitRTURead(request modbus.RTUReadAdmissionRequest) b
 }
 
 type growattReader struct {
-	endpoint growattEndpoint
-	receipt  storage.Receipt
+	line    *serialLine
+	receipt storage.Receipt
 }
 
 func (r *growattReader) ReadHolding(ctx context.Context, unit byte, request modbus.ReadRegistersRequest) (modbus.ReadRegistersResponse, error) {
-	response, evidence, err := r.endpoint.Read(ctx, unit, request)
+	response, evidence, err := r.line.read(ctx, unit, request)
 	if err == nil {
 		r.receipt = storage.Receipt{
 			Wall: evidence.ReceiptWall, Mono: evidence.ReceivedAt, ClockEpoch: evidence.ClockEpoch,
@@ -328,7 +298,7 @@ func (i *growattInstance) observe(ctx context.Context, registry semdriver.Native
 	if err := ctx.Err(); err != nil {
 		return growattObservationResult{}, err
 	}
-	native := growattReader{endpoint: i.endpoint}
+	native := growattReader{line: &i.serialLine}
 	reader := storage.GrowattReader{
 		Session: &native, Unit: i.config.options.UnitID,
 		Revision: growatt.BMSRevisionTuple{Family: "1xSxxP ESS", FileRevision: "Rev2.01", HeaderVersion: "V2.0", CumulativeRevision: "2.02"},
@@ -362,10 +332,7 @@ func (i *growattInstance) observe(ctx context.Context, registry semdriver.Native
 }
 
 func (i *growattInstance) registerGrowattObservation(registry semdriver.NativeRegistry, publisher *storage.Publisher) error {
-	lifetime, cancel := context.WithCancel(context.Background())
-	i.observeCancel.Store(&cancel)
 	if i.fenced.Load() {
-		cancel()
 		return errors.New("the Growatt RS-485 instance is fenced")
 	}
 	spec := semdriver.MethodSpec{Local: "observe-growatt-storage", Schema: "modbus.storage.growatt.observe/v1", Scope: "diagnostic"}
@@ -377,15 +344,14 @@ func (i *growattInstance) registerGrowattObservation(registry semdriver.NativeRe
 		}
 		i.mu.Lock()
 		defer i.mu.Unlock()
-		if i.fenced.Load() || i.endpoint == nil {
+		if i.fenced.Load() {
 			return nil, errors.New("the Growatt RS-485 instance is fenced")
 		}
-		ctx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		stop := context.AfterFunc(lifetime, cancel)
-		defer stop()
-		status, err := i.observe(ctx, registry, publisher)
-		if err != nil {
+		var status growattObservationResult
+		if err := i.run(ctx, func(ctx context.Context) (err error) {
+			status, err = i.observe(ctx, registry, publisher)
+			return err
+		}); err != nil {
 			return nil, err
 		}
 		return json.Marshal(status)

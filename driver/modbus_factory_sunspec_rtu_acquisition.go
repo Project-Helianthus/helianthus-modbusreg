@@ -26,12 +26,6 @@ func matchesSunSpecRTURead(want, actual modbus.RTUReadAdmissionRequest) bool {
 }
 
 func (i *sunSpecRTUInstance) acquireSunSpecRTU(ctx context.Context) (sunspec.ChainSnapshot, []modbus.RTUReadEvidence, error) {
-	if i.needsRecover {
-		if err := i.endpoint.Recover(ctx); err != nil {
-			return sunspec.ChainSnapshot{}, nil, err
-		}
-		i.needsRecover = false
-	}
 	i.cycle++
 	chain := sunspec.NewChain(i.config.chain)
 	var generation uint64
@@ -77,10 +71,9 @@ func (i *sunSpecRTUInstance) readSunSpecRTU(ctx context.Context, want modbus.RTU
 		return modbusreg.LogicalViewSnapshot{}, modbus.RTUReadEvidence{}, err
 	}
 	i.pending.Store(&want)
-	_, receipt, err := i.endpoint.Read(ctx, want.UnitID, request)
+	_, receipt, err := i.read(ctx, want.UnitID, request)
 	i.pending.Store(nil)
 	if err != nil {
-		i.needsRecover = receipt.TerminalOutcome == "transport_fault" || receipt.TerminalOutcome == "write_fault"
 		return modbusreg.LogicalViewSnapshot{}, receipt, err
 	}
 	view, err := sunSpecRTUView(want, receipt, i.cycle)
