@@ -726,8 +726,8 @@ func TestFactoryLegacyMonitorWithdrawsOnlyTheBoundConnector(t *testing.T) {
 			charge = fact.CandidateID
 		}
 	}
-	if charge == "" || len(first.IdentityLinkUpserts) != 1 || first.IdentityLinkUpserts[0].Resource == nil ||
-		*first.IdentityLinkUpserts[0].Resource != "resource:connector-east" {
+	east := legacyFeedConnector(t, first, "east")
+	if charge == "" {
 		t.Fatal("responder did not publish charging on the bound connector")
 	}
 	other := sendLegacyFeed(t, peer, 0xfd, fixture.Other)
@@ -751,8 +751,7 @@ func TestFactoryLegacyMonitorWithdrawsOnlyTheBoundConnector(t *testing.T) {
 	west, stopWest := startLegacyFeed(t, ctx, serialPath, "family_compatible", "west")
 	sendLegacyFeed(t, peer, 0xfd, fixture.Charging)
 	westBatch := west.batch(t, ctx, 0)
-	if len(westBatch.IdentityLinkUpserts) != 1 || westBatch.IdentityLinkUpserts[0].Resource == nil ||
-		*westBatch.IdentityLinkUpserts[0].Resource != "resource:connector-west" {
+	if legacyFeedConnector(t, westBatch, "west") == east {
 		t.Fatal("reusing the serial path reused another connector's identity")
 	}
 	stopWest()
@@ -767,19 +766,32 @@ func TestFactoryLegacyMonitorWithdrawsOnlyTheBoundConnector(t *testing.T) {
 	assertNoSerialOutput(t, peer)
 }
 
+// legacyFeedConnector returns the connector the first publication creates for
+// the labelled binding and qualifies it on.
+func legacyFeedConnector(t *testing.T, batch sem.PublicationBatch, label string) sem.ResourceID {
+	t.Helper()
+	for _, resource := range batch.ResourceUpserts {
+		if resource.Kind == "resource.connector" && resource.Anchor.Slot != nil && *resource.Anchor.Slot == "connector-"+label {
+			if len(batch.ResourceUpserts) != 3 || len(batch.RelationUpserts) != 2 || len(batch.IdentityLinkUpserts) != 1 ||
+				batch.IdentityLinkUpserts[0].Resource == nil || *batch.IdentityLinkUpserts[0].Resource != resource.ResourceID {
+				break
+			}
+			return resource.ResourceID
+		}
+	}
+	t.Fatalf("publication does not create and qualify the connector of %s: %+v", label, batch)
+	return ""
+}
+
 func startLegacyFeed(t *testing.T, ctx context.Context, path, compatibility, label string) (*replaySession, func() contract.CloseReport) {
 	t.Helper()
-	evse := sem.ResourceID("resource:evse-" + label)
-	connector := sem.ResourceID("resource:connector-" + label)
 	config := contract.Config{Instance: "legacy-" + label, Enabled: true,
 		Transport: replayJSON(t, map[string]string{"serial_path": path}),
 		Options: replayJSON(t, map[string]any{"legacy_wall_connector": map[string]any{"compatibility": compatibility,
-			"binding":   map[string]any{"evse_id": evse, "connector_id": connector, "primary_id": 1, "secondary_id": 2},
+			"binding": map[string]any{"station": "station-" + label, "evse": "evse-" + label, "connector": "connector-" + label,
+				"primary_id": 1, "secondary_id": 2},
 			"freshness": replayFreshness()}})}
-	session, stop := startCommandReplay(t, ctx, config, "epoch:legacy-"+label, 1, []sem.Resource{
-		{ResourceID: evse, Kind: "resource.evse", State: sem.ResourceCurrent},
-		{ResourceID: connector, Kind: "resource.connector", State: sem.ResourceCurrent, Anchor: sem.ResourceAnchor{Parent: &evse}},
-	})
+	session, stop := startCommandReplay(t, ctx, config, "epoch:legacy-"+label, 1, nil)
 	return session.replaySession, stop
 }
 
