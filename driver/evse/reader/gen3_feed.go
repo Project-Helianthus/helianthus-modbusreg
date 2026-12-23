@@ -25,8 +25,12 @@ const (
 	ElementSupply            = "evse.status.supply"
 )
 
-// SymbolSupplyDisabled is the supply symbol an inhibit-true readback publishes.
-const SymbolSupplyDisabled = "evse.status.supply.disabled"
+// The supply symbols a readback publishes: disabled where the charger inhibits
+// charging, charging_enabled where the readback of a set reports no pause.
+const (
+	SymbolSupplyDisabled        = "evse.status.supply.disabled"
+	SymbolSupplyChargingEnabled = "evse.status.supply.charging_enabled"
+)
 
 // The dispositions a withheld or unresolved element carries.
 const (
@@ -98,6 +102,8 @@ type ProvisionalObservation struct {
 	Readback tesla.ProvisionalCurrentLimitReadback
 	Receipt  Receipt
 	Anchor   Receipt
+	// Set marks the t28 read back after an acknowledged set.
+	Set bool
 }
 
 // PersistentObservation is one acknowledged t8 returned current.
@@ -204,6 +210,7 @@ type Feed struct {
 	zeroTO             bool
 	zeroTORec          Receipt
 	supply             bool
+	enabled            bool
 	supplyRec          Receipt
 	inhibitSource      *Receipt
 	timeoutSource      *Receipt
@@ -312,7 +319,10 @@ func (f *Feed) Provisional(o ProvisionalObservation) bool {
 		}
 		source := o.Receipt
 		f.inhibitSource = &source
-		f.supply, f.supplyRec = inhibit, o.Anchor
+		// Without a pause, only the readback of a set establishes that charging
+		// is enabled; a later readback without a pause keeps what a set
+		// established.
+		f.supply, f.enabled, f.supplyRec = inhibit, !inhibit && (o.Set || f.enabled), o.Anchor
 		switch {
 		case inhibit:
 			f.alloc = allocation{value: 0, known: true, receipt: o.Anchor, source: o.Receipt, inhibit: true, observed: true, life: life}
@@ -388,10 +398,22 @@ func (f *Feed) View(at At) View {
 	} else if f.zeroTO {
 		v.Dispositions = append(v.Dispositions, Disposition{ElementAllocatedExpiry, ReasonZeroTimeout, RoleConnector, f.zeroTORec})
 	}
-	if f.supply {
-		v.Facts = append(v.Facts, Fact{Element: ElementSupply, Role: RoleEVSE, Symbol: SymbolSupplyDisabled, Receipt: f.supplyRec})
+	if symbol := f.supplySymbol(); symbol != "" {
+		v.Facts = append(v.Facts, Fact{Element: ElementSupply, Role: RoleEVSE, Symbol: symbol, Receipt: f.supplyRec})
 	}
 	return v
+}
+
+// supplySymbol is the supply state the latest readback establishes, empty when
+// it establishes none.
+func (f *Feed) supplySymbol() string {
+	switch {
+	case f.supply:
+		return SymbolSupplyDisabled
+	case f.enabled:
+		return SymbolSupplyChargingEnabled
+	}
+	return ""
 }
 
 // allocationExpired reports whether the lifetime bounding the held allocation

@@ -665,7 +665,7 @@ func TestHuaweiActiveRefusalsSendNothing(t *testing.T) {
 		{"true", []semreg.TypedField{boolArg(true)}, "semantic.operation.reason.release_true"},
 		{"mixed", []semreg.TypedField{boolArg(false), other}, "semantic.operation.reason.mixed_release"},
 		{"negative", []semreg.TypedField{wattsArg("-5", 0)}, "semantic.operation.reason.negative_set"},
-		{"fraction", []semreg.TypedField{wattsArg("1", -1)}, "semantic.operation.reason.admission:"},
+		{"fraction", []semreg.TypedField{wattsArg("1", -1)}, "semantic.operation.reason.no_contact"},
 		{"overflow", []semreg.TypedField{wattsArg("4294967296", 0)}, "semantic.operation.reason.admission:"},
 		{"encoder-limit", []semreg.TypedField{wattsArg("4294967295", 0)}, "semantic.operation.reason.admission:"},
 	}
@@ -677,6 +677,10 @@ func TestHuaweiActiveRefusalsSendNothing(t *testing.T) {
 			}
 			if tc.want != "" && !hasPrefix(result.Reason, tc.want) {
 				t.Fatalf("%s reason %q", tc.name, result.Reason)
+			}
+			// Admission passes a fraction of a watt; the executor refuses it.
+			if tc.name == "fraction" && (result.CompoundExecution == nil || result.CompoundExecution.Steps[0].Reason != "unrepresentable") {
+				t.Fatalf("%s cause %+v", tc.name, result.CompoundExecution)
 			}
 		})
 	}

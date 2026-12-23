@@ -1,5 +1,5 @@
-// Package write is the executor of the allocated current operation of a
-// configured Gen3 Wall Connector. It calls the native provisional setter of the
+// Package write is the executor of the allocated current operation and of the
+// supply operation of a configured Gen3 Wall Connector. It calls the native provisional setter of the
 // tesla package once per dispatch, feeds the returned t28 to the reader and
 // answers the dispatch with delivery, acknowledgement and readback evidence.
 package write
@@ -22,6 +22,24 @@ const (
 	UnitAmpere   semreg.DefinitionID = "unit.ampere"
 )
 
+// The supply operation: its capability, service, argument and parameters in the
+// EVSE pack. The capability and the argument are on the charger.
+const (
+	SupplyOperationID  semreg.DefinitionID = "evse.operation.set_supply"
+	SupplyCapabilityID semreg.DefinitionID = "evse.capability.set_supply"
+	SupplyServiceID    semreg.DefinitionID = "evse.service.evse"
+	SupplyArgumentID   semreg.DefinitionID = "evse.status.supply"
+	SupplyDimensionID  semreg.DefinitionID = "evse.dimension.evse"
+	SupplySubjectRole                      = "evse"
+
+	MinimumCurrentID   semreg.DefinitionID = "evse.limit.minimum_charge_current"
+	ChargingUntilID    semreg.DefinitionID = "evse.limit.charging_enabled_until"
+	DischargingUntilID semreg.DefinitionID = "evse.limit.discharging_enabled_until"
+	MaximumDischargeID semreg.DefinitionID = "evse.limit.maximum_discharge_current"
+
+	SymbolDischargingEnabled = "evse.status.supply.discharging_enabled"
+)
+
 // The native rows of the operation: the t25 request with its t26
 // acknowledgement, and the t27 request with its t28 readback.
 const (
@@ -40,6 +58,10 @@ const (
 	// seconds (TEDAPI Specification 6.4.10); this value is the one of the
 	// operation, not a bound of the field.
 	LimitTimeoutSeconds = 900
+	// EndRetryPeriod is the wait before the pause of an end time is tried again
+	// after a try that handed the peer no t25, for example while a read held
+	// the reservation. A t25 that was possibly transmitted is never repeated.
+	EndRetryPeriod = time.Second
 	// RenewPeriod is the period at which a limit in force is sent again; the
 	// timeout of the request is reloaded by a repeated valid request (TEDAPI
 	// Specification 7.1.1, rule P5).
@@ -76,5 +98,17 @@ func Row() OperationRow {
 			Service: definition(ServiceID), Capability: definition(CapabilityID), Write: &set,
 		},
 		Release: roweval.WriteRow{Operation: definition(OperationID), Argument: ArgumentID, TargetRow: TargetRow, ReadbackRow: ReadbackRow},
+	}
+}
+
+// SupplyRow declares the supply operation. It has the native exchange of the
+// allocated current: disabled is the pause, charging_enabled with a current is
+// the set of that current rounded down to whole amperes, and charging_enabled
+// without one is the release.
+func SupplyRow() roweval.BindingRow {
+	return roweval.BindingRow{
+		NativeID: TargetRow, SubjectRole: SupplySubjectRole, SpecRef: "TEDAPI Specification 6.4.10, 6.4.11, 7.1; IEC 61851-1 Annex A",
+		Service: definition(SupplyServiceID), Capability: definition(SupplyCapabilityID),
+		Write: &roweval.WriteRow{Operation: definition(SupplyOperationID), Argument: SupplyArgumentID, TargetRow: TargetRow, ReadbackRow: ReadbackRow},
 	}
 }

@@ -5,13 +5,14 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/operation"
 )
 
-// PathKey is the durable key of the source this writer declares for the
-// allocated current of its connector.
+// PathKey is the durable key of the sources this writer declares for the
+// allocated current of its connector and the supply state of its charger.
 const PathKey = "tesla.wc3.provisional_current_limit"
 
 func (w *Writer) element(node driver.NodeRef) driver.Element {
@@ -22,24 +23,32 @@ func (w *Writer) element(node driver.NodeRef) driver.Element {
 	}}
 }
 
-func (w *Writer) route(node driver.NodeRef) driver.SettingRoute {
+func (w *Writer) supplyElement(node driver.NodeRef) driver.Element {
+	text := w.cfg.Publication.EVSESettingSubject()
+	return driver.Element{Subject: node, Key: semreg.FactKey{
+		PackID: evsePack.ID, PackVersion: evsePack.Version, FactID: SupplyArgumentID,
+		Dimensions: []semreg.Dimension{{ID: SupplyDimensionID, Value: semreg.Value{Kind: semreg.ValueText, Text: &text}}},
+	}}
+}
+
+func (w *Writer) routeOf(node driver.NodeRef, element driver.Element, operationID semreg.DefinitionID, capability reader.Capability) driver.SettingRoute {
 	p := w.cfg.Publication
-	element := w.element(node)
 	return driver.SettingRoute{
-		For: element, Operation: definition(OperationID),
+		For: element, Operation: definition(operationID),
 		Owner: driver.SourceRef{For: element, Producer: node, PathKey: PathKey},
 		Route: operation.Route{
-			CapabilityInstance: p.CapabilityInstanceIdentifier(w.capability()), ServiceInstance: p.ServiceInstanceIdentifier(w.capability()),
+			CapabilityInstance: p.CapabilityInstanceIdentifier(capability), ServiceInstance: p.ServiceInstanceIdentifier(capability),
 			BindingID: p.BindingIdentifier(), SourceID: p.Source, SourceEpochID: p.Epoch, DriverGeneration: w.generation(),
 		},
 	}
 }
 
-// Start declares the source of the allocated current of the connector and the
-// setting route of the operation in its own transaction on the session of the
-// reader, then registers the executor. It starts after the reader. Where the
-// bound setter is not qualified for the build, nothing is declared and no
-// executor is registered; the reads of the reader are unchanged.
+// Start declares the sources of the allocated current of the connector and of
+// the supply state of the charger and the setting routes of the two operations
+// in its own transaction on the session of the reader, then registers the
+// executor of each. It starts after the reader. Where the bound setter is not
+// qualified for the build, nothing is declared and no executor is registered;
+// the reads of the reader are unchanged.
 func (w *Writer) Start(ctx context.Context, session driver.Session) (err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -68,7 +77,11 @@ func (w *Writer) Start(ctx context.Context, session driver.Session) (err error) 
 		return fmt.Errorf("charger writer session: %w", err)
 	}
 	w.id = identity{asset: stamp.AssetID, source: stamp.SourceID, epoch: stamp.SourceEpochID, generation: stamp.DriverGeneration}
-	route := w.route(session.Native().Root())
+	node := session.Native().Root()
+	routes := []driver.SettingRoute{
+		w.routeOf(node, w.element(node), OperationID, reader.SetAllocated),
+		w.routeOf(node, w.supplyElement(node), SupplyOperationID, reader.SetSupply),
+	}
 	tx, err := session.Publisher().Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("charger writer route: %w", err)
@@ -76,7 +89,11 @@ func (w *Writer) Start(ctx context.Context, session driver.Session) (err error) 
 	// The session commits a transaction only with a staged batch, so the
 	// transaction stages the session's own batch, which carries no record: the
 	// source and the route are what it declares.
-	for _, stage := range []error{tx.Stage(stamp), tx.DeclareSource(driver.Source{For: route.For, Producer: route.Owner.Producer, PathKey: PathKey}), tx.DeclareSettingRoute(route)} {
+	stages := []error{tx.Stage(stamp)}
+	for _, route := range routes {
+		stages = append(stages, tx.DeclareSource(driver.Source{For: route.For, Producer: route.Owner.Producer, PathKey: PathKey}), tx.DeclareSettingRoute(route))
+	}
+	for _, stage := range stages {
 		if stage != nil {
 			return fmt.Errorf("charger writer route: %w", errors.Join(stage, tx.Abort(ctx)))
 		}
@@ -84,11 +101,21 @@ func (w *Writer) Start(ctx context.Context, session driver.Session) (err error) 
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("charger writer route: %w", err)
 	}
-	unregister, err := session.RegisterExecutor(route, w)
-	if err != nil {
-		return fmt.Errorf("charger writer executor: %w", err)
+	var registered []func()
+	unregisterAll := func() {
+		for _, unregister := range registered {
+			unregister()
+		}
 	}
-	w.unregister = unregister
+	for _, route := range routes {
+		unregister, err := session.RegisterExecutor(route, w)
+		if err != nil {
+			unregisterAll()
+			return fmt.Errorf("charger writer executor: %w", err)
+		}
+		registered = append(registered, unregister)
+	}
+	w.unregister = unregisterAll
 	return nil
 }
 
@@ -98,12 +125,14 @@ func (w *Writer) FenceWithdrawal() {
 	w.runCancel()
 }
 
-// Stop removes the executor, ends the renewal and drains it.
+// Stop removes the executors, ends the renewal and the wait of an end time and
+// drains them.
 func (w *Writer) Stop(ctx context.Context) driver.CloseReport {
 	w.FenceWithdrawal()
 	w.mu.Lock()
 	w.running = false
 	w.disarm()
+	w.cancelEnd()
 	unregister := w.unregister
 	w.unregister = nil
 	w.mu.Unlock()

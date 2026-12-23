@@ -247,9 +247,11 @@ type UnpublishedCapability struct {
 // read-only use of the charger.
 func (c ChargerConfig) UnpublishedCapabilities() []UnpublishedCapability {
 	if s := c.Setter(); !s.Available {
-		return []UnpublishedCapability{{Capability: SetAllocated.Capability, Field: s.Field, Reason: s.Reason}}
+		return []UnpublishedCapability{{Capability: SetAllocated.Capability, Field: s.Field, Reason: s.Reason},
+			{Capability: SetSupply.Capability, Field: s.Field, Reason: s.Reason}}
 	}
-	return []UnpublishedCapability{{Capability: SetAllocated.Capability, Reason: ReasonSetterOwnerUnavailable}}
+	return []UnpublishedCapability{{Capability: SetAllocated.Capability, Reason: ReasonSetterOwnerUnavailable},
+		{Capability: SetSupply.Capability, Reason: ReasonSetterOwnerUnavailable}}
 }
 
 // CurrentLimitWritable is true only from the qualified t25 operation, never

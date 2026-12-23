@@ -29,7 +29,8 @@ type Config struct {
 	Clock Clock
 }
 
-// Writer is the executor of the allocated current operation of one charger.
+// Writer is the executor of the allocated current operation and of the supply
+// operation of one charger. The two share one request in force.
 type Writer struct {
 	cfg    Config
 	acq    *tesla.Gen3ReadAcquisition
@@ -49,6 +50,7 @@ type Writer struct {
 	unregister func()
 	attempts   uint64
 	renewal    *renewal
+	end        *ending
 	// id is the ownership of the session; before Start it is the one the reader
 	// was configured with.
 	id identity
@@ -85,14 +87,21 @@ func (w *Writer) generation() semreg.Uint64 {
 	return semreg.Uint64(strconv.FormatUint(w.cfg.Publication.Generation, 10))
 }
 
-// guardMatches compares the guard with the route of the provider as the session
+// guardMatches compares the guard with a route of the provider as the session
 // names it: the session's own ownership and the identifiers it scoped. The
 // caller holds the lifecycle lock.
 func (w *Writer) guardMatches(g operation.GuardClaims) bool {
 	p, id := w.cfg.Publication, w.id
-	return g.AssetID == id.asset && scopedAs(p.BindingIdentifier(), g.BindingID) && g.SourceID == id.source && g.SourceEpochID == id.epoch &&
-		g.DriverGeneration == id.generation && scopedAs(p.ServiceInstanceIdentifier(w.capability()), g.ServiceInstance) &&
-		scopedAs(p.CapabilityInstanceIdentifier(w.capability()), g.CapabilityInstance)
+	if g.AssetID != id.asset || !scopedAs(p.BindingIdentifier(), g.BindingID) || g.SourceID != id.source || g.SourceEpochID != id.epoch ||
+		g.DriverGeneration != id.generation {
+		return false
+	}
+	for _, capability := range []reader.Capability{w.capability(), reader.SetSupply} {
+		if scopedAs(p.ServiceInstanceIdentifier(capability), g.ServiceInstance) && scopedAs(p.CapabilityInstanceIdentifier(capability), g.CapabilityInstance) {
+			return true
+		}
+	}
+	return false
 }
 
 // admit answers, before any send, whether the writer may send for the guard. The
@@ -135,9 +144,19 @@ func (w *Writer) ApplyAllocatedCurrent(ctx context.Context, guard operation.Guar
 	case n > 0 && n < FloorAmps:
 		return refused(ReasonBelowFloor)
 	case n == 0:
-		pause := tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 0, LimitTimeoutSeconds: LimitTimeoutSeconds, InhibitCharging: true}
-		return w.held(guard, pause, w.send(ctx, guard, pause, 0, Result{}, true))
+		return w.held(guard, pauseRequest(), w.send(ctx, guard, pauseRequest(), 0, Result{}, confirmCurrent))
 	}
+	return w.set(ctx, guard, n, confirmCurrent)
+}
+
+// pauseRequest is the request of a pause, as the native setter takes it.
+func pauseRequest() tesla.ProvisionalCurrentLimitRequest {
+	return tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 0, LimitTimeoutSeconds: LimitTimeoutSeconds, InhibitCharging: true}
+}
+
+// set sends a limit of at least the floor that the configured current admits.
+// The caller holds the lifecycle lock.
+func (w *Writer) set(ctx context.Context, guard operation.GuardClaims, n uint32, confirm confirmation) Result {
 	configured, pre := w.configuredCurrent(ctx, guard)
 	if pre.Reason != "" {
 		return pre
@@ -147,7 +166,7 @@ func (w *Writer) ApplyAllocatedCurrent(ctx context.Context, guard operation.Guar
 		return pre
 	}
 	request := tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: n, LimitTimeoutSeconds: LimitTimeoutSeconds}
-	return w.held(guard, request, w.send(ctx, guard, request, n, pre, true))
+	return w.held(guard, request, w.send(ctx, guard, request, n, pre, confirm))
 }
 
 // configuredCurrent is the configured current of the latest t28 of the
@@ -185,9 +204,18 @@ func (w *Writer) configuredCurrent(ctx context.Context, guard operation.GuardCla
 	return 0, pre
 }
 
+// confirmation names the fact whose later candidate confirms a command.
+type confirmation int
+
+const (
+	confirmNone confirmation = iota
+	confirmCurrent
+	confirmSupply
+)
+
 // send makes the one native exchange of a command and answers with its
 // evidence. The caller holds the lifecycle lock and has admitted the guard.
-func (w *Writer) send(ctx context.Context, guard operation.GuardClaims, request tesla.ProvisionalCurrentLimitRequest, want uint32, pre Result, snapshot bool) Result {
+func (w *Writer) send(ctx context.Context, guard operation.GuardClaims, request tesla.ProvisionalCurrentLimitRequest, want uint32, pre Result, confirm confirmation) Result {
 	if reason := w.admit(ctx, guard); reason != "" {
 		pre.Level, pre.Reason = LevelFailedNoContact, reason
 		return pre
@@ -229,8 +257,21 @@ func (w *Writer) send(ctx context.Context, guard operation.GuardClaims, request 
 	r.Matches = native.Comparison == tesla.CurrentLimitMatch
 	r.Published, r.HasPublished = publishedOf(readback, w.acq.UsesDocumentedProvisionalReadback(), native.Encoded.InhibitCharging)
 	r.Level = LevelProtocolAck
-	if snapshot && (r.Matches || (r.HasPublished && r.Published != want)) {
-		if snapshot, candidate, ok := w.later(ctx, native.Set); ok {
+	var candidateID semreg.CandidateID
+	contradicted := false
+	switch confirm {
+	case confirmCurrent:
+		candidateID = w.cfg.Publication.ConnectorCandidateIdentifier(reader.ElementAllocatedCurrent)
+		contradicted = r.HasPublished && r.Published != want
+	case confirmSupply:
+		// A current other than the requested one is neither a confirmation nor
+		// a contradiction of the supply state.
+		candidateID = w.cfg.Publication.EVSECandidateIdentifier(reader.ElementSupply)
+		inhibit, known := readback.EffectiveInhibit(w.acq.UsesDocumentedProvisionalReadback(), native.Encoded.InhibitCharging)
+		contradicted = known && inhibit != native.Encoded.InhibitCharging
+	}
+	if confirm != confirmNone && (r.Matches || contradicted) {
+		if snapshot, candidate, ok := w.later(ctx, native.Set, candidateID); ok {
 			r.Snapshot, r.Candidate = &snapshot, &candidate
 			r.Level = LevelConflict
 			if r.Matches {
@@ -250,9 +291,9 @@ func sentWall(set tesla.Gen3ReadRecord) time.Time {
 	return set.ReceiptWall
 }
 
-// later is the exact later snapshot that carries the allocated current
-// candidate published from this exchange's acknowledgement.
-func (w *Writer) later(ctx context.Context, set tesla.Gen3ReadRecord) (semreg.Snapshot, semreg.FactCandidate, bool) {
+// later is the exact later snapshot that carries the named candidate published
+// from this exchange's acknowledgement.
+func (w *Writer) later(ctx context.Context, set tesla.Gen3ReadRecord, id semreg.CandidateID) (semreg.Snapshot, semreg.FactCandidate, bool) {
 	input := w.session.SemanticInput()
 	if input == nil {
 		return semreg.Snapshot{}, semreg.FactCandidate{}, false
@@ -261,7 +302,6 @@ func (w *Writer) later(ctx context.Context, set tesla.Gen3ReadRecord) (semreg.Sn
 	if err != nil || len(cut.Snapshots) == 0 {
 		return semreg.Snapshot{}, semreg.FactCandidate{}, false
 	}
-	id := w.cfg.Publication.ConnectorCandidateIdentifier(reader.ElementAllocatedCurrent)
 	want := semreg.Int64(strconv.FormatInt(set.ReceiptWall.UTC().UnixNano(), 10))
 	for _, snapshot := range cut.Snapshots {
 		for _, envelope := range snapshot.Facts {
