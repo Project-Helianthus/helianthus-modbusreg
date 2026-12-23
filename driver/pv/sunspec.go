@@ -23,6 +23,7 @@ const (
 	reasonUnit          = "native_unit_not_the_row_unit"
 	reasonNotNumeric    = "native_value_not_numeric"
 	reasonStateNotTable = "state_not_in_table"
+	reasonTextRefused   = "native_text_not_admitted_by_the_semantic_contract"
 )
 
 func (r *run) registry(rev sunspec.SchemaRevision) (sunspec.DecoderRegistry, error) {
@@ -305,7 +306,8 @@ func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision) error {
 }
 
 // identification publishes the Common model texts of the inverter. A text that
-// is not implemented or is empty publishes nothing.
+// is not implemented or is empty publishes nothing. A text that the semantic
+// contract does not admit is withheld with its reason.
 func (dev *device) identification(common sunspec.Occurrence) error {
 	decoded, err := dev.r.decode(common)
 	if err != nil {
@@ -317,7 +319,12 @@ func (dev *device) identification(common sunspec.Occurrence) error {
 			continue
 		}
 		path := fmt.Sprintf("%s.m1.o%d.%s", dev.slot, common.Ordinal, rw.field)
-		if err := dev.r.emit(dev.inverter, rw.el, string(dev.inverter.ID), text(value), source{path: path, native: Native{Source: rw.field}}); err != nil {
+		fact := text(value)
+		if fact.Validate() != nil {
+			dev.r.withheld(path, reasonTextRefused)
+			continue
+		}
+		if err := dev.r.emit(dev.inverter, rw.el, string(dev.inverter.ID), fact, source{path: path, native: Native{Source: rw.field}}); err != nil {
 			return err
 		}
 	}

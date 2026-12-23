@@ -121,6 +121,46 @@ func TestAnEmptyOrUnimplementedTextPublishesNothing(t *testing.T) {
 	}
 }
 
+// A text with a control character, or one that is not NFC, is withheld with its
+// reason. Every other fact of that inverter and of its sibling stays.
+func TestARefusedTextIsWithheldAndRemovesNoOtherFact(t *testing.T) {
+	publish := func(t *testing.T, first []uint16) Publication {
+		return sunSpecPublication(t, first, integerInverter(t),
+			identifiedBlock("Maker B", "Product B", "2.0", "SN-B"), integerInverter(t))
+	}
+	clean := publish(t, identifiedBlock("Maker", "Product", "2.5.1", "SN-1"))
+	for name, tc := range map[string]struct {
+		common  []uint16
+		element semreg.DefinitionID
+		field   string
+	}{
+		"control in optional version": {identifiedBlock("Maker", "Product", "2.5\x01", "SN-1"), softwareRevisionElement, "device.version"},
+		"non-NFC optional version":    {identifiedBlock("Maker", "Product", "e\u0301", "SN-1"), softwareRevisionElement, "device.version"},
+		"control in required maker":   {identifiedBlock("Mak\x01r", "Product", "2.5.1", "SN-1"), vendorNameElement, "device.manufacturer"},
+		"control in required model":   {identifiedBlock("Maker", "Prod\x01ct", "2.5.1", "SN-1"), productNameElement, "device.model"},
+		"control in required serial":  {identifiedBlock("Maker", "Product", "2.5.1", "SN\x011"), serialNumberElement, "device.serial"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pub := publish(t, tc.common)
+			if len(pub.inverters()) != 2 || len(pub.Facts) != len(clean.Facts)-1 {
+				t.Fatalf("%d inverters, %d facts, want 2 and %d", len(pub.inverters()), len(pub.Facts), len(clean.Facts)-1)
+			}
+			if got := len(pub.factsOf(tc.element)); got != 1 {
+				t.Fatalf("%d facts of %s, want only the sibling's", got, tc.element)
+			}
+			var listed []string
+			for _, w := range pub.Withheld {
+				if w.Reason == reasonTextRefused {
+					listed = append(listed, w.Path)
+				}
+			}
+			if len(listed) != 1 || !strings.HasSuffix(listed[0], "."+tc.field) {
+				t.Fatalf("withheld texts %v, want one for %s", listed, tc.field)
+			}
+		})
+	}
+}
+
 func TestTwoInvertersOfOneChainHaveTheirOwnIdentification(t *testing.T) {
 	pub := sunSpecPublication(t,
 		identifiedBlock("Maker A", "Product A", "1.0", "SN-A"), integerInverter(t),

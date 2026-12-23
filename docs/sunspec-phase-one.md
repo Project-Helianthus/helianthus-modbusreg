@@ -82,6 +82,11 @@ A text that is empty or not implemented publishes nothing. `Mn`, `Md` and `SN`
 are required points: a Common model that does not implement one of them does not
 qualify, and its chain publishes nothing.
 
+A text that is not in Unicode NFC, or that holds a control character other than
+tab, line feed or carriage return, is not admitted by SemReg. It is withheld with
+the reason `native_text_not_admitted_by_the_semantic_contract`; the other facts
+of the inverter and of its siblings are published.
+
 `pv.nameplate.apparent_production_nominal_maximum` in volt-ampere comes from
 `VARtg` of model 120 or `VAMaxRtg` of model 702, with the scale factor applied.
 The first model of the device that states a rating supplies it. The apparent
