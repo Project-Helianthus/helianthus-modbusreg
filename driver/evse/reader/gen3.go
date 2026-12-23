@@ -355,9 +355,11 @@ func (r *ChargerReader) PublicationError() error {
 	return r.pubErr
 }
 
-// FenceWithdrawal stops every later publication without blocking.
+// FenceWithdrawal stops every later publication without blocking. A command
+// that waits for the line ends with ErrChargerFenced, as does every later one.
 func (r *ChargerReader) FenceWithdrawal() {
 	r.fenced.Store(true)
+	r.acq.Withdraw(ErrChargerFenced)
 	r.mu.Lock()
 	cancel := r.cancel
 	r.mu.Unlock()
@@ -465,6 +467,10 @@ func (r *ChargerReader) SetProvisionalCurrentLimit(ctx context.Context, request 
 		defer r.provisionalMu.Unlock()
 	}
 	native, nativeErr = r.acq.SetProvisionalCurrentLimit(ctx, request)
+	// A wait for the line that ran out exchanged nothing that could be fed.
+	if errors.Is(nativeErr, tesla.ErrTeslaLineWait) {
+		return native, nativeErr, nil
+	}
 	return native, nativeErr, r.IngestSetResult(ctx, native)
 }
 

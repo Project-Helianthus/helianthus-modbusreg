@@ -176,7 +176,8 @@ func (acquisition *Gen3ReadAcquisition) storedSettings(ctx context.Context) (tes
 // ConfigurePersistentCurrent writes the stored maximum current: it reads the
 // present settings (t5/t6), replaces the current, sends all four members once
 // (t7) and retains the correlated t8, in one reservation shared with polling and
-// provisional limits. Without the settings of t6 no t7 is sent.
+// provisional limits. Without the settings of t6 no t7 is sent. A taken line is
+// waited for until parent ends or input.Deadline passes.
 func (acquisition *Gen3ReadAcquisition) ConfigurePersistentCurrent(parent context.Context, input PersistentSettingsRequest) (PersistentSettingsResult, error) {
 	result := PersistentSettingsResult{Requested: input, Comparison: CurrentLimitUnknown}
 	noSend := func(reason string) (PersistentSettingsResult, error) {
@@ -185,7 +186,13 @@ func (acquisition *Gen3ReadAcquisition) ConfigurePersistentCurrent(parent contex
 	if parent == nil || !modbusreg.ValidIdentity(input.OperationIdentity) {
 		return noSend("invalid persistent operation identity or context")
 	}
-	if err := acquisition.reserve(); err != nil {
+	wait := parent
+	if !input.Deadline.IsZero() {
+		var stop context.CancelFunc
+		wait, stop = context.WithDeadline(parent, input.Deadline)
+		defer stop()
+	}
+	if _, err := acquisition.reserveCommand(wait); err != nil {
 		return result.reject(err)
 	}
 	defer acquisition.release()

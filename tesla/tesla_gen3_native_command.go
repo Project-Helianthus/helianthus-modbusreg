@@ -27,7 +27,7 @@ func (acquisition *Gen3ReadAcquisition) runNativeCommand(parent context.Context,
 	if parent == nil || parent.Err() != nil {
 		return noSend(fmt.Errorf("%w: missing or canceled context", modbusreg.ErrQualifiedFunctionNoSend))
 	}
-	if err := acquisition.reserve(); err != nil {
+	if _, err := acquisition.reserveCommand(parent); err != nil {
 		return noSend(err)
 	}
 	defer acquisition.release()

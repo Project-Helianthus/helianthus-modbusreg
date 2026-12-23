@@ -474,8 +474,8 @@ func TestTheEndTimeOfAnUnconfirmedSetSendsThePause(t *testing.T) {
 	r.wantLog(set16, "t27", pause, "t27")
 }
 
-// The pause of an end time that a read held off is tried again.
-func TestAPauseThatWasNotSentAtTheEndTimeIsTriedAgain(t *testing.T) {
+// The pause of an end time that meets a running read is sent once after it.
+func TestAPauseAtTheEndTimeFollowsARunningRead(t *testing.T) {
 	r := newRig(t)
 	r.setFor(device(16, 900, false))
 	r.enableUntil(1201)
@@ -488,17 +488,14 @@ func TestAPauseThatWasNotSentAtTheEndTimeIsTriedAgain(t *testing.T) {
 		done <- err
 	}()
 	<-hold
+	r.exchange(device(6, 900, true), 1202, 1204)
 	r.clk.advance(200 * time.Second)
-	waitFor(t, "the retry", func() bool { return r.clk.dueAt(unix(1201).Add(EndRetryPeriod)) })
-	if r.armed() {
-		t.Fatal("the current of an ended permission is still renewed")
-	}
+	time.Sleep(nothing)
+	r.wantLog(set16, "t27", "poll")
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	r.exchange(device(6, 900, true), 1202, 1204)
-	r.clk.advance(EndRetryPeriod)
 	r.wantRequests(5)
 	r.wantLog(set16, "t27", "poll", pause, "t27")
 }

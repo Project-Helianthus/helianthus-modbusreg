@@ -161,10 +161,9 @@ func TestSetterWindowMissingOrInvalidOnlyDisablesTheSetter(t *testing.T) {
 			if setter.Available || setter.Field != "windows[wc.get_provisional]" || setter.Reason != window.reason || reader.CurrentLimitWritable() {
 				t.Fatalf("setter %+v", setter)
 			}
-			waitFor(t, "poll cycle to finish", func() bool {
-				_, err := reader.Acquisition().SetProvisionalCurrentLimit(context.Background(), tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 6, LimitTimeoutSeconds: 900})
-				return !errors.Is(err, tesla.ErrTeslaGen3ReadAcquisitionBusy)
-			})
+			if result, err := reader.Acquisition().SetProvisionalCurrentLimit(context.Background(), tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 6, LimitTimeoutSeconds: 900}); err == nil || !result.NoSend {
+				t.Fatalf("the setter did not refuse: %+v, %v", result, err)
+			}
 			if n := len(c.endpoint.sent()); n != 5 {
 				t.Fatalf("the setter sent traffic: %d requests", n)
 			}
@@ -198,12 +197,10 @@ func TestFiveReadsWithSetterSendTheLimitWithoutAnEarlierRead(t *testing.T) {
 	reader, session, c := run(t, cfg, func(e *scriptedEndpoint) { pushPolls(e, cfg.Operations, scalars{}) })
 	waitFor(t, "five reads", func() bool { return len(c.endpoint.sent()) == 5 })
 	pushMutation(c, scalars{limit: u(20), timeout: u(900), inhibit: b(false), configured: u(16)}, 1000, 1010)
-	var result tesla.ProvisionalCurrentLimitResult
-	waitFor(t, "the setter to run", func() bool {
-		var err error
-		result, err = reader.Acquisition().SetProvisionalCurrentLimit(context.Background(), tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 20, LimitTimeoutSeconds: 900})
-		return !errors.Is(err, tesla.ErrTeslaGen3ReadAcquisitionBusy)
-	})
+	result, err := reader.Acquisition().SetProvisionalCurrentLimit(context.Background(), tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 20, LimitTimeoutSeconds: 900})
+	if err != nil {
+		t.Fatal(err)
+	}
 	sent := c.endpoint.sent()
 	if len(sent) != 7 || !bytes.Equal(sent[6].Payload(), expectedRequest(t, tesla.FC100OperationWCGetProvisional)) {
 		t.Fatalf("the trace is not five reads, one t25 and one t27: %d", len(sent))

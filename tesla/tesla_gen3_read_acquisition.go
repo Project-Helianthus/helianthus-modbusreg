@@ -43,8 +43,8 @@ const (
 )
 
 var (
-	// ErrTeslaGen3ReadAcquisitionBusy reports that another lifecycle call
-	// already owns the single in-flight slot. The caller is not queued.
+	// ErrTeslaGen3ReadAcquisitionBusy reports that a periodic read, Start or
+	// Restart found the line taken by another call. The caller is not queued.
 	ErrTeslaGen3ReadAcquisitionBusy = errors.New("tesla Gen3 read acquisition is busy")
 	// ErrTeslaGen3ReadAcquisitionUnavailable reports that the lifecycle has no
 	// activated, unfenced endpoint. Restart is required.
@@ -334,11 +334,19 @@ type Gen3ReadAcquisition struct {
 	operations []FC100Operation
 	windows    map[FC100Operation]Gen3ReadWindow
 
-	mu       sync.Mutex
-	state    Gen3ReadLifecycleState
-	busy     bool
-	closed   bool
-	endpoint Gen3ReadEndpoint
+	mu     sync.Mutex
+	state  Gen3ReadLifecycleState
+	busy   bool
+	closed bool
+	// waiters are the commands that wait for the line, in order of arrival,
+	// and cycle resumes a polling cycle that gave way to them.
+	waiters []chan error
+	cycle   chan error
+	// restarting is true from a Restart call until it returns; withdrawn is
+	// the reason the owner gave to Withdraw.
+	restarting bool
+	withdrawn  error
+	endpoint   Gen3ReadEndpoint
 	// instance identifies the owned endpoint; admission callbacks bound to a
 	// retired instance deny every candidate.
 	instance uint64
@@ -497,28 +505,6 @@ func (acquisition *Gen3ReadAcquisition) State() Gen3ReadLifecycleState {
 	return acquisition.state
 }
 
-func (acquisition *Gen3ReadAcquisition) reserve() error {
-	if acquisition == nil {
-		return ErrTeslaGen3ReadAcquisitionClosed
-	}
-	acquisition.mu.Lock()
-	defer acquisition.mu.Unlock()
-	if acquisition.closed {
-		return ErrTeslaGen3ReadAcquisitionClosed
-	}
-	if acquisition.busy {
-		return ErrTeslaGen3ReadAcquisitionBusy
-	}
-	acquisition.busy = true
-	return nil
-}
-
-func (acquisition *Gen3ReadAcquisition) release() {
-	acquisition.mu.Lock()
-	acquisition.busy = false
-	acquisition.mu.Unlock()
-}
-
 // Start opens the production endpoint and completes activation. It is valid
 // only from the stopped state; use Restart afterwards.
 func (acquisition *Gen3ReadAcquisition) Start(ctx context.Context) error {
@@ -541,14 +527,20 @@ func (acquisition *Gen3ReadAcquisition) Start(ctx context.Context) error {
 // Restart closes the owned endpoint and opens a successor. Current station
 // readiness lets the successor enter ready in the same epoch. Otherwise
 // Restart enters activating. Retained records stay historical.
+//
+// A taken line refuses Restart with ErrTeslaGen3ReadAcquisitionBusy unless a
+// command waits for it. Restart then ends every wait with
+// ErrTeslaLineWaitRestarted, waits for the running exchange under
+// ctx and restarts. A command that finds the line taken during a Restart ends
+// with the same error.
 func (acquisition *Gen3ReadAcquisition) Restart(ctx context.Context) error {
 	if ctx == nil {
 		return modbusreg.ErrQualifiedFunctionNoSend
 	}
-	if err := acquisition.reserve(); err != nil {
+	if err := acquisition.reserveRestart(ctx); err != nil {
 		return err
 	}
-	defer acquisition.release()
+	defer acquisition.releaseRestart()
 	return acquisition.startLocked(ctx)
 }
 
@@ -652,7 +644,8 @@ func (acquisition *Gen3ReadAcquisition) setState(state Gen3ReadLifecycleState) {
 }
 
 // Close closes the owned endpoint. An in-flight exchange observes endpoint
-// loss and completes as an indeterminate record; nothing is resent.
+// loss and completes as an indeterminate record; nothing is resent. Every call
+// that waits for the line ends with ErrTeslaGen3ReadAcquisitionClosed.
 func (acquisition *Gen3ReadAcquisition) Close() error {
 	if acquisition == nil {
 		return ErrTeslaGen3ReadAcquisitionClosed
@@ -669,6 +662,11 @@ func (acquisition *Gen3ReadAcquisition) Close() error {
 	acquisition.instance++
 	acquisition.plan = nil
 	acquisition.activatingProbe = false
+	acquisition.endWaitsLocked(ErrTeslaGen3ReadAcquisitionClosed)
+	if acquisition.cycle != nil {
+		acquisition.cycle <- ErrTeslaGen3ReadAcquisitionClosed
+		acquisition.cycle = nil
+	}
 	acquisition.mu.Unlock()
 	if endpoint != nil {
 		return endpoint.Close()
@@ -677,14 +675,14 @@ func (acquisition *Gen3ReadAcquisition) Close() error {
 }
 
 // Acquire performs one bounded acquisition of a configured observation
-// operation. Concurrent callers fail fast with ErrTeslaGen3ReadAcquisitionBusy.
-// Exchange outcomes are returned as records; errors report lifecycle or
+// operation. It is an on-demand read and waits for a taken line like a command,
+// for as long as ctx allows. Exchange outcomes are returned as records; errors report lifecycle or
 // admission refusals before any exchange.
 func (acquisition *Gen3ReadAcquisition) Acquire(ctx context.Context, operation FC100Operation) (Gen3ReadRecord, error) {
 	if ctx == nil {
 		return Gen3ReadRecord{}, modbusreg.ErrQualifiedFunctionNoSend
 	}
-	if err := acquisition.reserve(); err != nil {
+	if _, err := acquisition.reserveCommand(ctx); err != nil {
 		return Gen3ReadRecord{}, err
 	}
 	defer acquisition.release()
@@ -692,7 +690,9 @@ func (acquisition *Gen3ReadAcquisition) Acquire(ctx context.Context, operation F
 }
 
 // PollOnce performs one bounded polling cycle: each configured operation whose
-// last-known-good record is not fresh is acquired once, in configured order.
+// last-known-good record is not fresh is acquired once, in configured order. It
+// is the periodic read: a taken line returns ErrTeslaGen3ReadAcquisitionBusy at
+// once, and before each operation the cycle gives way to the waiting commands.
 func (acquisition *Gen3ReadAcquisition) PollOnce(ctx context.Context) ([]Gen3ReadRecord, error) {
 	if ctx == nil {
 		return nil, modbusreg.ErrQualifiedFunctionNoSend
@@ -700,11 +700,20 @@ func (acquisition *Gen3ReadAcquisition) PollOnce(ctx context.Context) ([]Gen3Rea
 	if err := acquisition.reserve(); err != nil {
 		return nil, err
 	}
-	defer acquisition.release()
+	held := true
+	defer func() {
+		if held {
+			acquisition.release()
+		}
+	}()
 	var records []Gen3ReadRecord
 	var err error
 	allTimedOut := true
 	for _, operation := range acquisition.operations {
+		if err := acquisition.giveWay(ctx); err != nil {
+			held = false
+			return records, err
+		}
 		if retained, ok := acquisition.Retained(operation); ok && retained.Fresh && retained.Current {
 			continue
 		}
