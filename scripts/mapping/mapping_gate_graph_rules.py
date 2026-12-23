@@ -248,8 +248,39 @@ def load_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
 
 
+# The PV string rows of helianthus-docs-semantic. The revision the repository's checks read can predate them; a revision
+# that lists one of them must state the same element kind, disposition and attributes.
+PV_PACK = {"id": "helianthus.pack.pv", "version": "1.0.0"}
+STRING_FACT_ROWS = {"pv.string.voltage": ("unit.volt", "not_applicable"), "pv.string.current": ("unit.ampere", "non_negative"), "pv.string.power": ("unit.watt", "non_negative")}
+
+
+def pv_ref(name: str) -> dict:
+    return {"owner": {"kind": "pack", "pack": dict(PV_PACK)}, "id": name, "version": "1.0.0"}
+
+
+def string_elements() -> list[dict]:
+    subject = {"status": "resolved", "dimension": pv_ref("pv.dimension.string"), "kind": "resource.pv_string"}
+    rows = [("fact", name, {"value_kind": "quantity", "subject": subject, "aggregation": "member", "direction": direction}) for name, (_, direction) in STRING_FACT_ROWS.items()]
+    rows.append(("relation", "pv.relation.inverter_string", {
+        "core_type": "contains", "orientation": "as_core", "from_kinds": ["resource.inverter"], "to_kinds": ["resource.pv_string"], "cardinality": "one_to_many", "over_time": False,
+        "basis_classes": ["gate_rule"], "endpoint_dimensions": {"from": pv_ref("pv.dimension.inverter"), "to": pv_ref("pv.dimension.string")}}))
+    return [{"ref": pv_ref(name), "element_kind": kind, "disposition": "member", "attributes": attributes} for kind, name, attributes in rows]
+
+
+def with_string_elements(catalog: dict) -> dict:
+    listed = {element["ref"]["id"]: element for element in catalog.get("elements", [])}
+    missing = []
+    for element in string_elements():
+        found = listed.get(element["ref"]["id"])
+        if found is None:
+            missing.append(element)
+        elif any(found.get(member) != element[member] for member in ("element_kind", "disposition", "attributes")):
+            raise ValueError("string element")
+    return {**catalog, "elements": catalog.get("elements", []) + missing}
+
+
 def load_catalog(path: Path = CATALOG_PATH) -> dict:
-    return load_json(path)
+    return with_string_elements(load_json(path))
 
 
 def one_of(value, allowed) -> bool:

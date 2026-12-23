@@ -93,6 +93,31 @@ func compareDongleStartupPositions(t *testing.T, expected, observed map[string]j
 	}
 }
 
+// recordedStringIdentity moves the recorded string readings to the identity of
+// a string: the recording holds them as DC inputs, and their native index names
+// a string. The values stay as recorded.
+func recordedStringIdentity(t *testing.T, expected map[string]json.RawMessage) {
+	t.Helper()
+	var publications []map[string]json.RawMessage
+	decodeReplay(t, expected["publications"], &publications)
+	rename := strings.NewReplacer(
+		"/pv.dc.voltage/resource.dc_input:", "/pv.string.voltage/resource.pv_string:",
+		"/pv.dc.current/resource.dc_input:", "/pv.string.current/resource.pv_string:")
+	for _, publication := range publications {
+		if publication["facts"] == nil {
+			continue
+		}
+		var recorded map[string]json.RawMessage
+		decodeReplay(t, publication["facts"], &recorded)
+		facts := make(map[string]json.RawMessage, len(recorded))
+		for key, value := range recorded {
+			facts[rename.Replace(key)] = value
+		}
+		publication["facts"] = replayJSON(t, facts)
+	}
+	expected["publications"] = replayJSON(t, publications)
+}
+
 func huaweiWirePositions(rows []json.RawMessage, prefix, recorded int) map[int]json.RawMessage {
 	positions := make(map[int]json.RawMessage, len(rows))
 	for index, row := range rows {

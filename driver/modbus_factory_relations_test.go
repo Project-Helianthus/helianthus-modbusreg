@@ -24,11 +24,12 @@ var topologyBasis = map[semreg.DefinitionID]semreg.RelationBasis{
 	"pv.relation.system_inverter":                   semreg.RelationGateRule,
 	"pv.relation.inverter_input":                    semreg.RelationGateRule,
 	"pv.relation.inverter_phase":                    semreg.RelationGateRule,
+	"pv.relation.inverter_string":                   semreg.RelationGateRule,
 	"infrastructure.relation.site_grid_connection":  semreg.RelationConfiguration,
 	"infrastructure.relation.grid_connection_meter": semreg.RelationConfiguration,
 }
 
-// topologyRelations lists the system, input, phase, site and meter relations of
+// topologyRelations lists the system, input, string, phase, site and meter relations of
 // a snapshot by the slots of their ends. Each is stated once, is qualified, has
 // its basis and, when it is a gate rule, ends with the binding of its inverter.
 func topologyRelations(t *testing.T, snapshot semreg.Snapshot) []string {
@@ -78,7 +79,7 @@ func topologyRelations(t *testing.T, snapshot semreg.Snapshot) []string {
 }
 
 // publishedTopology is one relation for each current inverter, and for each
-// current input and phase of an inverter, as the resources of a snapshot state.
+// current input, string and phase of an inverter, as the resources of a snapshot state.
 func publishedTopology(snapshot semreg.Snapshot, systemOf func(inverter string) string) []string {
 	slots := make(map[semreg.ResourceID]string)
 	kinds := resourceKinds(snapshot)
@@ -93,6 +94,8 @@ func publishedTopology(snapshot semreg.Snapshot, systemOf func(inverter string) 
 			out = append(out, "pv.relation.system_inverter "+systemOf(slot)+" > "+slot)
 		case resource.Kind == "resource.dc_input":
 			out = append(out, "pv.relation.inverter_input "+slots[*parent]+" > "+slot)
+		case resource.Kind == "resource.pv_string":
+			out = append(out, "pv.relation.inverter_string "+slots[*parent]+" > "+slot)
 		case resource.Kind == "resource.phase" && kinds[*parent] == "resource.inverter":
 			out = append(out, "pv.relation.inverter_phase "+slots[*parent]+" > "+slot)
 		}
@@ -342,7 +345,7 @@ func TestHuaweiCycleWithTwoInvertersStatesItsTopologyOnTheHost(t *testing.T) {
 				snapshot := host.snapshot(t)
 				got := topologyRelations(t, snapshot)
 				pvWant := publishedTopology(snapshot, system)
-				for prefix, count := range map[string]int{"pv.relation.system_inverter": 2, "pv.relation.inverter_phase": 6, "pv.relation.inverter_input": 2} {
+				for prefix, count := range map[string]int{"pv.relation.system_inverter": 2, "pv.relation.inverter_phase": 6, "pv.relation.inverter_string": 2, "pv.relation.inverter_input": 0} {
 					if found := relationsOfDefinition(pvWant, prefix); len(found) != count {
 						t.Fatalf("%s: %v, want %d", prefix, found, count)
 					}
@@ -378,7 +381,7 @@ func TestEMMAGridPointStatesItsMeterRelationOnceOnTheHost(t *testing.T) {
 	}
 }
 
-// An inverter that is lost takes its system, phase and input relations with it;
+// An inverter that is lost takes its system, phase and string relations with it;
 // its sibling keeps its own, and the returned inverter states them again.
 func TestTopologyRelationsFollowTheIdentityOfTheInverter(t *testing.T) {
 	t.Parallel()
@@ -423,12 +426,12 @@ func TestTopologyRelationsFollowTheIdentityOfTheInverter(t *testing.T) {
 	lost := huawei.ProviderChildObservation{UnitID: 2, Evidence: huawei.ProviderEvidenceWithheld, Reason: huawei.ProviderReasonIdentityMismatch}
 	first := run(one, two)
 	initial := topologyRelations(t, first)
-	// Two inverters, each with its system, three phases and one input.
+	// Two inverters, each with its system, three phases and one string.
 	sibling := []string{
-		"pv.relation.inverter_input dongle-east/1#1 > 1",
 		"pv.relation.inverter_phase dongle-east/1#1 > L1",
 		"pv.relation.inverter_phase dongle-east/1#1 > L2",
 		"pv.relation.inverter_phase dongle-east/1#1 > L3",
+		"pv.relation.inverter_string dongle-east/1#1 > 1",
 		"pv.relation.system_inverter dongle-east/1 > dongle-east/1#1",
 	}
 	if len(initial) != 10 || !reflect.DeepEqual(relationsOfDefinition(initial, "pv.relation.system_inverter"),
@@ -469,6 +472,7 @@ func TestUpdateRelationsEndsEachDefinitionOnTheResourceItNames(t *testing.T) {
 		{"pv.relation.system_inverter", ends{withdrawnTo: true}},
 		{"pv.relation.inverter_input", ends{withdrawnFrom: true}},
 		{"pv.relation.inverter_phase", ends{withdrawnFrom: true}},
+		{"pv.relation.inverter_string", ends{withdrawnFrom: true}},
 		{"pv.relation.inverter_array", ends{withdrawnFrom: true, boundFrom: true}},
 		{"relation.storage_coupling", ends{withdrawnFrom: true}},
 		{"infrastructure.relation.grid_connection_meter", ends{withdrawnTo: true, boundTo: true}},

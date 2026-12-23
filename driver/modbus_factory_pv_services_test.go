@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,8 +27,8 @@ type publishedPath struct {
 	generation semreg.Uint64
 }
 
-// pvServices checks that each system, inverter and phase a fact names has one
-// available service with one available read capability on the path of the fact.
+// pvServices checks that each system, inverter, phase and string a fact names
+// has one available service with one available read capability on the path of the fact.
 // It returns the definition of each by its driver identifier.
 func pvServices(t *testing.T, snapshot semreg.Snapshot) map[string]semreg.DefinitionID {
 	t.Helper()
@@ -36,13 +37,19 @@ func pvServices(t *testing.T, snapshot semreg.Snapshot) map[string]semreg.Defini
 	for _, fact := range snapshot.Facts {
 		for _, dimension := range fact.Key.Dimensions {
 			role, ok := strings.CutPrefix(string(dimension.ID), "pv.dimension.")
-			if !ok || role != "system" && role != "inverter" && role != "phase" {
+			if !ok || role != "system" && role != "inverter" && role != "phase" && role != "string" {
 				continue
 			}
 			for _, candidate := range fact.Candidates {
 				// The row evaluation of the fact names its service this way.
 				id := "service." + *dimension.Value.Text + "." + string(dimension.ID)
-				path := publishedPath{*candidate.BindingID, *candidate.SourceEpochID, *candidate.DriverGeneration}
+				var path publishedPath
+				if derivation := candidate.Derivation; derivation != nil {
+					source := derivation.Inputs[0].SourcePaths[0]
+					path = publishedPath{source.BindingID, source.SourceEpochID, source.DriverGeneration}
+				} else {
+					path = publishedPath{*candidate.BindingID, *candidate.SourceEpochID, *candidate.DriverGeneration}
+				}
 				if prior, seen := paths[id]; seen && prior != path {
 					t.Fatalf("facts of %s have two paths: %+v and %+v", id, prior, path)
 				}
@@ -179,6 +186,181 @@ func TestAPollKeepsOneServicePerSubjectWhenTheChildIdentityReturns(t *testing.T)
 	}
 }
 
+// stringPowers returns the power candidate of each string of a snapshot and
+// checks that it is derived from current candidates of the same string.
+func stringPowers(t *testing.T, snapshot semreg.Snapshot) map[semreg.ResourceID]semreg.FactCandidate {
+	t.Helper()
+	revisions := map[semreg.CandidateID]semreg.Uint64{}
+	inputs := map[semreg.CandidateID]semreg.ResourceID{}
+	received := map[semreg.CandidateID]semreg.TimePoint{}
+	for _, fact := range snapshot.Facts {
+		for _, candidate := range fact.Candidates {
+			revisions[candidate.CandidateID] = candidate.Revision
+			received[candidate.CandidateID] = candidate.Times.ReceivedAt
+			if fact.Key.FactID == "pv.string.voltage" || fact.Key.FactID == "pv.string.current" {
+				inputs[candidate.CandidateID] = semreg.ResourceID(*fact.Key.Dimensions[0].Value.Text)
+			}
+		}
+	}
+	powers := map[semreg.ResourceID]semreg.FactCandidate{}
+	for _, fact := range snapshot.Facts {
+		if fact.Key.FactID != "pv.string.power" {
+			continue
+		}
+		subject := semreg.ResourceID(*fact.Key.Dimensions[0].Value.Text)
+		for _, candidate := range fact.Candidates {
+			if candidate.Derivation == nil || len(candidate.Derivation.Inputs) != 2 {
+				t.Fatalf("power without its two readings: %+v", candidate)
+			}
+			for _, input := range candidate.Derivation.Inputs {
+				if inputs[input.CandidateID] != subject || revisions[input.CandidateID] != input.CandidateRevision {
+					t.Fatalf("power of %s derives from %+v", subject, input)
+				}
+				if at := received[input.CandidateID]; !reflect.DeepEqual(candidate.Times.ReceivedAt, at) {
+					t.Fatalf("power of %s has the age %+v and its reading %+v", subject, candidate.Times.ReceivedAt, at)
+				}
+			}
+			powers[subject] = candidate
+		}
+	}
+	return powers
+}
+
+// retainedHuaweiChild is the reading of a child kept after a later read failed.
+func retainedHuaweiChild(t *testing.T, child huawei.ProviderChildObservation) huawei.ProviderChildObservation {
+	t.Helper()
+	groups := child.Reading.Groups()
+	for index := range groups {
+		groups[index].Retained = true
+	}
+	for _, profile := range huawei.SUN2000MonitoringProfiles() {
+		if profile.ID() != child.ProfileID {
+			continue
+		}
+		reading, err := profile.Decode(child.UnitID, groups)
+		if err != nil {
+			t.Fatal(err)
+		}
+		child.Reading, child.Evidence, child.Reason = reading, huawei.ProviderEvidenceStale, huawei.ProviderReasonChildTimeout
+		return child
+	}
+	t.Fatal("missing child profile")
+	return child
+}
+
+func TestTheStringsOfAHuaweiInverterReachTheHost(t *testing.T) {
+	for _, family := range []string{familySmartLogger, familySDongle} {
+		t.Run(family, func(t *testing.T) {
+			peer := startNativePeer(t, nil)
+			provider := &readingHuaweiProvider{cycle: huaweiDefaultsCycle(t, family, huawei.SUN2000M1MonitoringProfileID, 1)}
+			config := nativeHuaweiConfig(t, peer, 200*time.Millisecond)
+			config.Options = json.RawMessage(`{"label":"east","family":"` + family + `","units":[1],` + nativePacing(200*time.Millisecond) + `}`)
+			host := openNativeTestHost(t, t.TempDir(), config, func(instance semdriver.Instance) {
+				instance.(*huaweiInstance).provider = provider
+			})
+			snapshot := host.snapshot(t)
+			var inverter semreg.ResourceID
+			stringsOf := map[semreg.ResourceID]semreg.ResourceID{}
+			for _, resource := range snapshot.Resources {
+				switch resource.Kind {
+				case "resource.inverter":
+					inverter = resource.ResourceID
+				case "resource.pv_string":
+					stringsOf[resource.ResourceID] = *resource.Anchor.Parent
+				case "resource.dc_input":
+					t.Fatalf("a string published a DC input: %+v", resource)
+				}
+			}
+			// The gateway's relations are link claims the host keeps beside the snapshot.
+			cut, err := host.Cut(managedStepContext(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = cut.Close() }()
+			linked := 0
+			for _, link := range cut.Links {
+				if link.Key.Type.ID == "pv.relation.inverter_string" && link.Key.From.ID == inverter && stringsOf[link.Key.To.ID] == inverter {
+					linked++
+				}
+			}
+			if len(stringsOf) != 2 || linked != 2 {
+				t.Fatalf("%d strings and %d relations from the inverter: %+v", len(stringsOf), linked, cut.Links)
+			}
+			stated := 0
+			for _, relation := range snapshot.Relations {
+				if relation.Definition.ID == "pv.relation.inverter_string" && relation.State == semreg.LinkQualified &&
+					relation.BasisClass == semreg.RelationGateRule && relation.From == inverter && stringsOf[relation.To] == inverter {
+					stated++
+				}
+			}
+			if stated != 2 {
+				t.Fatalf("%d string relations in the snapshot: %+v", stated, snapshot.Relations)
+			}
+			if found := pvServices(t, snapshot); countDefinition(found, "pv.service.string") != 2 || countDefinition(found, "pv.capability.read.string") != 2 {
+				t.Fatalf("string services %v", found)
+			}
+			powers := stringPowers(t, snapshot)
+			values := map[semreg.Decimal]int{}
+			for _, power := range powers {
+				values[power.Value.Quantity.Number]++
+			}
+			if len(powers) != 2 || values[semreg.Decimal{Coefficient: "317696", Exponent10: -2}] != 1 || values[semreg.Decimal{Coefficient: "0"}] != 1 {
+				t.Fatalf("string powers %v", values)
+			}
+
+			current := provider.cycle.Children[0]
+			provider.set(func(p *readingHuaweiProvider) {
+				p.cycle.Children = []huawei.ProviderChildObservation{retainedHuaweiChild(t, current)}
+			})
+			ctx := managedStepContext(t)
+			awaitRetained := func(evaluated semreg.TimePoint) map[semreg.ResourceID]semreg.FactCandidate {
+				for {
+					retained := stringPowers(t, host.snapshot(t))
+					stale := len(retained) == 2
+					for _, power := range retained {
+						stale = stale && power.Quality.Freshness == semreg.FreshnessStale && power.Times.EvaluatedAt != evaluated
+					}
+					if stale {
+						return retained
+					}
+					select {
+					case <-ctx.Done():
+						t.Fatal("the retained reading was not published")
+					case <-time.After(10 * time.Millisecond):
+					}
+				}
+			}
+			// A retained power keeps the age and value of its readings across publications.
+			first := awaitRetained(semreg.TimePoint{})
+			var evaluated semreg.TimePoint
+			for _, power := range first {
+				evaluated = power.Times.EvaluatedAt
+			}
+			second := awaitRetained(evaluated)
+			for subject, power := range second {
+				if before := first[subject]; power.Times.ReceivedAt != before.Times.ReceivedAt || power.Value.Quantity.Number != powers[subject].Value.Quantity.Number {
+					t.Fatalf("retained power of %s took a new age or value: %+v, then %+v", subject, before.Times, power.Times)
+				}
+				if power.Quality.Availability != semreg.AvailabilityDegraded {
+					t.Fatalf("retained power of %s: %+v", subject, power.Quality)
+				}
+			}
+
+			provider.set(func(p *readingHuaweiProvider) {
+				p.cycle.Children = []huawei.ProviderChildObservation{{UnitID: 1, Evidence: huawei.ProviderEvidenceWithheld, Reason: huawei.ProviderReasonIdentityMismatch}}
+			})
+			awaitHuaweiStatus(t, host, func(status huaweiInstanceStatus) bool {
+				return len(status.Children) == 1 && status.Children[0].IdentityLinkState == semreg.LinkWithdrawn
+			})
+			for _, fact := range host.snapshot(t).Facts {
+				if strings.HasPrefix(string(fact.Key.FactID), "pv.string.") && len(fact.Candidates) != 0 {
+					t.Fatalf("a refused child keeps %+v", fact)
+				}
+			}
+		})
+	}
+}
+
 func TestBatteryPublishesOnePackReadCapability(t *testing.T) {
 	listener := mixedReplayListener(t)
 	script := catalogBatteryReplay(t, smartLoggerBatteryIdentityReplay())
@@ -249,5 +431,48 @@ func TestBatteryPublishesOnePackReadCapability(t *testing.T) {
 	// The storage unit, and the storage system whose maximum power words read 0 W.
 	if len(packs) != 2 || !packs[pack] {
 		t.Fatalf("pack services %+v for the unit facts on %+v", packs, pack)
+	}
+}
+
+// assertHuaweiStrings checks that the two present strings, and no DC input,
+// are components of the inverter of the child, each with its relation and read
+// capability.
+func assertHuaweiStrings(t *testing.T, session *gatewaySession, child string) {
+	t.Helper()
+	inverter := session.anchors.must(t, "resource.inverter", "", child+"#1")
+	present := session.slots("resource.pv_string")
+	slices.Sort(present)
+	if !slices.Equal(present, []string{"1", "3"}) || len(session.slots("resource.dc_input")) != 0 {
+		t.Fatalf("published strings %v and DC inputs %v, want strings 1 and 3 and no input", present, session.slots("resource.dc_input"))
+	}
+	linked := map[semreg.ResourceID]bool{}
+	for _, link := range session.links {
+		if link.Key.Type.ID == "pv.relation.inverter_string" && link.Key.From.ID == inverter {
+			linked[link.Key.To.ID] = true
+		}
+		if link.Key.Type.ID == "pv.relation.inverter_input" {
+			t.Fatalf("a string is linked as a DC input: %+v", link.Key)
+		}
+	}
+	reads := map[semreg.ServiceInstanceID]bool{}
+	for _, batch := range session.batches {
+		for _, capability := range batch.CapabilityUpserts {
+			if capability.Definition.ID == "pv.capability.read.string" {
+				reads[capability.ServiceInstance] = true
+			}
+		}
+	}
+	for _, index := range present {
+		id := session.anchors.must(t, "resource.pv_string", inverter, index)
+		if !linked[id] || !reads[semreg.ServiceInstanceID("service."+string(id)+".pv.dimension.string")] {
+			t.Fatalf("string %s: relation %t, read capabilities %v", index, linked[id], reads)
+		}
+	}
+	for key := range session.facts() {
+		for _, element := range []string{"pv.dc.voltage|", "pv.dc.current|", "pv.dc.power|"} {
+			if strings.HasPrefix(key, element) {
+				t.Fatalf("a string publishes the DC input fact %s", key)
+			}
+		}
 	}
 }

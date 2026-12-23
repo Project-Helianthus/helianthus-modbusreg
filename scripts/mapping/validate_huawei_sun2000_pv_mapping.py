@@ -57,6 +57,7 @@ MEASUREMENT_POINTS = {
     "input_power": "inverter_dc_side", "active_power": "inverter_ac_output",
     "device_status": "inverter_as_a_whole", "energy_accumulated": "inverter_ac_output_lifetime_counter",
     "energy_current_day": "inverter_ac_output_day_counter",
+    "pv_string_voltage": "inverter_string_connection", "pv_string_current": "inverter_string_connection",
 }
 FORBIDDEN_DERIVATIONS = ["serial_number", "esn", "vendor", "model", "firmware_or_version", "routed_unit_alone", "endpoint_address"]
 # Section 6.3: a pack class token and a profile identifier are interpretation selectors, so neither derives the home asset.
@@ -74,7 +75,7 @@ RESOURCE_ROLES = {
     "inverter": {"dimension": "pv.dimension.inverter", "source": ALLOCATED, "required": True},
     "inputs": {"dimension": "pv.dimension.input", "source": ALLOCATED, "required": True, "slots": 8},
     "phases": {"dimension": "pv.dimension.phase", "source": DRIVER_ALLOCATED, "required": False, "slots": 3},
-    "strings": {"dimension": "pv.dimension.string", "source": "not_allocated_until_a_string_scoped_catalog_row_publishes_a_string_fact", "required": False, "slots": 8},
+    "strings": {"dimension": "pv.dimension.string", "source": ALLOCATED, "required": True, "slots": 8},
 }
 IDENTITY_CONTRACT = {
     "asset_id": {"source": "gateway_allocated_asset_id", "required": True, "non_secret": True, "granularity": "one_home_asset_per_admitted_inverter_child_within_an_endpoint_instance", "forbidden_derivations": ASSET_FORBIDDEN},
@@ -89,6 +90,7 @@ STATED_RELATIONS = [
     ("relation.relays", "native_observation", "each_admitted_child_is_read_through_the_gateway_path_its_profile_names"),
     ("pv.relation.system_inverter", "gate_rule", "one_pv_system_per_admitted_inverter_child"),
     ("pv.relation.inverter_input", "gate_rule", "no_native_word_names_an_input"),
+    ("pv.relation.inverter_string", "gate_rule", "native_string_index_with_a_nonzero_voltage_or_current_word"),
     ("pv.relation.inverter_phase", "gate_rule", "phase_values_are_dimensions_of_the_inverter"),
 ]
 # Section 6.4: an inverter relayed by its gateway path and also seen directly.
@@ -100,7 +102,7 @@ SELECTORS = [
     {"selector": "class_token", "classification": "provenance", "evidence": ["graph:6.3:a_pack_class_is_never_an_anchor", "graph:6.3:selector_is_provenance_until_native_owner_states_otherwise"]},
 ]
 # Section 7.2: what withholds each pack relation the gate does not state, and the child kind of each withheld group.
-UNSTATED_BY = {"pv.relation.array_string": "catalog:no_relation_from_an_inverter_to_its_strings_and_no_array_statement", "pv.relation.inverter_array": "unsupported:array_or_string_topology", "pv.relation.inverter_phase": "unsupported:per_phase_values"}
+UNSTATED_BY = {"pv.relation.array_string": "unsupported:array_or_string_topology", "pv.relation.inverter_array": "unsupported:array_or_string_topology", "pv.relation.inverter_phase": "unsupported:per_phase_values"}
 WITHHELD_CHILDREN = {"battery": "resource.battery", "meter": "resource.meter"}
 UNSTATED_OUTCOME = "unknown_not_absent"
 # The family segment is a fixed gateway namespace, not a device observation.
@@ -136,12 +138,14 @@ READ_PLAN = {
     M1: [(32000, 16, "retained_no_facts"), (32016, 24, "consumed"), (*PHASE_GROUP, "consumed"), (*PHASE_GROUP_ALIGNED, PHASE_USE), (32106, 10, "consumed")],
 }
 REFUSED = {M3: [(32064, 32, 3), (37100, 38, 3)], M1: []}
-RUNTIME_REASONS = {"pv.reason.native_fact_unknown", "pv.reason.value_outside_pack_range", "pv.reason.state_code_not_observed", "pv.reason.power_group_refused"}
+RUNTIME_REASONS = {"pv.reason.native_fact_unknown", "pv.reason.value_outside_pack_range", "pv.reason.state_code_not_observed", "pv.reason.power_group_refused", "pv.reason.string_not_present"}
 UNSUPPORTED = ["per_phase_values", "array_or_string_topology", "tracker_pairing", "plant_or_site_aggregate", "planned_plant_groups", "derived_energy", "active_power_limit", "export_power_limit", "enable_disable", "write_operations", "acknowledgement", "readback", "retry", "control_routes"]
-STRING_NATIVES = ("pv_string_voltage", "pv_string_current")
-STRING_REASON = "pv.reason.string_reading_names_no_distinct_input"
-INPUT_RULE_MEMBERS = {"requested", "target", "dimension", "subject_kind", "measurement_point", "unit", "conversion"}
-REQUESTED = ["pv.ac.aggregate_active_power", "pv.dc.aggregate_power", "pv.energy.generated", "pv.energy.yield_day", "pv.status.operating"]
+# The pack element of each native string word, and the element of the power the gate computes from the two.
+STRING_ELEMENTS = {"pv_string_voltage": "pv.string.voltage", "pv_string_current": "pv.string.current"}
+STRING_POWER = "pv.string.power"
+STRING_ABSENT = "pv.reason.string_not_present"
+STRING_POWER_LOSS = [{"kind": "provenance", "source_items": [NATIVE_PREFIX + name for name in STRING_ELEMENTS], "description": "no native word states the power of a string; the gate computes it from the voltage and the current of one read", "reversible": False}]
+REQUESTED = ["pv.ac.aggregate_active_power", "pv.dc.aggregate_power", "pv.energy.generated", "pv.energy.yield_day", "pv.status.operating", "pv.string.current", "pv.string.power", "pv.string.voltage"]
 DOC_TOKENS = ("gateway-allocated", "operator label", "class token", "unknown, not absent", "section 15", "en-1", "per-asset configuration field is not required", "no binary floating point", "no derived energy", "unknown is never zero", "outbound_allowed=false", "one atomic cutover", "a published fact is proven only where its native register definition is proven")
 
 
@@ -153,6 +157,7 @@ class Catalog:
     """Element-catalog lookups for this gate: kinds, relations, facts, and the PV pack's dimensions and relations."""
 
     def __init__(self, document):
+        document = graph_rules.with_string_elements(document)
         self.document = document
         self.index = graph_rules.Index(document)
         self.dimensions, self.pack_relations = {}, []
@@ -160,7 +165,8 @@ class Catalog:
             ref = element["ref"]
             if element.get("disposition") != "member" or ref["owner"].get("pack") != PACK:
                 continue
-            if element["element_kind"] == "dimension":
+            # A qualifier dimension of a fact key names no resource.
+            if element["element_kind"] == "dimension" and "resource_kind" in element["attributes"]:
                 self.dimensions[ref["id"]] = element["attributes"]["resource_kind"]
             elif element["element_kind"] == "relation":
                 self.pack_relations.append(ref["id"])
@@ -231,7 +237,13 @@ def mutate(value, mutation):
 
 def pack_catalog():
     catalog = json.loads(PACK_CATALOG.read_text(encoding="utf-8"))["catalog"]["definitions"]
-    return {field["id"]: field for field in catalog["fields"]}, {rel["id"]: rel for rel in catalog["relations"]}, {dim["id"] for dim in catalog["fact_dimensions"]}
+    fields = {field["id"]: field for field in catalog["fields"]}
+    for name, (unit, _) in graph_rules.STRING_FACT_ROWS.items():
+        row = {"unit": unit, "dimension": "pv.dimension.string", "bounds": {"minimum": None, "maximum": None}}
+        if name in fields and {member: fields[name].get(member) for member in row} != row:
+            fail("string element")
+        fields.setdefault(name, {"id": name, **row})
+    return fields, {rel["id"]: rel for rel in catalog["relations"]}, {dim["id"] for dim in catalog["fact_dimensions"]}
 
 
 def decimal_of(number):
@@ -324,7 +336,7 @@ def expected_basis(resource, anchor_class):
 
 
 def expected_parent(kind, catalog):
-    """RES-2: a component's catalog parent; a string is a child of its inverter, whose relation the frozen catalog does not state."""
+    """RES-2: a component's catalog parent; a string can be part of an array or of its inverter, and this family states the inverter."""
     return catalog.role_kinds()["inverter"] if kind == catalog.role_kinds()["strings"] else catalog.parent(kind)
 
 
@@ -394,30 +406,35 @@ def check_conditional_relations(document, catalog):
 
 
 def expected_strings(catalog):
-    """Rule 14 and the string declaration: a string is a resource.pv_string on the string dimension, never a DC input; its voltage and
-    current are read per string, and its power is their product of the same read. No string element id is named: the frozen catalog
-    gives none, so each quantity is served in the modbusreg namespace until a string-scoped catalog row exists."""
+    """Rule 14 and the string declaration: a present string is a resource.pv_string below its inverter, never a DC input; its voltage and
+    current are read per string, and its power is their product of the same read."""
     kinds = catalog.role_kinds()
-    quantity = {"subject_kind": kinds["strings"], "dimension": "pv.dimension.string", "element": "modbusreg_namespace_until_a_string_scoped_catalog_row"}
+    quantity = {"subject_kind": kinds["strings"], "dimension": "pv.dimension.string"}
     return {
         "resource": {"kind": kinds["strings"], "dimension": "pv.dimension.string", "positions": "native_string_index_1_to_8", "parent_kind": kinds["inverter"],
-                     "parent_relation": {"outcome": UNSTATED_OUTCOME, "withheld_by": UNSTATED_BY["pv.relation.array_string"]}},
+                     "parent_relation": "pv.relation.inverter_string", "present_when": "voltage_and_current_words_with_at_least_one_nonzero"},
         "quantities": [
-            {"quantity": "string_voltage", "native_id": "pv_string_voltage", **quantity, "unit": "unit.volt"},
-            {"quantity": "string_current", "native_id": "pv_string_current", **quantity, "unit": "unit.ampere"},
-            {"quantity": "string_power", "native_id": "none", **quantity, "unit": "unit.watt", "transform": {"operation": "product", "operands": ["pv_string_voltage", "pv_string_current"], "scope": "same_read_and_index"}},
+            {"quantity": "string_voltage", "native_id": "pv_string_voltage", **quantity, "unit": "unit.volt", "element": STRING_ELEMENTS["pv_string_voltage"]},
+            {"quantity": "string_current", "native_id": "pv_string_current", **quantity, "unit": "unit.ampere", "element": STRING_ELEMENTS["pv_string_current"]},
+            {"quantity": "string_power", "native_id": "none", **quantity, "unit": "unit.watt", "element": STRING_POWER, "grade_ceiling": "hypothesis",
+             "transform": {"operation": "product", "operands": ["pv_string_voltage", "pv_string_current"], "scope": "same_read_and_index"},
+             "disposition": {"outcome": "transformed", "loss": STRING_POWER_LOSS}},
         ],
         "inputs": "resource.dc_input_stays_where_the_vendor_names_inputs",
     }
 
 
 def check_strings(document, catalog):
-    """The string declaration is exactly the one above and the string dimension is the catalog's string dimension. The native string words
-    stay on that declaration: each is native-only with the string reason and maps to no DC-input element."""
+    """The string declaration is exactly the one above, each of its elements has the string as its catalog subject, and each native
+    string word maps to its string element and never to a DC-input element."""
     if catalog.dimensions.get("pv.dimension.string") != catalog.role_kinds()["strings"] or document.get("strings") != expected_strings(catalog):
         fail("strings")
+    for quantity in document["strings"]["quantities"]:
+        subject = catalog.subject(quantity["element"])
+        if (subject.get("kind"), subject.get("dimension", {}).get("id")) != (quantity["subject_kind"], quantity["dimension"]):
+            fail("strings")
     for rule in document["field_rules"]:
-        if rule.get("native_id") in STRING_NATIVES and (rule["disposition"] != {"outcome": "native_only", "reason": STRING_REASON} or set(rule) & INPUT_RULE_MEMBERS):
+        if rule.get("native_id") in STRING_ELEMENTS and rule.get("target") != STRING_ELEMENTS[rule["native_id"]]:
             fail("strings")
 
 
@@ -505,7 +522,7 @@ def validate_contract(document, catalog=None):
     reasons = document.get("reasons", {})
     check_reasons(reasons)
     used, targets = check_field_rules(rules, fields, catalog, reasons)
-    if sorted(targets) != REQUESTED or document.get("projection", {}).get("requested_items") != [{"kind": "fact", "item_id": item} for item in REQUESTED]:
+    if sorted(targets + [STRING_POWER]) != REQUESTED or document.get("projection", {}).get("requested_items") != [{"kind": "fact", "item_id": item} for item in REQUESTED]:
         fail("requested items")
     if set(reasons) != used | RUNTIME_REASONS:
         fail("reason inventory")
@@ -784,12 +801,13 @@ def case_resources(identity, unit, lineage):
     """Section 6.3: one valid, distinct ResourceID per allocated role and none for a role that is not allocated; a phase slot is null until its native position is read."""
     resources = identity.get("resources") if isinstance(identity, dict) else None
     allocated = [role for role, spec in RESOURCE_ROLES.items() if spec["source"] == ALLOCATED]
-    if not isinstance(resources, dict) or set(resources) - {"phases"} != set(allocated) or not isinstance(resources["inputs"], list) or len(resources["inputs"]) != RESOURCE_ROLES["inputs"]["slots"]:
+    slotted = ("inputs", "strings")
+    if not isinstance(resources, dict) or set(resources) - {"phases"} != set(allocated) or any(not isinstance(resources[role], list) or len(resources[role]) != RESOURCE_ROLES[role]["slots"] for role in slotted):
         return None
     phases = resources.get("phases")
     if "phases" in resources and (not isinstance(phases, list) or len(phases) != RESOURCE_ROLES["phases"]["slots"]):
         return None
-    values = [resources[role] for role in allocated if role != "inputs"] + resources["inputs"] + [item for item in (phases or []) if item is not None]
+    values = [resources[role] for role in allocated if role not in slotted] + [item for role in slotted for item in resources[role]] + [item for item in (phases or []) if item is not None]
     if not all(valid_identity(item, unit) for item in values) or len(set(values)) != len(values) or set(values) & {item for item in lineage if isinstance(item, str)}:
         return None
     return resources
@@ -886,6 +904,7 @@ def project(case, contract):
                 hold(native_rows, item_reasons, rule, index, reason)
                 continue
             project_fact(rule, nid, n, index, fact, value, resources, roles, key_of, life, binding, source_id, published, sources, native_rows)
+    project_string_power(contract["strings"]["quantities"][2], facts, resources, published, sources)
     relations, records = graph_records(published, resources, contract, case.get("phases", []))
     published.sort(key=lambda item: (item["key"]["fact_id"], item["key"]["dimensions"][0]["value"]["text"]))
     dispositions = project_dispositions(contract, sources, item_reasons)
@@ -911,12 +930,38 @@ def fact_outcome(nid, rule, n, fact, facts, groups, catalog):
         return ("pv.reason.state_code_not_observed" if nid == "device_status" and answered else "pv.reason.native_fact_unknown"), None
     if nid == "device_status":
         return None, {"kind": "symbol", "symbol": {"namespace": rule["target"], "token": rule["symbols"][fact["state"]], "known": True}}
+    if nid in STRING_ELEMENTS and not string_present(facts, n):
+        return STRING_ABSENT, None
     raw = int(fact["value"]["coefficient"])
     number = convert(raw, fact["value"]["exponent10"], rule["conversion"])
     bounds = catalog[rule["target"]]["bounds"]
-    if decimal_of(bounds["minimum"]) <= decimal_of(number) <= decimal_of(bounds["maximum"]):
+    # The pack states no bound for a string quantity.
+    low, high = bounds["minimum"], bounds["maximum"]
+    if (low is None or decimal_of(low) <= decimal_of(number)) and (high is None or decimal_of(number) <= decimal_of(high)):
         return None, {"kind": "quantity", "quantity": {"number": number, "unit": rule["unit"]}}
     return "pv.reason.value_outside_pack_range", None
+
+
+def string_present(facts, n):
+    """A string is present when both its words have a value and one of them is nonzero; a zero pair is no membership."""
+    pair = [facts[(name, n)] for name in STRING_ELEMENTS]
+    return all(fact["availability"] == "VALUE" for fact in pair) and any(int(fact["value"]["coefficient"]) != 0 for fact in pair)
+
+
+def project_string_power(declared, facts, resources, published, sources):
+    """The power of each string whose voltage and current were both published, with the two facts it is computed from."""
+    by_key = {(item["key"]["fact_id"], item["key"]["dimensions"][0]["value"]["text"]): item for item in published}
+    for n, subject in enumerate(resources["strings"], 1):
+        operands = [by_key.get((element, subject)) for element in STRING_ELEMENTS.values()]
+        if None in operands:
+            continue
+        number = string_power(*(facts[(name, n)] for name in STRING_ELEMENTS))
+        voltage, current = operands
+        key = {**voltage["key"], "fact_id": declared["element"]}
+        published.append({**voltage, "key": key, "value": {"kind": "quantity", "quantity": {"number": number, "unit": declared["unit"]}},
+                          "evidence_grade": grade_min(grade_min(voltage["evidence_grade"], current["evidence_grade"]), declared["grade_ceiling"]),
+                          "derived_from": [voltage["key"], current["key"]]})
+        sources.setdefault(declared["element"], []).append(key)
 
 
 def project_fact(rule, nid, n, index, fact, value, resources, roles, key_of, life, binding, source_id, published, sources, native_rows):
@@ -939,15 +984,20 @@ def project_dispositions(contract, sources, item_reasons):
     dispositions = []
     for requested in contract["projection"]["requested_items"]:
         item_id = requested["item_id"]
-        rule = next(r for r in contract["field_rules"] if r.get("target") == item_id)
+        if item_id == STRING_POWER:
+            rule = contract["strings"]["quantities"][2]
+            natives, reasons = rule["transform"]["operands"], [STRING_ABSENT]
+        else:
+            rule = next(r for r in contract["field_rules"] if r.get("target") == item_id)
+            natives, reasons = [rule["native_id"]], item_reasons.get(item_id)
         keys = sorted(sources.get(item_id, []), key=lambda k: k["dimensions"][0]["value"]["text"])
         if keys:
             dispositions.append({"kind": "fact", "item_id": item_id, "outcome": rule["disposition"]["outcome"], "source_keys": keys, "loss": copy.deepcopy(rule["disposition"]["loss"])})
             continue
-        reason = item_reasons[item_id][0]
+        reason = reasons[0]
         spec = contract["reasons"][reason]
         dispositions.append({"kind": "fact", "item_id": item_id, "outcome": "withheld", "source_keys": [], "reason": reason,
-                             "loss": [{"kind": spec["loss_kind"], "source_items": [NATIVE_PREFIX + rule["native_id"]], "description": spec["description"], "reversible": spec["reversible"]}]})
+                             "loss": [{"kind": spec["loss_kind"], "source_items": [NATIVE_PREFIX + name for name in natives], "description": spec["description"], "reversible": spec["reversible"]}]})
     return dispositions
 
 
@@ -958,6 +1008,7 @@ def graph_records(published, resources, contract, phase_positions=()):
     inverter, system = resources["inverter"], resources["system"]
     pairs = [("pv.relation.system_inverter", system, inverter)] if subjects & {inverter, system} else []
     pairs += [("pv.relation.inverter_input", inverter, item) for item in resources["inputs"] if item in subjects]
+    pairs += [("pv.relation.inverter_string", inverter, item) for item in resources["strings"] if item in subjects]
     position_of = {resources["phases"][position - 1]: position for position in phase_positions}
     phases = [resources["phases"][position - 1] for position in sorted(phase_positions)]
     pairs += [("pv.relation.inverter_phase", inverter, item) for item in phases]
@@ -965,11 +1016,11 @@ def graph_records(published, resources, contract, phase_positions=()):
         pairs.append(("relation.relays", resources["logger"], inverter))
     relations = [{"definition": name, "from": start, "to": end, "basis_class": basis[name]} for name, start, end in sorted(pairs)]
     kinds = element_catalog().role_kinds()
-    kind_of = {resources[role]: kinds[role] for role in ("logger", "system", "inverter")} | {item: kinds["inputs"] for item in resources["inputs"]} | {item: kinds["phases"] for item in phases}
+    kind_of = {resources[role]: kinds[role] for role in ("logger", "system", "inverter")} | {item: kinds[role] for role in ("inputs", "strings") for item in resources[role]} | {item: kinds["phases"] for item in phases}
     named = subjects | {end for pair in pairs for end in pair[1:]}
     records = []
     for item in sorted(named):
-        record = {"resource_id": item, "kind": kind_of[item], "parent": inverter} if kind_of[item] in (kinds["inputs"], kinds["phases"]) else {"resource_id": item, "kind": kind_of[item]}
+        record = {"resource_id": item, "kind": kind_of[item], "parent": inverter} if kind_of[item] in (kinds["inputs"], kinds["phases"], kinds["strings"]) else {"resource_id": item, "kind": kind_of[item]}
         if item in position_of:
             record["native_position"] = position_of[item]
         records.append(record)
@@ -1127,7 +1178,7 @@ def graph_tables(contract):
         "## Relations": [[r["definition"], r["basis_class"], r["from_kind"], r["to_kind"], r["validity_scope"]["rule_scope"]] for r in graph["relations"]],
         "## Unknown, not absent": [[r["definition"], r["from_kind"], r["to_kind"], r["withheld_by"]] for r in contract["unstated_relations"]],
         "## Subjects and measurement points": [[r["native_id"], r["target"], r["subject_kind"], r["measurement_point"]] for r in contract["field_rules"] if r.get("target")],
-        "## Strings": [[q["quantity"], q["native_id"], q["subject_kind"], q["dimension"], q["unit"], "product of %s same read and index" % " and ".join(q["transform"]["operands"]) if q.get("transform") else "none"] for q in contract["strings"]["quantities"]],
+        "## Strings": [[q["quantity"], q["native_id"], q["element"], q["subject_kind"], q["dimension"], q["unit"], "product of %s same read and index" % " and ".join(q["transform"]["operands"]) if q.get("transform") else "none"] for q in contract["strings"]["quantities"]],
     }
 
 

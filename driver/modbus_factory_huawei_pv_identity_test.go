@@ -112,8 +112,9 @@ func TestManagedHuaweiPVChildIdentityLoss(t *testing.T) {
 		t.Helper()
 		assertFacts(snapshot, old, 0)
 		links := huaweiPVReplayLinks(snapshot, nil)
+		// The kernel removes an ended binding once nothing refers to it.
 		for id, before := range old {
-			if after := links[id]; after.State != semreg.LinkWithdrawn || after.Revision == before.Revision {
+			if after, held := links[id]; held && (after.State != semreg.LinkWithdrawn || after.Revision == before.Revision) {
 				t.Fatalf("binding %s did not advance to withdrawn: %+v", id, after)
 			}
 		}
@@ -139,8 +140,8 @@ func TestManagedHuaweiPVChildIdentityLoss(t *testing.T) {
 		run(huawei.ProviderCycleComplete, sibling, stale),
 	} {
 		assertWithdrawn(snapshot)
-		if len(snapshot.IdentityLinks) != len(initial.IdentityLinks) {
-			t.Fatal("incomplete or stale input created replacement bindings")
+		if created := huaweiPVReplayLinks(snapshot, huaweiPVReplayLinks(initial, nil)); len(created) != 0 {
+			t.Fatalf("incomplete or stale input created replacement bindings: %v", created)
 		}
 	}
 	restored := run(huawei.ProviderCycleComplete, sibling, victim)

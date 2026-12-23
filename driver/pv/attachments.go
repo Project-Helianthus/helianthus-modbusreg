@@ -13,6 +13,7 @@ const (
 	relInverterArray   semreg.DefinitionID = "pv.relation.inverter_array"
 	relInverterInput   semreg.DefinitionID = "pv.relation.inverter_input"
 	relInverterPhase   semreg.DefinitionID = "pv.relation.inverter_phase"
+	relInverterString  semreg.DefinitionID = "pv.relation.inverter_string"
 	relSystemInverter  semreg.DefinitionID = "pv.relation.system_inverter"
 	relStorageCoupling semreg.DefinitionID = "relation.storage_coupling"
 
@@ -87,15 +88,15 @@ func (p Publication) Relations(source semreg.SourceID, epoch semreg.SourceEpochI
 }
 
 // TopologyRelations returns the graph relations from the PV system of each
-// inverter to it, and from each inverter to its inputs and phases. Each is a
-// gate rule that ends with the binding of its inverter.
+// inverter to it, and from each inverter to its inputs, strings and phases.
+// Each is a gate rule that ends with the binding of its inverter.
 func (p Publication) TopologyRelations(source semreg.SourceID, epoch semreg.SourceEpochID, binding func(semreg.ResourceID) semreg.NativeBindingID) []semreg.RelationInstance {
 	return p.records("origin:pv-topology:", func(claim driver.LinkClaim, relation *semreg.RelationInstance) bool {
 		inverter := relation.From
 		switch claim.Key.Type {
 		case pvDef(relSystemInverter):
 			inverter = relation.To
-		case pvDef(relInverterInput), pvDef(relInverterPhase):
+		case pvDef(relInverterInput), pvDef(relInverterString), pvDef(relInverterPhase):
 		default:
 			return false
 		}

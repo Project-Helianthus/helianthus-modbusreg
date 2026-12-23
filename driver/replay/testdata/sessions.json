@@ -1140,6 +1140,51 @@
     ],
     "additions_regression_pins": [
       {
+        "field": "/publications/0/facts/1~1pv.string.power~1resource.pv_string:1",
+        "run": "full",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "46505",
+              "exponent10": -2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.string.power~1resource.pv_string:1",
+        "run": "full",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "46505",
+              "exponent10": -2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/2/facts/1~1pv.string.power~1resource.pv_string:1",
+        "run": "full",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "46505",
+              "exponent10": -2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
         "field": "/acquisitions/29",
         "new": {
           "after": 11,
@@ -4734,6 +4779,454 @@
       }
     ],
     "additions_regression_pins": [
+      {
+        "field": "/publications/0/facts/1~1pv.string.power~1resource.pv_string:1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "67408",
+              "exponent10": -2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/1~1pv.string.power~1resource.pv_string:6",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "563487",
+              "exponent10": -3
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/1~1pv.string.power~1resource.pv_string:2",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "0",
+              "exponent10": 0
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/1~1pv.string.power~1resource.pv_string:8",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "0",
+              "exponent10": 0
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/1~1pv.string.power~1resource.pv_string:7",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "675336",
+              "exponent10": -3
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/1~1pv.string.power~1resource.pv_string:3",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "6204",
+              "exponent10": -1
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/1~1pv.string.power~1resource.pv_string:5",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "611959",
+              "exponent10": -3
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/1~1pv.string.power~1resource.pv_string:4",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "58938",
+              "exponent10": -2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/2~1pv.string.power~1resource.pv_string:3",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "6893",
+              "exponent10": -1
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/2~1pv.string.power~1resource.pv_string:4",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "5429",
+              "exponent10": -1
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/2~1pv.string.power~1resource.pv_string:5",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "66926",
+              "exponent10": -2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/2~1pv.string.power~1resource.pv_string:2",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "596453",
+              "exponent10": -3
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/2~1pv.string.power~1resource.pv_string:6",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "55874",
+              "exponent10": -2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/2~1pv.string.power~1resource.pv_string:8",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "4268",
+              "exponent10": -1
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/2~1pv.string.power~1resource.pv_string:1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "621049",
+              "exponent10": -3
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/0/facts/2~1pv.string.power~1resource.pv_string:7",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "582",
+              "exponent10": 0
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.string.power~1resource.pv_string:1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "67408",
+              "exponent10": -2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.string.power~1resource.pv_string:6",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "563487",
+              "exponent10": -3
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.string.power~1resource.pv_string:2",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "0",
+              "exponent10": 0
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.string.power~1resource.pv_string:8",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "0",
+              "exponent10": 0
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.string.power~1resource.pv_string:7",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "675336",
+              "exponent10": -3
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.string.power~1resource.pv_string:3",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "6204",
+              "exponent10": -1
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.string.power~1resource.pv_string:5",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "611959",
+              "exponent10": -3
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/1~1pv.string.power~1resource.pv_string:4",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "58938",
+              "exponent10": -2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/2~1pv.string.power~1resource.pv_string:3",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "6893",
+              "exponent10": -1
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/2~1pv.string.power~1resource.pv_string:4",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "5429",
+              "exponent10": -1
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/2~1pv.string.power~1resource.pv_string:5",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "66926",
+              "exponent10": -2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/2~1pv.string.power~1resource.pv_string:2",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "596453",
+              "exponent10": -3
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/2~1pv.string.power~1resource.pv_string:6",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "55874",
+              "exponent10": -2
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/2~1pv.string.power~1resource.pv_string:8",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "4268",
+              "exponent10": -1
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/2~1pv.string.power~1resource.pv_string:1",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "621049",
+              "exponent10": -3
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
+      {
+        "field": "/publications/1/facts/2~1pv.string.power~1resource.pv_string:7",
+        "new": {
+          "kind": "quantity",
+          "quantity": {
+            "number": {
+              "coefficient": "582",
+              "exponent10": 0
+            },
+            "unit": "unit.watt"
+          }
+        },
+        "rule": "the power of a string is the product of its recorded voltage and current of one read"
+      },
       {
         "field": "/acquisitions/38",
         "new": {

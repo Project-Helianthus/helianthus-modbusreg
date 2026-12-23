@@ -19,12 +19,14 @@ const (
 	kindPhase     semreg.DefinitionID = "resource.phase"
 	kindLinePair  semreg.DefinitionID = "resource.line_pair"
 	kindInput     semreg.DefinitionID = "resource.dc_input"
+	kindString    semreg.DefinitionID = "resource.pv_string"
 	kindEquipment semreg.DefinitionID = "resource.equipment"
 
 	dimSystem   semreg.DefinitionID = "pv.dimension.system"
 	dimInverter semreg.DefinitionID = "pv.dimension.inverter"
 	dimPhase    semreg.DefinitionID = "pv.dimension.phase"
 	dimInput    semreg.DefinitionID = "pv.dimension.input"
+	dimString   semreg.DefinitionID = "pv.dimension.string"
 	dimLinePair semreg.DefinitionID = "infrastructure.dimension.line_pair"
 
 	unitWatt   semreg.DefinitionID = "unit.watt"
