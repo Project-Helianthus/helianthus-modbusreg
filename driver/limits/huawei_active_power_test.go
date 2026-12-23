@@ -397,6 +397,7 @@ func watts10000() *huawei.Watts {
 }
 
 func TestHuaweiActiveCapability(t *testing.T) {
+	t.Parallel()
 	link := listenActive(t, "", 5000)
 	_, family := openActive(t, link, []ActiveInverter{
 		{Unit: 1, Label: "bound", Card: "MA-V200", Path: "S-Dongle"},

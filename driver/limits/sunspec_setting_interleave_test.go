@@ -173,6 +173,7 @@ func invokeInterleaveSetting(t *testing.T, family *SunSpecStorage) driver.Operat
 }
 
 func TestSunSpecSettingUsesLaterPeriodicReadback(t *testing.T) {
+	t.Parallel()
 	requested := semreg.Decimal{Coefficient: "8", Exponent10: 3}
 	differentPoll := semreg.Decimal{Coefficient: "4", Exponent10: 3}
 	differentRead := semreg.Decimal{Coefficient: "0"}
@@ -198,6 +199,7 @@ func TestSunSpecSettingUsesLaterPeriodicReadback(t *testing.T) {
 		{"own-match/poll-differs-at-dispatch", "", 500, 0, differentPoll, requested, "protocol_ack", operation.OutcomeAcknowledgedUnverified, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			const end = interleaveControlHeader + 26
 			const rate = interleaveControlHeader + 13
 			const mode = interleaveControlHeader + 5

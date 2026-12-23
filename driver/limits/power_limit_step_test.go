@@ -119,6 +119,7 @@ func TestOffStepLimitSendsNothing(t *testing.T) {
 // The value stays on the step after the rating halves, so it is written at the
 // new rating, confirmed, and the route then states the new step.
 func TestLimitStillOnTheChangedStepIsConfirmed(t *testing.T) {
+	t.Parallel()
 	link := listenPair(t, "")
 	_, solar := openSunSpecPv(t, link)
 	link.peer.units[1][model121At+2] = 4000
@@ -146,6 +147,7 @@ func TestLimitStillOnTheChangedStepIsConfirmed(t *testing.T) {
 // Each change of the scale or the rating is found before the first write. The
 // owner sends nothing, states the current step, and accepts a value on it.
 func TestChangedStepIsRefusedThenRestated(t *testing.T) {
+	t.Parallel()
 	changes := []struct {
 		name                 string
 		rating, scale        uint16
@@ -201,6 +203,7 @@ func TestChangedStepIsRefusedThenRestated(t *testing.T) {
 // The registers read back as written while the rating changed after the write.
 // The limit in watts is another one now, which contradicts nothing written.
 func TestMatchingRegistersAreNeverAContradiction(t *testing.T) {
+	t.Parallel()
 	link := listenPair(t, "rating-after-write")
 	_, solar := openSunSpecPv(t, link)
 	done := setLimit(t, solar, pvDirect(solar.owners[0], watts("4", 3)))
