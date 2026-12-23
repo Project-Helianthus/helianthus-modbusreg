@@ -220,7 +220,7 @@ func tcpResource(namespace string, node tcpPublicationNode, origin semreg.Origin
 	switch node.Key.Kind {
 	case "resource.pv_system", "resource.pv_array", "resource.site", "resource.grid_connection", "resource.load":
 		anchor.Class = semreg.AnchorFunction
-	case "resource.phase", "resource.line_pair", "resource.dc_input":
+	case "resource.phase", "resource.line_pair", "resource.dc_input", "resource.pv_string":
 		anchor.Class, anchor.Parent = semreg.AnchorComponent, &node.Key.Anchor.Parent
 	}
 	bound := tcpBinding(namespace, *origin.SourceEpochID, generation, node.Ref.ID)

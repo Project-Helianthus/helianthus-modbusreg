@@ -448,13 +448,17 @@ func gatewayHuaweiFacts(t *testing.T, profile, child string) []gatewayFact {
 	anchors := newGatewayAnchors(t)
 	inverter := anchors.must(t, "resource.inverter", "", child+"#1")
 	system := anchors.must(t, "resource.pv_system", "", child)
-	first := anchors.must(t, "resource.dc_input", inverter, "1")
-	third := anchors.must(t, "resource.dc_input", inverter, "3")
+	first := anchors.must(t, "resource.pv_string", inverter, "1")
+	third := anchors.must(t, "resource.pv_string", inverter, "3")
+	// The power of a string is its two words of one read: 6205 and 512 are
+	// 620.5 V and 5.12 A, so 3176.96 W.
 	want := []gatewayFact{
-		{"pv.dc.voltage", "pv.dimension.input", first, "6205", -1, "unit.volt", gatewayHuawei},
-		{"pv.dc.current", "pv.dimension.input", first, "512", -2, "unit.ampere", gatewayHuawei},
-		{"pv.dc.voltage", "pv.dimension.input", third, "61", 1, "unit.volt", gatewayHuawei},
-		{"pv.dc.current", "pv.dimension.input", third, "0", 0, "unit.ampere", gatewayHuawei},
+		{"pv.string.voltage", "pv.dimension.string", first, "6205", -1, "unit.volt", gatewayHuawei},
+		{"pv.string.current", "pv.dimension.string", first, "512", -2, "unit.ampere", gatewayHuawei},
+		{"pv.string.power", "pv.dimension.string", first, "317696", -2, "unit.watt", gatewayHuawei},
+		{"pv.string.voltage", "pv.dimension.string", third, "61", 1, "unit.volt", gatewayHuawei},
+		{"pv.string.current", "pv.dimension.string", third, "0", 0, "unit.ampere", gatewayHuawei},
+		{"pv.string.power", "pv.dimension.string", third, "0", 0, "unit.watt", gatewayHuawei},
 		{"pv.energy.generated", "pv.dimension.system", system, "44424", 3, "unit.joule", gatewayHuawei},
 	}
 	if profile == huawei.SUN2000M3MonitoringProfileID {
@@ -480,9 +484,7 @@ func TestHuaweiDefaultsKeepTheGatewayPublication(t *testing.T) {
 			t.Run(family+" "+child, func(t *testing.T) {
 				session := startDefaultHuawei(t, family, endpoint.profile, endpoint.label, endpoint.unit, "")
 				assertGatewayFacts(t, session, gatewayHuaweiFacts(t, endpoint.profile, child))
-				if inputs := session.slots("resource.dc_input"); len(inputs) != 2 {
-					t.Fatalf("published DC inputs %v, want the two non-zero pairs", inputs)
-				}
+				assertHuaweiStrings(t, session, child)
 				if len(session.routes) != 0 {
 					t.Fatalf("a PV block the options did not hold declared %d setting routes", len(session.routes))
 				}

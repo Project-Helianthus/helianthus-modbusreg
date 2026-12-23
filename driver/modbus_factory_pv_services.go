@@ -20,14 +20,14 @@ type publishedPVService struct {
 	capability semreg.CapabilityInstance
 }
 
-// fillServices adds the service each system, inverter and phase fact names,
-// with its read capability on the binding of the fact.
+// fillServices adds the service each system, inverter, phase and string fact
+// names, with its read capability on the binding of the fact.
 func (g tcpPublicationGraph) fillServices(batch *semreg.PublicationBatch, stamp semreg.PublicationBatch, origin semreg.OriginRef) {
 	seen := make(map[string]bool)
 	for _, fact := range g.facts {
 		for _, dimension := range fact.candidate.Key.Dimensions {
 			role, ok := strings.CutPrefix(string(dimension.ID), pvDimensionPrefix)
-			if !ok || role != "system" && role != "inverter" && role != "phase" {
+			if !ok || role != "system" && role != "inverter" && role != "phase" && role != "string" {
 				continue
 			}
 			resource := fact.resource

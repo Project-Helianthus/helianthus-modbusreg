@@ -26,6 +26,7 @@ const (
 	onLinePair
 	onSystem
 	onInput
+	onString
 )
 
 // convert turns the unit of a native value into the unit of the element.
@@ -162,6 +163,17 @@ type huaweiState struct {
 	fault     bool
 }
 
+// The words of one string of a dongle-family child. The native index names a
+// string, not a DC input. Its power is the product of the two values of one
+// read, so it has an element and no native row.
+const (
+	huaweiStringVoltage = "pv_string_voltage"
+	huaweiStringCurrent = "pv_string_current"
+	huaweiStringPower   = "pv_string_power"
+)
+
+var stringPowerEl = pvEl("pv.string.power", dimString, unitWatt)
+
 // huaweiStates is the table of the registry's state dictionary names. A name
 // absent from it is published raw in the driver namespace with a named reason.
 var huaweiStates = map[string]huaweiState{
@@ -237,8 +249,8 @@ func buildHuaweiRows() map[string]row {
 		"energy_current_day":   {pvEl("pv.energy.yield_day", dimSystem, unitJoule), onSystem, "", "kWh", by(kwhToJoule)},
 		"energy_current_month": {pvEl("pv.energy.yield_month", dimSystem, unitJoule), onSystem, "", "kWh", by(kwhToJoule)},
 		"energy_current_year":  {pvEl("pv.energy.yield_year", dimSystem, unitJoule), onSystem, "", "kWh", by(kwhToJoule)},
-		"pv_string_voltage":    {pvEl("pv.dc.voltage", dimInput, unitVolt), onInput, "", "V", asIs},
-		"pv_string_current":    {pvEl("pv.dc.current", dimInput, unitAmpere), onInput, "", "A", asIs},
+		huaweiStringVoltage:    {pvEl("pv.string.voltage", dimString, unitVolt), onString, "", "V", asIs},
+		huaweiStringCurrent:    {pvEl("pv.string.current", dimString, unitAmpere), onString, "", "A", asIs},
 		huaweiMaxActivePower:   {nameplateEl, onInverter, "", "kW", by(kiloToBase)},
 		huaweiRatedPower:       {nameplateEl, onInverter, "", "kW", by(kiloToBase)},
 	}

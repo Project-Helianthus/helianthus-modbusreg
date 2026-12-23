@@ -129,10 +129,10 @@ credential, a class token or a profile identifier is never an anchor source.
 - The PV system is a function anchored by an operator label. This gate gives
   each admitted inverter child its own system.
 - A DC input is a component of its inverter at the native string index 1 to 8.
+  No native word names an input, so this gate publishes none.
 - A string is a component of its inverter at the native string index 1 to 8. It
-  is a string resource on the string dimension and never a DC input; the
-  frozen catalog states no relation from an inverter to its strings, so that
-  relation stays unknown, not absent, until the catalog states it.
+  is a string resource on the string dimension and never a DC input, and it is
+  tied to its inverter by `pv.relation.inverter_string`.
 - A phase is a component of its inverter at its native position. The kind is
   stated so that its anchor is fixed. The driver allocates each phase at its
   native position (one to three) when the power group is answered; a refused
@@ -150,6 +150,7 @@ The validity scope of every row is the two admitted profiles at version 1.0.0.
 | `relation.relays` | `native_observation` | `resource.equipment` | `resource.inverter` | `each_admitted_child_is_read_through_the_gateway_path_its_profile_names` |
 | `pv.relation.system_inverter` | `gate_rule` | `resource.pv_system` | `resource.inverter` | `one_pv_system_per_admitted_inverter_child` |
 | `pv.relation.inverter_input` | `gate_rule` | `resource.inverter` | `resource.dc_input` | `no_native_word_names_an_input` |
+| `pv.relation.inverter_string` | `gate_rule` | `resource.inverter` | `resource.pv_string` | `native_string_index_with_a_nonzero_voltage_or_current_word` |
 | `pv.relation.inverter_phase` | `gate_rule` | `resource.inverter` | `resource.phase` | `phase_values_are_dimensions_of_the_inverter` |
 
 - Each profile names the gateway path its reads go through, so the binding that
@@ -159,6 +160,9 @@ The validity scope of every row is the two admitted profiles at version 1.0.0.
 - The gate emits one system-to-inverter record when a system or inverter fact
   is published. An inverter-to-input record is published only for an input a
   native word names, and none is named.
+- One inverter-to-string record is published for each present string, from the
+  inverter to the string resource. A string is present when its voltage word and
+  its current word both have a value and at least one of them is nonzero.
 - The gate makes no absence statement. A zero string pair does not show that a
   string or an input is absent, and a withheld child is not absent.
 - The inverter-to-phase relation is a gate rule: phase components are allocated
@@ -192,7 +196,7 @@ relation is unknown, not absent. These relations stay unknown here.
 
 | Definition | From kind | To kind | Withheld by |
 | --- | --- | --- | --- |
-| `pv.relation.array_string` | `resource.pv_array` | `resource.pv_string` | `catalog:no_relation_from_an_inverter_to_its_strings_and_no_array_statement` |
+| `pv.relation.array_string` | `resource.pv_array` | `resource.pv_string` | `unsupported:array_or_string_topology` |
 | `pv.relation.inverter_array` | `resource.inverter` | `resource.pv_array` | `unsupported:array_or_string_topology` |
 | `relation.relays` | `resource.inverter` | `resource.battery` | `pv.reason.battery_outside_pv_family` |
 | `relation.relays` | `resource.inverter` | `resource.meter` | `pv.reason.meter_outside_pv_family` |
@@ -203,33 +207,54 @@ inverter's relay of a battery or a meter is neither stated nor denied.
 
 ## Strings
 
-Each string of the native string group is a `resource.pv_string` on
-`pv.dimension.string`, a component of its inverter at its native position. The
-string voltage and the string current are read per string. The string power is
-the product of the voltage and the current of the same read and the same
-index, so a voltage and a current of two reads never combine. The frozen
-catalog has no string-scoped element for these quantities, so each is served in
-the modbusreg namespace until a string-scoped catalog row exists; this gate
-names no element id for them. The native string words are therefore native-only
-on this declaration with `pv.reason.string_reading_names_no_distinct_input`:
-they publish no DC input fact, because the native index names a string and no
-word names a distinct input. The DC input resources stay where the vendor names
-inputs.
+Each present string of the native string group is a `resource.pv_string` on
+`pv.dimension.string`, a component of its inverter at its native position, tied
+to it by `pv.relation.inverter_string` as a gate rule. The pack's read service
+and read capability of a string are published with it.
 
-| Quantity | Native id | Subject kind | Dimension | Unit | Transform |
-| --- | --- | --- | --- | --- | --- |
-| `string_voltage` | `pv_string_voltage` | `resource.pv_string` | `pv.dimension.string` | `unit.volt` | none |
-| `string_current` | `pv_string_current` | `resource.pv_string` | `pv.dimension.string` | `unit.ampere` | none |
-| `string_power` | `none` | `resource.pv_string` | `pv.dimension.string` | `unit.watt` | product of pv_string_voltage and pv_string_current same read and index |
+The string voltage is `pv.string.voltage` and the string current is
+`pv.string.current`, each read per string with its own gain. The string power
+is `pv.string.power`: the product of the voltage and the current of the same
+read and the same index, so a voltage and a current of two reads never combine.
+No native word states it, so the published fact is marked derived, names the two
+facts it is computed from, keeps the age of their read and carries at most the
+grade Hypothesis. A retained read gives a retained power.
+
+A string is present when its voltage word and its current word both have a value
+and at least one of them is nonzero. Otherwise it publishes no resource, no
+voltage, no current and no power (`pv.reason.string_not_present`); the words
+stay native evidence, and nothing states that the string is absent. A missing or
+rejected word therefore gives no power.
+
+The pack states no bound for a string quantity, so a value is published as read,
+including a negative one. The catalog states the direction of the string current
+and the string power as not negative; the meaning of a negative string word is
+Unknown.
+
+No DC input fact is published from the string group, because the native index
+names a string and no word names a distinct input. The DC input resources stay
+where the vendor names inputs. The inverter's aggregate DC power is its own
+native word and is not the sum of its strings.
+
+| Quantity | Native id | Element | Subject kind | Dimension | Unit | Transform |
+| --- | --- | --- | --- | --- | --- | --- |
+| `string_voltage` | `pv_string_voltage` | `pv.string.voltage` | `resource.pv_string` | `pv.dimension.string` | `unit.volt` | none |
+| `string_current` | `pv_string_current` | `pv.string.current` | `resource.pv_string` | `pv.dimension.string` | `unit.ampere` | none |
+| `string_power` | `none` | `pv.string.power` | `resource.pv_string` | `pv.dimension.string` | `unit.watt` | product of pv_string_voltage and pv_string_current same read and index |
 
 ## Subjects and measurement points
 
 Under EN-1 each mapped field rule names its subject kind and its measurement
 point. The subject kind and the dimension are looked up in the
 [element catalog](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/de3a0b49535582ad51a0ec23011d3aebf9c04c76/api/v1/element-catalog-v1.json), not repeated by the validator.
+The string facts and the inverter-to-string relation are newer than the linked
+revision. The validator states the rows it reads for them and rejects a catalog
+revision that lists one of them with other attributes.
 
 | Native fact | Target fact | Subject kind | Measurement point |
 | --- | --- | --- | --- |
+| `pv_string_voltage` | `pv.string.voltage` | `resource.pv_string` | `inverter_string_connection` |
+| `pv_string_current` | `pv.string.current` | `resource.pv_string` | `inverter_string_connection` |
 | `input_power` | `pv.dc.aggregate_power` | `resource.inverter` | `inverter_dc_side` |
 | `active_power` | `pv.ac.aggregate_active_power` | `resource.inverter` | `inverter_ac_output` |
 | `device_status` | `pv.status.operating` | `resource.inverter` | `inverter_as_a_whole` |
@@ -265,6 +290,8 @@ offset.
 
 | Native fact | Native form | Target fact | SI unit and conversion | Dimension | Disposition | Loss | M3 grade | M1 grade |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `pv_string_voltage` | I16, V, gain 10 | `pv.string.voltage` | `unit.volt`, factor 1, offset 0 | `pv.dimension.string` | exact | none | Proven | Proven |
+| `pv_string_current` | I16, A, gain 100 | `pv.string.current` | `unit.ampere`, factor 1, offset 0 | `pv.dimension.string` | exact | none | Hypothesis | Proven |
 | `input_power` | I32, kW, gain 1000 | `pv.dc.aggregate_power` | `unit.watt`, factor 1000, offset 0 | `pv.dimension.inverter` | transformed | unit+provenance | Unknown | Proven |
 | `active_power` | I32, kW, gain 1000 | `pv.ac.aggregate_active_power` | `unit.watt`, factor 1000, offset 0 | `pv.dimension.inverter` | transformed | unit+provenance | Unknown | Proven |
 | `device_status` | U16, code | `pv.status.operating` | none | `pv.dimension.inverter` | transformed | symbol | Unknown | Hypothesis |
@@ -297,6 +324,7 @@ Rules, each with the grade of the contract row it restates:
    rounds.
 3. **Range.** The pack's bounds are exact decimals. A decoded value outside them
    is withheld with `pv.reason.value_outside_pack_range` and is never clamped.
+   The string quantities have no pack bound.
 4. **Sign.** Active power is published as the signed watt value, including a
    negative value. The native reference remains positive while producing, and
    the aggregation basis stays provenance. The input power has no stated sign,
@@ -307,11 +335,10 @@ Rules, each with the grade of the contract row it restates:
    it (Unknown) and the pack assumes none. They are never split into per-input
    or per-phase values.
 6. **String readings.** The profiles decode eight string slots. The native
-   index names a string and no native word names a distinct input, so a string
-   reading is native-only on the string declaration
-   (`pv.reason.string_reading_names_no_distinct_input`) and publishes no DC
-   input fact, whatever its value. The words stay native evidence, and an
-   all-zero pair does not show that a string or an input is absent.
+   index names a string and no native word names a distinct input, so a present
+   string publishes its voltage, current and derived power on the string and
+   nothing on a DC input. An all-zero pair publishes nothing and does not show
+   that a string or an input is absent.
 7. **Status symbol.** Only the observed grid-connected state has a symbol, and it
    is published as `pv.status.operating.generating` with a `symbol` loss that is
    not reversible. The contract grades its meaning for the family as a
@@ -345,8 +372,6 @@ names a reason that declares its loss.
 
 | Native item | Disposition | Reason | Loss kind | Kernel outcome |
 | --- | --- | --- | --- | --- |
-| `pv_string_voltage` | native_only | `pv.reason.string_reading_names_no_distinct_input` | capability | unrepresentable |
-| `pv_string_current` | native_only | `pv.reason.string_reading_names_no_distinct_input` | capability | unrepresentable |
 | `energy_current_hour` | withheld | `pv.reason.period_counter_time_domain_not_represented` | time | withheld |
 | `status_group_words` | native_only | `pv.reason.state_and_alarm_meanings_unknown` | symbol | unrepresentable |
 | `string_group_tail_words` | native_only | `pv.reason.no_defined_input_beyond_eighth` | capability | unrepresentable |
@@ -415,17 +440,18 @@ files use opaque identifiers and values only.
 
 | Vector | What it proves |
 | --- | --- |
-| `PV-POS-001-m1-baseline` | Two populated string slots stay on the string declaration and publish no input fact, and the observed status symbol, both powers and the counter publish with unit conversion and canonical decimals. |
-| `PV-POS-002-m3-baseline` | Eight populated string slots stay on the string declaration and the refused power group withholds power and status, while the accumulated counter is Proven. |
+| `PV-POS-001-m1-baseline` | Two populated string slots publish voltage, current and derived power below their inverter and no input fact, and the observed status symbol, both powers and the counter publish with unit conversion and canonical decimals. |
+| `PV-POS-002-m3-baseline` | Eight populated string slots are strings with voltage, current and power, and the refused power group withholds power and status, while the accumulated counter is Proven. |
 | `PV-POS-003-negative-active-power` | A negative active power is withheld and every other fact is published. |
 | `PV-POS-004-retained-energy-group` | A failed energy group keeps its last complete reading with its original observation, marked retained. |
 | `PV-POS-005-unobserved-status-code` | An unobserved status code stays unknown and publishes no symbol. |
 | `PV-POS-006-unobserved-unit-grade-cap` | A unit that was not read for monitoring carries Hypothesis and the gate keeps it. |
 | `PV-POS-007-grade-capped-at-contract-ceiling` | A grade above the contract's grade is capped at the ceiling; the day yield stays Hypothesis on the M3 profile. |
 | `PV-POS-008-input-power-out-of-range` | A negative input power is outside the pack bound and is withheld, not clamped. |
-| `PV-POS-009-all-inputs-zero` | Zero string pairs publish no input fact and create no input relation. |
+| `PV-POS-009-all-inputs-zero` | Zero string pairs publish no string, string fact, string power or string relation. |
 | `PV-POS-010-power-group-not-answered` | A power group that did not answer leaves the three power facts unknown and publishes the rest. |
 | `PV-POS-011-canonical-decimal` | A trailing zero moves into the exponent and a zero power has exponent zero. |
+| `PV-POS-012-string-with-an-unknown-word` | A string whose current word has no value publishes no voltage, current or power, while the other string publishes all three. |
 | `PV-NEG-001-emma-map0-not-admitted` | The MAP0 series has no documented profile and publishes nothing. |
 | `PV-NEG-002-unknown-profile` | A profile identifier that no exact pair admits selects nothing. |
 | `PV-NEG-003-ambiguous-selection` | An ambiguous selection has no winner and publishes nothing. |
@@ -466,7 +492,7 @@ files use opaque identifiers and values only.
 | Which native token identifies an inverter stably, and in which canonical form? | The native owner states the child key's stability and a scheme is listed for the family; the inverter anchor is then upgraded by supersession. | Unknown |
 | Does the gateway path relay each child as a native observation for both profiles? | The native owner's review states another scope, or names configuration as the basis. | Hypothesis |
 | Should the lifetime energy counter have the inverter as subject? | An inverter-subject energy definition in the PV pack; until then the counter stays on the one-inverter PV system. | Hypothesis |
-| Do the string slots map to the pack's input one to one? | A native word that names an input, or a ratings read that gives the string and tracker counts. | Hypothesis |
+| Which input or tracker does each string feed? | A native word that names an input, or a ratings read that gives the string and tracker counts. | Unknown |
 | Is an all-zero string pair an absent string? | A second operating point or a ratings read that shows a present input reading zero. | Hypothesis |
 | Does the observed grid-connected state mean generating? | An observation where that state reads zero active power while producing nothing, or a native statement of another meaning. | Hypothesis |
 | Why does the M3 series refuse the power group? | An operator-approved read of a value-aligned extent. | Unknown |
