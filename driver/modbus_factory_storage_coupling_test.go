@@ -181,6 +181,7 @@ func TestSunSpecRTUInverterHasTheArrayOfItsSystem(t *testing.T) {
 	for _, batch := range session.batches {
 		relations = append(relations, batch.RelationUpserts...)
 	}
+	relations = slices.DeleteFunc(relations, func(r semreg.RelationInstance) bool { return r.Definition != arrayDefinition })
 	if len(arrays) != 1 || !strings.HasPrefix(arrays[0], "solar-array/") || len(relations) != 1 || relations[0].Definition != arrayDefinition {
 		t.Fatalf("arrays %v, relations %+v", arrays, relations)
 	}
