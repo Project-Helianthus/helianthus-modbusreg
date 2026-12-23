@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"math"
 	"math/big"
 	"slices"
 	"strconv"
@@ -594,6 +595,11 @@ func huaweiChildReading(fact huawei.SUN2000Fact, place string) (huaweiReading, b
 	name := fact.Key[strings.LastIndex(fact.Key, ".")+1:]
 	indexed, ok := huaweiInverterPoints[name]
 	reading.key = pointKey{class: classInverter, name: place + name}
+	// The all-ones U32 word of a rating register is a register the inverter
+	// does not implement.
+	if (name == "rated_power" || name == "active_limit") && fact.Value.Coefficient == math.MaxUint32 {
+		reading.known = false
+	}
 	if indexed {
 		reading.key.channel = strconv.Itoa(fact.Index)
 	}

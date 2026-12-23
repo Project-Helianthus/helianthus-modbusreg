@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"math/big"
 	"net"
 	"slices"
@@ -616,6 +617,31 @@ func TestRetainedPointsOfHuaweiCycles(t *testing.T) {
 		}
 		if got := registry.read(t, "meter/p2.power_factor/"); !got.Absent {
 			t.Errorf("group %+v with %s holds %+v", test.evidence, test.value, got)
+		}
+	}
+}
+
+// A rating register that holds the all-ones U32 word is one the inverter does
+// not implement: its point holds no observation, also after an earlier value.
+func TestRetainedPointsOfAHuaweiRatingThatIsNotImplemented(t *testing.T) {
+	points, registry := testPoints(t)
+	cycle := func(word int64) huawei.ProviderCycle {
+		child := huawei.ProviderChildObservation{UnitID: 1}
+		for _, name := range []string{"rated_power", "active_limit"} {
+			child.Ratings = append(child.Ratings, huawei.SUN2000Fact{Key: "profile." + name, Unit: "kW",
+				Availability: huawei.FactValue, Value: huawei.Decimal{Coefficient: word, Exponent: -3}})
+		}
+		return huawei.ProviderCycle{CompletedAt: time.Now(), Children: []huawei.ProviderChildObservation{child}}
+	}
+	for _, word := range []int64{8000, math.MaxUint32} {
+		if err := points.holdHuawei(cycle(word), []uint8{1}); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"inverter/rated_power/", "inverter/active_limit/"} {
+			got := registry.read(t, key)
+			if absent := word == math.MaxUint32; got.Absent != absent || !absent && string(got.Encoded) != "8000" {
+				t.Errorf("%s of the word %d = %+v", key, word, got)
+			}
 		}
 	}
 }
