@@ -243,7 +243,7 @@ func TestRefusedOptionsAreARejectedConfiguration(t *testing.T) {
 		config semdriver.Config
 	}{
 		{"unknown family", edit(tcp, `{"label":"plant-east","family":"huawei.unknown"}`)},
-		{"sunspec unit", edit(tcp, `{"label":"plant-east","family":"sunspec","units":[2]}`)},
+		{"sunspec unit", edit(tcp, `{"label":"plant-east","family":"sunspec","units":[0]}`)},
 		{"growatt unit", edit(growattTestConfig(), `{"growatt_bms_rs485":{"unit_id":0}}`)},
 		{"protocol ii family", protocolIITestConfig("MIN")},
 		{"sunspec rtu unit", edit(sunSpecRTUTestConfig("/dev/synthetic-rs485"), `{"sunspec_rtu":{"unit_id":0}}`)},

@@ -14,8 +14,8 @@ import (
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
-// The failures of the last poll. They name the step only, because a transport
-// error text carries the endpoint.
+// The failures of the last poll of a Huawei or SunSpec instance. They name the
+// step only, because a transport error text carries the endpoint.
 const (
 	huaweiReconnectFailed   = "reconnect_failed"
 	huaweiRefreshFailed     = "refresh_failed"
@@ -173,6 +173,52 @@ func (i *huaweiInstance) registerNativeMethods(registry semdriver.NativeRegistry
 			return nil, err
 		}
 		status.PublishedResources = published
+		return status, nil
+	})
+}
+
+// sunSpecStatusRecord holds the failed step of each inverter unit in its last
+// poll. The poll writes it and native calls read it.
+type sunSpecStatusRecord struct {
+	mu       sync.Mutex
+	failures map[uint8]string
+}
+
+// record keeps the outcome of one unit. An empty step is a published unit.
+func (r *sunSpecStatusRecord) record(unit uint8, step string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failures == nil {
+		r.failures = make(map[uint8]string)
+	}
+	r.failures[unit] = step
+}
+
+type sunSpecUnitStatus struct {
+	Unit    uint8  `json:"unit"`
+	Failure string `json:"failure,omitempty"`
+}
+
+// sunSpecInstanceStatus names every inverter unit in the configured order.
+type sunSpecInstanceStatus struct {
+	Family string              `json:"family"`
+	Units  []sunSpecUnitStatus `json:"units"`
+}
+
+// registerInstanceStatus declares the status of an endpoint with several units.
+// One unit that fails leaves nothing else published that a status would tell
+// apart.
+func (i *sunSpecInstance) registerInstanceStatus(registry semdriver.NativeRegistry) error {
+	if len(i.config.options.Units) < 2 {
+		return nil
+	}
+	return registerRetainedStatus(registry, "read-instance-status", "modbus.sunspec.instance_status/v1", func(context.Context) (any, error) {
+		i.status.mu.Lock()
+		defer i.status.mu.Unlock()
+		status := sunSpecInstanceStatus{Family: i.config.options.Family}
+		for _, unit := range i.config.options.Units {
+			status.Units = append(status.Units, sunSpecUnitStatus{Unit: unit, Failure: i.status.failures[unit]})
+		}
 		return status, nil
 	})
 }

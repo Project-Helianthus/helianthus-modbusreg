@@ -162,6 +162,9 @@ func (i *sunSpecInstance) registerNativeMethods(registry semdriver.NativeRegistr
 	if err := i.access.registerRead(&i.calls, registry, i.config.tcp.DialTimeout); err != nil {
 		return err
 	}
+	if err := i.registerInstanceStatus(registry); err != nil {
+		return err
+	}
 	spec := semdriver.MethodSpec{Local: "read-profile-observation", Schema: "modbus.sunspec.observation.read/v1", Scope: "diagnostic"}
 	return registry.Method(registry.Root(), spec, func(_ context.Context, arg []byte) ([]byte, error) {
 		var input struct {

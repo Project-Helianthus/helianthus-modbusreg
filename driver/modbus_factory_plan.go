@@ -112,13 +112,10 @@ func planModbus(config semdriver.Config, options tcpOptions) (semdriver.Instance
 		// Both gateway configuration versions use the established SunSpec unit.
 		if resolved.options.Units == nil {
 			resolved.options.Units = []uint8{1}
-		} else if len(resolved.options.Units) != 1 || resolved.options.Units[0] != 1 {
-			return semdriver.InstancePlan{}, resolvedTCP{}, errors.New("the configured SunSpec endpoint uses unit 1")
+		} else if !sunSpecInverterUnits(resolved.options.Units) {
+			return semdriver.InstancePlan{}, resolvedTCP{}, errors.New("the configured SunSpec endpoint takes one or more different units from 1 to 247")
 		}
-		if storage := resolved.options.Storage; storage != nil && storage.formed {
-			storage.formedUnit = resolved.options.Units[0]
-		}
-		resolved.meterUnits, err = planSunSpecMeterUnits(resolved.options.Units[0], options.Meter)
+		resolved.meterUnits, err = planSunSpecMeterUnits(resolved.options.Units, options.Meter)
 		if err != nil {
 			return semdriver.InstancePlan{}, resolvedTCP{}, err
 		}

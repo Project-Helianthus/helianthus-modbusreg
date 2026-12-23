@@ -66,8 +66,10 @@ func coreDef(id semreg.DefinitionID) semreg.DefinitionRef {
 // LoggerSlot is the immutable link node slot of the logger that owns the link
 // equipment, reserved before any exchange; empty, the logger relation stays
 // unknown. The Huawei children are anchored on ChildSlot and the routed unit;
-// empty, on the instance key. Freshness applies to every value; when it is the
-// zero policy, each value takes the policy of its kind from FreshnessByKind.
+// empty, on the instance key. UnitSlot adds the unit to the identity slot of a
+// SunSpec device read on a unit other than 1, so that the units of one endpoint
+// keep separate devices. Freshness applies to every value; when it is the zero
+// policy, each value takes the policy of its kind from FreshnessByKind.
 type Config struct {
 	Installation string
 	Driver       driver.DriverKind
@@ -77,6 +79,7 @@ type Config struct {
 	Endpoint     string
 	LoggerSlot   string
 	ChildSlot    string
+	UnitSlot     bool
 	Freshness    semreg.FreshnessPolicy
 
 	FreshnessByKind FreshnessByKind

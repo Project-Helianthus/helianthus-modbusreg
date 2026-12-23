@@ -133,7 +133,7 @@ func TestSunSpecObservationsKeepTheNewest(t *testing.T) {
 		if _, err := instance.observations.find(&oldest); err != nil {
 			t.Fatalf("the first sample left before the limit: %v", err)
 		}
-		snapshot, err := instance.acquireSunSpec(managedStepContext(t))
+		snapshot, err := instance.acquireSunSpec(managedStepContext(t), 1)
 		if err != nil {
 			t.Fatal(err)
 		}

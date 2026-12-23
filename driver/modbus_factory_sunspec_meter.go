@@ -3,6 +3,7 @@ package driver
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
@@ -36,7 +37,7 @@ func (i *sunSpecInstance) publishSunSpecMeter(ctx context.Context, session *endp
 	template := tcpFactTemplate(stamp, reading, receipt)
 	publication, err := owner.Publish(meter.Input{SunSpec: []meter.SunSpecUnit{{Unit: unit, Snapshot: snapshot}}, Template: template})
 	if err != nil {
-		if unit != i.config.options.Units[0] {
+		if !slices.Contains(i.config.options.Units, unit) {
 			// A rejected external meter evaluation leaves its prior receipt in place.
 			return nil
 		}
