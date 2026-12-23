@@ -39,11 +39,11 @@ func TestManagedChargerRegistersTheQualifiedSetting(t *testing.T) {
 			t.Fatal(err)
 		}
 		next := awaitChargerReplay(t, managedStepContext(t), factory)
-		if len(next.cut.SettingRoutes) != 1 {
-			t.Fatalf("restart did not register the fresh setting route: %+v", next.cut.SettingRoutes)
+		if len(next.cut.SettingRoutes) != 2 {
+			t.Fatalf("restart did not register the fresh setting routes: %+v", next.cut.SettingRoutes)
 		}
 		before := next.endpoint.requests.Load()
-		if route := next.cut.SettingRoutes[0].Route; route.BindingID == prior.BindingID || route.SourceEpochID == prior.ExpectedSourceEpochID {
+		if route := settingRoute(t, next.cut, "evse.operation.set_allocated_current").Route; route.BindingID == prior.BindingID || route.SourceEpochID == prior.ExpectedSourceEpochID {
 			t.Fatalf("restart prior binding %s generation %s epoch %s, current route %+v", prior.BindingID, prior.ExpectedDriverGeneration, prior.ExpectedSourceEpochID, route)
 		}
 		result, err := next.start.session.ScopedOperations().Invoke(managedStepContext(t), prior)
@@ -95,8 +95,8 @@ func testManagedChargerHost(t *testing.T, state string, setting checkChargerRout
 	}
 	replay := awaitChargerReplay(t, ctx, factory)
 	if setting != nil {
-		if len(replay.cut.SettingRoutes) != 1 || string(replay.cut.SettingRoutes[0].Operation.ID) != "evse.operation.set_allocated_current" {
-			t.Fatalf("managed setting route missing: %+v", replay.cut.SettingRoutes)
+		if len(replay.cut.SettingRoutes) != 2 {
+			t.Fatalf("managed setting routes missing: %+v", replay.cut.SettingRoutes)
 		}
 		setting(host, factory, replay)
 	} else if len(replay.cut.SettingRoutes) != 0 {
@@ -241,7 +241,7 @@ func invokeChargerSetting(t *testing.T, ctx context.Context, session semdriver.S
 
 func chargerSettingRequest(t *testing.T, cut semdriver.SemanticCut, amps string) semdriver.OperationRequest {
 	t.Helper()
-	route := cut.SettingRoutes[0]
+	route := settingRoute(t, cut, "evse.operation.set_allocated_current")
 	for _, snapshot := range cut.Snapshots {
 		for _, capability := range snapshot.Capabilities {
 			if capability.InstanceID != route.Route.CapabilityInstance {
@@ -258,4 +258,15 @@ func chargerSettingRequest(t *testing.T, cut semdriver.SemanticCut, amps string)
 	}
 	t.Fatal("qualified capability missing")
 	return semdriver.OperationRequest{}
+}
+
+func settingRoute(t *testing.T, cut semdriver.SemanticCut, operationID semreg.DefinitionID) semdriver.SettingRoute {
+	t.Helper()
+	for _, route := range cut.SettingRoutes {
+		if route.Operation.ID == operationID {
+			return route
+		}
+	}
+	t.Fatalf("no setting route of %s: %+v", operationID, cut.SettingRoutes)
+	return semdriver.SettingRoute{}
 }

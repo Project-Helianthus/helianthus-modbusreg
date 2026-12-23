@@ -675,6 +675,10 @@ func TestHuaweiActiveRefusalsSendNothing(t *testing.T) {
 			if tc.want != "" && !hasPrefix(result.Reason, tc.want) {
 				t.Fatalf("%s reason %q", tc.name, result.Reason)
 			}
+			// Admission passes a fraction of a watt; the executor refuses it.
+			if tc.name == "fraction" && (result.CompoundExecution == nil || result.CompoundExecution.Steps[0].Reason != "unrepresentable") {
+				t.Fatalf("%s cause %+v", tc.name, result.CompoundExecution)
+			}
 		})
 	}
 	dispatch := activeDispatch(family, wattsArg("1", -1))

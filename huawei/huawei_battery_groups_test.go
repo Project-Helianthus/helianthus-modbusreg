@@ -3,6 +3,7 @@ package huawei
 import (
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -249,6 +250,78 @@ func TestHuaweiBatteryZeroAndSiteOnly(t *testing.T) {
 	}
 	if !found || session.Remaining() != 0 || len(session.Unexpected()) != 0 {
 		t.Fatalf("site-only loss or native request plan missing: %+v, unexpected %v", cycle.Loss, session.Unexpected())
+	}
+}
+
+// A zero word is a value only beside a running state of its own storage unit
+// that was read in the same cycle.
+func TestHuaweiBatteryZeroFollowsItsRunningState(t *testing.T) {
+	profile := catalogProfileByCard(t, "LB-C00")
+	// The words of pack 1 of unit 1 and pack 1 of unit 2 that are not zero.
+	const unitOnePack, unitTwoPack = 38229, 38355
+	decode := func(words map[uint16]uint16, cycle func(offset uint16) uint64) CatalogMonitoringReading {
+		var readings []SUN2000GroupReading
+		for _, extent := range batteryTestExtents {
+			group := SUN2000GroupReading{Offset: extent[0], Quantity: extent[1], Outcome: SUN2000GroupAnswered, Cycle: cycle(extent[0])}
+			for index := range extent[1] {
+				group.Words = append(group.Words, words[extent[0]+index])
+			}
+			readings = append(readings, group)
+		}
+		reading, err := profile.Decode(3, readings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reading
+	}
+	oneCycle := func(uint16) uint64 { return 5 }
+	// Unit 1: power, day counter, current. Unit 2: the same. System: limit,
+	// rated capacity. Packs: current of each pack 1, temperature of pack 2.
+	unitOne := []uint16{37001, 37015, 37021}
+	unitTwo := []uint16{37743, 37746, 37751}
+	system := []uint16{37046, 37758, 37765}
+	onePack, twoPack := []uint16{38236}, []uint16{38362}
+	absent := []uint16{38278, 38454}
+	all := [][]uint16{unitOne, unitTwo, system, onePack, twoPack, absent}
+	for _, tc := range []struct {
+		name   string
+		words  map[uint16]uint16
+		cycle  func(uint16) uint64
+		values [][]uint16
+	}{
+		{"all words zero", nil, oneCycle, nil},
+		{"unit 1 idle", map[uint16]uint16{37000: 1, unitOnePack: 606, unitTwoPack: 707}, oneCycle, [][]uint16{unitOne, system, onePack}},
+		{"unit 2 idle", map[uint16]uint16{37741: 1, unitOnePack: 606, unitTwoPack: 707}, oneCycle, [][]uint16{unitTwo, system, twoPack}},
+		{"both idle without pack words", map[uint16]uint16{37000: 1, 37741: 1}, oneCycle, [][]uint16{unitOne, unitTwo, system}},
+		{"both idle, a pack on unit 1 only", map[uint16]uint16{37000: 1, 37741: 1, unitOnePack: 606}, oneCycle, [][]uint16{unitOne, unitTwo, system, onePack}},
+		// The state is a kept group: only the power word beside it, in the
+		// same group, belongs to its cycle.
+		{"state from another cycle", map[uint16]uint16{37000: 1, unitOnePack: 606}, func(offset uint16) uint64 {
+			if offset == 37000 {
+				return 4
+			}
+			return 5
+		}, [][]uint16{{37001}}},
+		{"pack word from another cycle", map[uint16]uint16{37000: 1, unitOnePack: 606}, func(offset uint16) uint64 {
+			if offset == 38228 {
+				return 4
+			}
+			return 5
+		}, [][]uint16{unitOne, system}},
+	} {
+		reading := decode(tc.words, tc.cycle)
+		for _, offsets := range all {
+			for _, offset := range offsets {
+				want := slices.ContainsFunc(tc.values, func(values []uint16) bool { return slices.Contains(values, offset) })
+				fact, ok := reading.Fact("huawei.sun2000.lb-c00.storage."+strconv.Itoa(int(offset)), 0)
+				if !ok {
+					t.Fatalf("%s: no fact at %d", tc.name, offset)
+				}
+				if got := fact.Availability == FactValue; got != want || fact.Value.Coefficient != 0 {
+					t.Errorf("%s: offset %d value=%v, want %v: %+v", tc.name, offset, got, want, fact)
+				}
+			}
+		}
 	}
 }
 

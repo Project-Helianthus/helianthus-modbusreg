@@ -64,6 +64,7 @@ var (
 	ReadSession   = Capability{"evse.capability.read.session", "evse.service.session"}
 	ReadMeter     = Capability{"evse.capability.read.meter", "evse.service.meter"}
 	SetAllocated  = Capability{"evse.capability.set_allocated_current", "evse.service.connector"}
+	SetSupply     = Capability{"evse.capability.set_supply", "evse.service.evse"}
 )
 
 // Capabilities lists the read capabilities published for a charger.
@@ -200,8 +201,7 @@ func (p ChargerPublication) value(f Fact) semreg.Value {
 		tp := p.wall(f.Time)
 		return semreg.Value{Kind: semreg.ValueTime, Time: &tp}
 	case f.Symbol != "":
-		i := strings.LastIndex(f.Symbol, ".")
-		return semreg.Value{Kind: semreg.ValueSymbol, Symbol: &semreg.Symbol{Namespace: semreg.DefinitionID(f.Symbol[:i]), Token: f.Symbol[i+1:], Known: true}}
+		return symbolValue(f.Symbol)
 	}
 	// A nonzero coefficient has no trailing zero: each power of ten moves to the
 	// exponent without rounding, and zero stays at exponent zero.
@@ -232,6 +232,23 @@ func (p ChargerPublication) candidate(f Fact, evaluated At, revision uint64) sem
 			SourceID: &source, SourceEpochID: &epoch, BindingID: &binding, Evidence: []semreg.EvidenceRef{ev}},
 		Evidence: []semreg.EvidenceRef{ev}, Revision: p.uint64(revision),
 	}
+}
+
+// constraints are the values a capability states. The EVSE pack admits the
+// supply capability only with one observation of evse.status.supply, and the
+// capability is published before any readback: it states charging_enabled. The
+// state of the charger is the fact, never this constraint.
+func constraints(c Capability) []semreg.TypedField {
+	if c != SetSupply {
+		return []semreg.TypedField{}
+	}
+	value := symbolValue(SymbolSupplyChargingEnabled)
+	return []semreg.TypedField{{ID: ElementSupply, Value: value}}
+}
+
+func symbolValue(symbol string) semreg.Value {
+	i := strings.LastIndex(symbol, ".")
+	return semreg.Value{Kind: semreg.ValueSymbol, Symbol: &semreg.Symbol{Namespace: semreg.DefinitionID(symbol[:i]), Token: symbol[i+1:], Known: true}}
 }
 
 // versionToken turns a build label into the lower-case token a definition
@@ -292,7 +309,7 @@ func (p ChargerPublication) capability(c Capability, service semreg.ServiceInsta
 		InstanceID: semreg.CapabilityInstanceID(opaque("capability:tesla-wc3", p.scoped(c.Capability)...)),
 		AssetID:    p.Asset, ServiceInstance: service, Definition: defRef(c.Capability), BindingID: p.bindingID(), SourceEpochID: p.Epoch,
 		DriverGeneration: p.uint64(p.Generation), Qualification: semreg.QualificationQualified, Availability: semreg.AvailabilityAvailable,
-		Constraints:        []semreg.TypedField{},
+		Constraints:        constraints(c),
 		ActivationEvidence: []semreg.EvidenceRef{p.evidence("native.tesla.wc3.capability", string(p.Asset), string(c.Capability))},
 		Revision:           "1",
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
+	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/operation"
 )
 
@@ -24,8 +25,20 @@ func (w *Writer) release(ctx context.Context, guard operation.GuardClaims) Resul
 	if ctx == nil {
 		return refused(ReasonCancelled)
 	}
+	return w.releaseLocked(ctx, guard, nil, confirmNone)
+}
+
+// releaseLocked is the release for a caller that holds the lifecycle lock. A
+// minimum current must not be above the current that is sent. On a documented
+// build that current is read in the reservation of the t25, so only a minimum
+// up to the floor, which every station maximum that can be sent reaches, is
+// known to be satisfied.
+func (w *Writer) releaseLocked(ctx context.Context, guard operation.GuardClaims, minimum *semreg.Quantity, confirm confirmation) Result {
 	if reason := w.admit(ctx, guard); reason != "" {
 		return Result{Level: LevelFailedNoContact, Reason: reason, Release: true}
+	}
+	if w.acq.UsesDocumentedProvisionalReadback() && above(minimum, FloorAmps) {
+		return Result{Level: LevelFailedNoContact, Reason: ReasonMinimumUnbounded, Release: true}
 	}
 	configured, pre := tesla.ProvisionalCurrentAtInstallationMaximum, Result{}
 	if !w.acq.UsesDocumentedProvisionalReadback() {
@@ -34,10 +47,15 @@ func (w *Writer) release(ctx context.Context, guard operation.GuardClaims) Resul
 			return pre
 		}
 	}
-	r := w.send(ctx, guard, tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: configured, LimitTimeoutSeconds: LimitTimeoutSeconds}, configured, pre, false)
+	if !w.acq.UsesDocumentedProvisionalReadback() && above(minimum, configured) {
+		pre.Level, pre.Reason, pre.Release = LevelFailedNoContact, ReasonMinimumCurrent, true
+		return pre
+	}
+	r := w.send(ctx, guard, tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: configured, LimitTimeoutSeconds: LimitTimeoutSeconds}, configured, pre, confirm)
 	r.Release = true
 	if r.LimitRequestSent() {
 		w.disarm()
+		w.replaceEnd(r)
 	}
 	return r
 }

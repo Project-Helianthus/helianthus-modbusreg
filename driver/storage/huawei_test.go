@@ -570,3 +570,74 @@ func TestHuaweiSystemWordsAreNotFactsOfAStorageUnit(t *testing.T) {
 		t.Errorf("voltage facts on %d subjects, want both units and their two packs", len(units))
 	}
 }
+
+// An idle unit with no power and no current reads 0 for both, and for its day
+// counters; a charge power published before is replaced with the receipt of the
+// read that found 0.
+func TestHuaweiIdleUnitPublishesZeroPowerCurrentAndDayCounters(t *testing.T) {
+	s := newSession("asset:inverter-a", "source-a", "epoch-1", 1)
+	p := newPublisher(t, huaweiConfig(), s, nil)
+	// The common words charge with 1500 W; the day counters are not zero.
+	charging := withWords(map[uint16]uint16{37016: 250, 37018: 120})
+	publishHuawei(t, p, HuaweiObservation{Children: []HuaweiChild{childOf(t, "LB-C00", 1, charging)}, Receipt: receipt(1)})
+	if co, e, _ := quantityOf(t, only(t, s.k, "storage.pack.power")); co != "15" || e != 2 {
+		t.Fatalf("charge power %se%d", co, e)
+	}
+	before := only(t, s.k, "storage.pack.power").Times.ReceivedAt
+
+	idle := withWords(map[uint16]uint16{37000: 1, 37002: 0, 37015: 0, 37016: 0, 37017: 0, 37018: 0, 37021: 0})
+	publishHuawei(t, p, HuaweiObservation{Children: []HuaweiChild{childOf(t, "LB-C00", 1, idle)}, Receipt: receipt(2)})
+	unit := string(packResource("battery-a", "unit-1"))
+	power := only(t, s.k, "storage.pack.power")
+	if co, _, u := quantityOf(t, power); co != "0" || u != unitWatt || *power.Key.Dimensions[0].Value.Text != unit {
+		t.Fatalf("idle power %s %s on %s", co, u, *power.Key.Dimensions[0].Value.Text)
+	}
+	if power.Times.ReceivedAt == before {
+		t.Fatal("the zero power kept the receipt of the charging read")
+	}
+	var current bool
+	for _, c := range factsOf(s.k, "storage.pack.current") {
+		if *c.Key.Dimensions[0].Value.Text != unit {
+			continue
+		}
+		current = true
+		if co, _, u := quantityOf(t, c); co != "0" || u != unitAmpere || c.Times.ReceivedAt != power.Times.ReceivedAt {
+			t.Fatalf("idle current %s %s", co, u)
+		}
+	}
+	if !current {
+		t.Fatal("no current on the unit")
+	}
+	// The day counters have no element; they are members of the namespace.
+	found := map[string]bool{}
+	for _, m := range p.Members() {
+		if local := string(m.Key.Local); local == "storage_37015" || local == "storage_37017" {
+			found[local] = true
+			if m.Native.Value.Coefficient != "0" || m.Native.Unit != "kWh" {
+				t.Errorf("%s = %s %s", local, m.Native.Value.Coefficient, m.Native.Unit)
+			}
+		}
+	}
+	if len(found) != 2 {
+		t.Fatalf("day counters %v", found)
+	}
+}
+
+// Unit 2 reads its zeros from its own running state: with unit 1 running and
+// unit 2 offline it publishes nothing, and with both reversed only unit 2 does.
+func TestHuaweiZeroPowerFollowsTheRunningStateOfItsOwnUnit(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		one, two uint16
+		slot     string
+	}{{"unit 1", 1, 0, "unit-1"}, {"unit 2", 0, 1, "unit-2"}} {
+		s := newSession("asset:inverter-a", "source-a", "epoch-1", 1)
+		p := newPublisher(t, huaweiConfig(), s, nil)
+		words := withWords(map[uint16]uint16{37000: c.one, 37002: 0, 37741: c.two})
+		publishHuawei(t, p, HuaweiObservation{Children: []HuaweiChild{childOf(t, "LB-C00", 1, words)}, Receipt: receipt(1)})
+		power := only(t, s.k, "storage.pack.power")
+		if co, _, _ := quantityOf(t, power); co != "0" || *power.Key.Dimensions[0].Value.Text != string(packResource("battery-a", c.slot)) {
+			t.Errorf("%s: power %s on %s", c.name, co, *power.Key.Dimensions[0].Value.Text)
+		}
+	}
+}

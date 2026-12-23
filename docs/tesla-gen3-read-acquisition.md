@@ -148,6 +148,41 @@ On 26.34.0 the returned timeout is remaining time, so a smaller present
 value is not a mismatch; expiry returns to the hardware default. Current-limit
 behavior on 26.42.0 is not specified (TEDAPI Specification §7.1).
 
+## Supply operation
+
+A build with a setter offers two operations on the charger:
+`evse.operation.set_allocated_current` on the connector and
+`evse.operation.set_supply` on the charger. They share one request in force. A
+build without a setter offers neither.
+
+| `evse.operation.set_supply` | Native request |
+| --- | --- |
+| `disabled` | the pause |
+| `charging_enabled` with `evse.limit.allocated_current` | a set of this current, rounded down to whole amperes |
+| `charging_enabled` without a current | the release |
+
+`disabled` takes no parameter. A rounded current below 6 A or above the
+configured current is refused before the set. `evse.limit.minimum_charge_current`
+is satisfied when it is not above the current that is sent and refused
+otherwise. On 26.34.0 and 26.42.0 the station maximum is read only with the
+send, so a release accepts a minimum of at most 6 A. `discharging_enabled`,
+`evse.limit.discharging_enabled_until` and
+`evse.limit.maximum_discharge_current` are refused with a reason that names
+them.
+
+`evse.limit.charging_enabled_until` is a UTC time after the present one. At
+that time the writer ends the renewal and sends the pause, which is then renewed
+like any pause; while no t25 is handed to the station it tries again every
+second. A later request of either operation that sends a t25 replaces the end
+time, except one that the station rejects. The end time is not kept across a
+restart of the host; the native timeout of 900 seconds then ends the limit.
+
+The reader publishes `evse.status.supply` on the charger: `disabled` while the
+charger inhibits charging, and `charging_enabled` once the readback of a set
+reports no pause. A later readback without a pause keeps that value. The
+capability of the operation carries `charging_enabled` as its one constraint,
+as the pack requires, also before any such observation.
+
 The result keeps intent, encoded values, the bound and the native phase
 receipts separately. A successful set reply does not confirm applied current.
 Only correlated readback in the same generation contributes to `match`,
