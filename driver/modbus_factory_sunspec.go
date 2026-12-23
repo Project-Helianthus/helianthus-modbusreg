@@ -273,6 +273,12 @@ func (i *sunSpecInstance) formedSunSpecSnapshot(snapshot sunspec.ChainSnapshot) 
 	return i.replaySunSpecSettings(snapshot, slices.Compact(models))
 }
 
+func hasSeries100Inverter(snapshot sunspec.ChainSnapshot) bool {
+	return slices.ContainsFunc([]uint16{101, 102, 103, 111, 112, 113}, func(model uint16) bool {
+		return len(snapshot.ByModelID(model)) != 0
+	})
+}
+
 func makeSunSpecStoragePublisher(session semdriver.Session, identity semdriver.ResourceIdentity, stamp semreg.PublicationBatch, options *sunSpecStorageOptions) (*storage.Publisher, error) {
 	scope := identity.Scope()
 	segments := make([]storage.SunSpecStorage, len(options.Segments))
@@ -312,8 +318,10 @@ func (i *sunSpecInstance) publishSunSpec(ctx context.Context, session *endpointP
 		return err
 	}
 	// An inverter of the 700 series alone has its PV values in that series only.
+	// Beside a 100 series model, admitted or not, model 701 would state a
+	// second value for the same element.
 	inverterChain := snapshot
-	if !pv.HasStandardSunSpecPVSource(snapshot) {
+	if !hasSeries100Inverter(snapshot) {
 		inverterChain = decoded
 	}
 	var attached []pv.Attachment

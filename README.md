@@ -258,7 +258,7 @@ Common model is coupled to it. No storage setting owner starts. A meter has no
 role and no grid connection. A meter on another unit needs the `meter` block.
 
 With no `sunspec_models`, the reads of the chain are also decoded under the 700
-and 800 series, without a further request. A device without a 100 series
+and 800 series, without a further request. A chain without a 100 series
 inverter model then publishes its model 701 inverter. A declared model list
 decides what is decoded.
 

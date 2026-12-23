@@ -237,6 +237,80 @@ func TestSunSpecAddressOnlyPublishesASeries700Chain(t *testing.T) {
 	assertNoSettingOwner(t, session)
 }
 
+// Model 701 beside a 100 series model states no second inverter value, when the
+// vendor profile alone admits the 100 series model and when a reading leaves it
+// unqualified.
+func TestSunSpecAddressOnlyKeepsOneInverterPowerBesideModel701(t *testing.T) {
+	registry, err := sunspec.NewStandardSunSpecDecoderRegistry(sunspec.ModelsRevisionV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cabinet, _, ok := registry.FixedPointLayout(sunspec.DecoderKey{ModelID: 103, ModelLength: 50,
+		SchemaRevision: sunspec.ModelsRevisionV1}, "inverter.temperature.cabinet")
+	if !ok {
+		t.Fatal("fixture cabinet temperature has no offset")
+	}
+	temperature := 121 + int(cabinet.WordOffset)
+	const power = semreg.DefinitionID("pv.ac.aggregate_active_power")
+	powers := func(session *gatewaySession) map[semreg.CandidateID]string {
+		out := map[semreg.CandidateID]string{}
+		for _, batch := range session.batches {
+			for _, fact := range batch.FactUpserts {
+				if fact.Key.FactID == power {
+					number := fact.Value.Quantity.Number
+					out[fact.CandidateID] = fmt.Sprintf("%se%d", number.Coefficient, number.Exponent10)
+				}
+			}
+		}
+		return out
+	}
+	assertOnlyModel103 := func(t *testing.T, session *gatewaySession) {
+		t.Helper()
+		got := powers(session)
+		if len(got) != 1 {
+			t.Fatalf("inverter power candidates %v, want the one of model 103", got)
+		}
+		for _, value := range got {
+			if value != "25e2" {
+				t.Fatalf("inverter power %s, want 25e2 of model 103", value)
+			}
+		}
+	}
+	image := func(t *testing.T) []uint16 {
+		return withModels(addressImage(t), managedDERPowerImage(t)[70:225])
+	}
+
+	t.Run("admitted by the vendor profile alone", func(t *testing.T) {
+		words := image(t)
+		setSunSpecText(words, 4, 16, "Fronius")
+		words[temperature] = 0x8000
+		session, _ := startSunSpecImage(t, addressOnlySunSpec, words)
+		assertOnlyModel103(t, session)
+	})
+
+	t.Run("unqualified for one reading", func(t *testing.T) {
+		words := image(t)
+		requests := new(atomic.Int32)
+		transport := serveDefaultPeer(t, func(peer net.Conn) { serveSunSpecRegisters(peer, words, requests) })
+		instance := constructDefault(t, new(Factory), semdriver.Config{Instance: "solar-east", Enabled: true, Transport: transport,
+			Options: json.RawMessage(`{"label":"east","family":"sunspec",` + nativePacing(time.Hour) + `}`)})
+		session := newGatewaySession(t, "solar-east")
+		startDefaultInstance(t, instance, session)
+		assertOnlyModel103(t, session)
+		// The peer reads the image only while it answers, and the cycle is an hour.
+		good := words[temperature]
+		for _, word := range []uint16{0x8000, good} {
+			words[temperature] = word
+			before := requests.Load()
+			instance.(*sunSpecInstance).refresh(managedStepContext(t))
+			if requests.Load() == before {
+				t.Fatal("the refresh read nothing")
+			}
+			assertOnlyModel103(t, session)
+		}
+	})
+}
+
 func TestSunSpecAddressOnlyCouplesEachBatteryToItsOwnInverter(t *testing.T) {
 	first := addressImage(t)
 	// The second device repeats the Common and inverter models of the first and
