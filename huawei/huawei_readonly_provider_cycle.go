@@ -853,6 +853,7 @@ func (r *huaweiCycleRun) childObservation(child *huaweiChildState, state Provide
 		out.IdentifiedGeneration = child.identifiedGeneration
 	}
 	if state != ProviderEvidenceWithheld && child.reading.ProfileID() != "" && child.identity != nil {
+		out.Ratings = child.ratingFacts(r.cycle, current)
 		if r.core.path == ProviderPathSmartLogger {
 			for _, loss := range huaweiChildProfileLoss(child.identity.profile) {
 				loss.HasUnit, loss.UnitID = true, child.unit

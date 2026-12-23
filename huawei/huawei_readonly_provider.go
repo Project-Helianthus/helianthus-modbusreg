@@ -528,12 +528,17 @@ type ProviderChildObservation struct {
 	Reading SUN2000MonitoringReading
 	Groups  []ProviderGroupEvidence
 	Fenced  *ProviderFencedReading
+	// Ratings holds the rating registers that the monitoring plan does not
+	// read: they are read when the child is admitted, and each fact keeps the
+	// cycle of that read.
+	Ratings []SUN2000Fact `json:",omitempty"`
 }
 
 func (c ProviderChildObservation) clone() ProviderChildObservation {
 	c.Groups = append([]ProviderGroupEvidence(nil), c.Groups...)
 	c.Fenced = c.Fenced.clone()
 	c.Catalog = huaweiCloneCatalogDecision(c.Catalog)
+	c.Ratings = slices.Clone(c.Ratings)
 	return c
 }
 
@@ -763,6 +768,8 @@ type huaweiChildState struct {
 	catalog  *SUN2000CatalogDecision
 	emmaPlan *huaweiEMMAChildPlan
 	meter    huaweiMeterState
+	// ratings holds the answered rating registers of the bound identity.
+	ratings []SUN2000Fact
 }
 
 func (c *huaweiChildState) clone() *huaweiChildState {
@@ -781,6 +788,7 @@ func (c *huaweiChildState) clone() *huaweiChildState {
 		copied.refused[key] = value
 	}
 	copied.fenced = c.fenced.clone()
+	copied.ratings = slices.Clone(c.ratings)
 	return &copied
 }
 
@@ -798,6 +806,7 @@ func (c *huaweiChildState) fence() {
 	}
 	c.reading = SUN2000MonitoringReading{}
 	c.meter = huaweiMeterState{}
+	c.ratings = nil
 	c.groups = map[uint16]huaweiGroupMeta{}
 	c.failures, c.skipUntil = 0, 0
 }

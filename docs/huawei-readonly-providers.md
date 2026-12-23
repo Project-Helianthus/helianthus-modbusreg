@@ -168,6 +168,18 @@ later cycle only for a child that a failed read left unadmitted. A cycle with
 the guard held reads no identity word of an admitted child, so the admission
 adds three reads per child, besides the model read, at admission only.
 
+The M3 and M1 series groups hold no rating register. Once such a child is
+admitted, the provider reads the maximum active power (FC03 30075/2) and then
+the rated power (30073/2), each a U32 in kW with a gain of 1000, in the same
+cycle and before the first group. `ProviderChildObservation.Ratings` carries
+each answered register as one fact with the cycle of its read; later cycles
+keep it without reading again, and mark it retained when the child answers no
+group. The two reads admit nothing: an exception leaves that register without a
+value, a failed read ends the rating reads of that admission and keeps an
+earlier value of the same identity, a register refused with exception 3 is not
+sent again, and a changed identity takes no rating along. A catalogue read plan
+holds the registers, so its children read them with their groups.
+
 | Admission | Child | Recorded |
 | --- | --- | --- |
 | the decision selects the row of the path's family | admitted: its groups are read | `Catalogue` names the row with its card, edition, page, token, identifier, floor, floor basis and floor relation, the grade (Hypothesis), the identifier, the software text it compared and the firmware text |
@@ -322,7 +334,8 @@ keep their instance-key anchors.
 
 The providers send FC03 reads of the listed identity extents, including the
 model identifier, the software text and the firmware text at an admitted
-child's routed unit, and of the plant groups and profile read plans. They send
+child's routed unit, of the two rating registers there, and of the plant groups
+and profile read plans. They send
 FC2B / MEI 0x0e reads with read code 1 from object 0 or read code
 3 from object 0x87 and its continuations. They never send a write, FC0x41 or
 FC0x17. The SmartLogger provider never reads the power group or the
@@ -372,3 +385,11 @@ model-text-only admission of the selection.
 ## Catalog spelling
 
 Provider JSON emits `catalog`; selection and provenance fields use `catalog_selection`, `catalog_decision`, `catalog_files`, `catalog_outcome` and `catalog_reason`. Reason values use `catalog_not_selected`, `catalog_ambiguous`, `catalog_invalid`, `catalog_card_without_monitoring_profile` and `no_catalog_row`. The changelog records the direct replacements. These names add no qualification or read authority.
+
+## Inverter nameplate
+
+Each inverter publishes `pv.nameplate.production_nominal_maximum` in watts: the
+maximum active power (30075), or the rated power (30073) where the first has no
+value. The all-ones U32 word is treated as a register the inverter does not
+implement. With neither value the element is not published and every other
+value is unchanged. The active power limit settings never supply it.

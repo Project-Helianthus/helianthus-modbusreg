@@ -1,7 +1,9 @@
 package pv
 
 import (
+	"math"
 	"math/big"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +23,8 @@ const (
 	reasonNoPlantDCPower = "no_pv_system_dc_power_definition_in_pinned_pack"
 	reasonLoggerSlot     = "logger_link_node_slot_not_planned"
 	reasonNoCompanion    = "no_battery_or_meter_resource_current_in_the_cut"
+	reasonNoRating       = "rating_register_not_implemented"
+	reasonRatingNotUsed  = "the_maximum_active_power_is_the_nameplate"
 )
 
 func normalUnit(u string) string {
@@ -84,7 +88,8 @@ func (r *run) child(c hw.ProviderCycle, child hw.ProviderChildObservation, logge
 		return err
 	}
 	first := len(r.out.Nodes)
-	if err := r.childFacts(c, child.UnitID, child.Reading.Facts(), logger, device); err != nil {
+	facts := append(child.Reading.Facts(), child.Ratings...)
+	if err := r.childFacts(c, child.UnitID, facts, logger, device); err != nil {
 		return err
 	}
 	if r.out.huaweiChildUnits == nil {
@@ -131,9 +136,9 @@ func (r *run) childFacts(c hw.ProviderCycle, unit uint8, facts []hw.SUN2000Fact,
 	if err := r.companions(unit, inv); err != nil {
 		return err
 	}
-	inputs := huaweiInputs(facts)
+	inputs, nameplate := huaweiInputs(facts), huaweiNameplate(facts)
 	for _, f := range facts {
-		if err := r.reading(slot, f, system, inv, phases, inputs); err != nil {
+		if err := r.reading(slot, f, system, inv, phases, inputs, nameplate); err != nil {
 			return err
 		}
 	}
@@ -188,6 +193,20 @@ func huaweiInputs(facts []hw.SUN2000Fact) map[int]bool {
 	return out
 }
 
+// huaweiNameplate names the rating of a child that is its nameplate: the
+// maximum active power, else the rated power, else none. The all-ones word is a
+// register the inverter does not implement.
+func huaweiNameplate(facts []hw.SUN2000Fact) string {
+	for _, name := range []string{huaweiMaxActivePower, huaweiRatedPower} {
+		if slices.ContainsFunc(facts, func(f hw.SUN2000Fact) bool {
+			return nameOf(f.Key) == name && f.Availability == hw.FactValue && f.Value.Coefficient != math.MaxUint32
+		}) {
+			return name
+		}
+	}
+	return ""
+}
+
 func nameOf(key string) string { return key[strings.LastIndex(key, ".")+1:] }
 
 const (
@@ -195,7 +214,7 @@ const (
 	huaweiPlantRetained semreg.DefinitionID = "native.huawei.retained_observation"
 )
 
-func (r *run) reading(slot string, f hw.SUN2000Fact, system, inv driver.NodeRef, phases map[string]driver.NodeRef, inputs map[int]bool) error {
+func (r *run) reading(slot string, f hw.SUN2000Fact, system, inv driver.NodeRef, phases map[string]driver.NodeRef, inputs map[int]bool, nameplate string) error {
 	name := nameOf(f.Key)
 	local := f.Key
 	if f.Index > 0 {
@@ -222,6 +241,15 @@ func (r *run) reading(slot string, f hw.SUN2000Fact, system, inv driver.NodeRef,
 	switch name {
 	case "status":
 		return r.status(slot, f, inv, src)
+	case huaweiMaxActivePower, huaweiRatedPower:
+		switch {
+		case f.Value.Coefficient == math.MaxUint32:
+			r.withheld(path, reasonNoRating)
+			return nil
+		case name != nameplate:
+			r.withheld(path, reasonRatingNotUsed)
+			return nil
+		}
 	}
 	rw, ok := huaweiRows[name]
 	if !ok {

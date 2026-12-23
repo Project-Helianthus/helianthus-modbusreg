@@ -277,6 +277,9 @@ func (r *run) device(unit uint8, ds []sunspec.CapabilityDecision) error {
 			return err
 		}
 	}
+	if err := dev.nameplate(ds); err != nil {
+		return err
+	}
 	state := factMap(ds, sunspec.DERStateCapabilityID)
 	for _, d := range inverters {
 		if err := dev.inverterModel(d, state); err != nil {

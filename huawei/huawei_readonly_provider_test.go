@@ -237,7 +237,7 @@ func TestH06ACounterChangeInMidCycleKeepsThePreviousCompleteSnapshot(t *testing.
 		units = append(units, fmt.Sprintf("%d:%d", exchange.UnitID, exchange.Offset))
 	}
 	for _, unit := range []string{"1", "2"} {
-		admission := strings.ReplaceAll("u:30000 u:30070 u:30050 u:30035 u:32000", "u", unit)
+		admission := strings.ReplaceAll("u:30000 u:30070 u:30050 u:30035 u:30075 u:30073 u:32000", "u", unit)
 		if !strings.Contains(strings.Join(units, " "), admission) {
 			t.Fatalf("re-enumeration did not identify child %s again first: %v", unit, units)
 		}
@@ -360,7 +360,8 @@ func TestH06ProvidersReadOnlyAllowlistedPDUs(t *testing.T) {
 	}
 	// The identity words of a child's admission (issue 365): the model
 	// identifier, the software text and the firmware text.
-	for _, read := range []allowed{{0, 0x03, 30070, 1, 0}, {0, 0x03, 30050, 15, 0}, {0, 0x03, 30035, 15, 0}} {
+	// The admission also reads the maximum active power and the rated power.
+	for _, read := range []allowed{{0, 0x03, 30070, 1, 0}, {0, 0x03, 30050, 15, 0}, {0, 0x03, 30035, 15, 0}, {0, 0x03, 30075, 2, 0}, {0, 0x03, 30073, 2, 0}} {
 		for unit := uint8(1); unit <= 8; unit++ {
 			read.unit = unit
 			sets["SmartLogger"][read] = true
