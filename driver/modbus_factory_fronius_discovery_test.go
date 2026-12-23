@@ -1,7 +1,6 @@
 package driver
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
@@ -11,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
@@ -51,8 +49,7 @@ func TestManagedFroniusDiscoversAndPublishesClassicDatamanager(t *testing.T) {
 	config.Options = json.RawMessage(`{"label":"east","family":"sunspec","units":[1],
 		"pacing":{"cycle":3600000000000,"backoff_floor":1000000000,"backoff_ceiling":30000000000},"pv":{"system":"solar-array",
 		"freshness":{"policy_id":"test.pv","version":"1.0.0","fresh_for_ns":"60000000000","retain_for_ns":"120000000000","max_wall_uncertainty_ns":"0"}}}`)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	instance, session := startSunSpecTestInstance(t, ctx, config)
 	before := len(session.batches)
 	reader := session.members["unit-1.segment-1:m103.o2.W"]

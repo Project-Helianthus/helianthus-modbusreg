@@ -17,8 +17,7 @@ import (
 )
 
 func TestManagedChargerPollsQualifiedCurrentEvidence(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	factory := new(Factory)
 	config := gen3CurrentTestConfig(t)
 	plans, err := factory.Plan(config)

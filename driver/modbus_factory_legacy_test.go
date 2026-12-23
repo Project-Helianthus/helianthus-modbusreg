@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"testing"
-	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbus/session"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
@@ -46,10 +45,11 @@ func TestManagedLegacyOpensOnlyPassiveSourceAndRetainsUnboundHeartbeat(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
+	step := managedStepContext(t)
 	for _, b := range append(bytes.Clone(wire), 0xc0) {
 		select {
 		case source.bytes <- b:
-		case <-time.After(time.Second):
+		case <-step.Done():
 			t.Fatal("passive source did not consume the fixture")
 		}
 	}
@@ -96,8 +96,7 @@ func TestManagedLegacyPublishesResponderAndWithdrawsOnlyTheMatchingConnector(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	instance, err := factory.Construct(ctx, plans[0])
 	if err != nil {
 		t.Fatal(err)

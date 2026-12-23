@@ -164,8 +164,7 @@ func assertGatewayFacts(t *testing.T, session *gatewaySession, want []gatewayFac
 
 func startDefaultInstance(t *testing.T, instance semdriver.Instance, session semdriver.Session) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	if err := instance.Start(ctx, session); err != nil {
 		t.Fatal(err)
 	}

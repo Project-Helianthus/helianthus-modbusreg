@@ -53,7 +53,31 @@ echo "==> go test (race)"
 driver_package="$(go list ./driver)"
 other_packages="$(go list ./... | grep -Fxv "$driver_package")"
 race_dir="$(mktemp -d)"
-trap 'rm -rf "$race_dir"' EXIT
+# Stops a process with everything it started. It is frozen first, so that it
+# cannot start another child while its children are listed.
+stop_tree() {
+  local child
+  kill -STOP "$1" 2>/dev/null || return 0
+  for child in $(pgrep -P "$1" || true); do
+    stop_tree "$child"
+  done
+  kill -KILL "$1" 2>/dev/null || true
+}
+# The test processes run in the background, where Ctrl-C does not reach them, so
+# every way out of the script stops the ones that are still running.
+stop_race() {
+  local job
+  trap '' INT TERM HUP
+  for job in $(jobs -p); do
+    stop_tree "$job"
+  done
+  wait 2>/dev/null || true
+  rm -rf "$race_dir"
+}
+trap stop_race EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 go test -c -race -o "$race_dir/driver.test" ./driver
 # The list also names examples and fuzz targets, which run their seeds. Like a
 # plain go test, the parts run no benchmark.
@@ -68,11 +92,14 @@ for part in 0 1 2; do
 done
 race_status=0
 # The hosted job applies its own deadline to the complete suite.
+# This run is in the background too: a trapped signal ends a wait at once, but
+# not a foreground command.
 if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-  go test -timeout=0 -race -count=1 $other_packages || race_status=1
+  go test -timeout=0 -race -count=1 $other_packages &
 else
-  go test -race -count=1 $other_packages || race_status=1
+  go test -race -count=1 $other_packages &
 fi
+wait "$!" || race_status=1
 for part in 0 1 2; do
   wait "${part_pids[$part]}" || race_status=1
   echo "--- $driver_package, part $((part + 1)) of 3"

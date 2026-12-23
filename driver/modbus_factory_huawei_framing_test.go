@@ -1,7 +1,6 @@
 package driver
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -25,8 +24,7 @@ func TestManagedHuaweiUsesItsNativeTCPFraming(t *testing.T) {
 
 func TestManagedSmartLoggerRetainsAnOversizeIdentificationPage(t *testing.T) {
 	listener := mixedReplayListener(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	config := resolvedTCP{options: tcpOptions{Family: "huawei.smartlogger"}, tcp: tcpOperand{Endpoint: "tcp://" + listener.Addr().String(), DialTimeout: time.Second}}
 	access, err := openTCPRegisterAccess(ctx, config, "huawei.readonly")
 	if err != nil {

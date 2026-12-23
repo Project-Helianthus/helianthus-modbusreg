@@ -9,7 +9,6 @@ import (
 	"net"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
 	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
@@ -167,8 +166,7 @@ func replayManagedFroniusLayout(t *testing.T, modelIDs []uint16, blocks [][]uint
 		"pv":{"system":"solar-array","freshness":{"policy_id":"test.pv","version":"1.0.0",
 		"fresh_for_ns":"60000000000","retain_for_ns":"120000000000","max_wall_uncertainty_ns":"0"}}}`, models)
 	config.Options = json.RawMessage(options)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctx := managedStepContext(t)
 	instance, session := startSunSpecTestInstance(t, ctx, config)
 	if report := instance.Stop(ctx); !report.Confirmed || report.Err != nil {
 		t.Fatalf("managed stop: %+v", report)

@@ -20,8 +20,7 @@ import (
 )
 
 func TestChargerStartsWhenSerialDeviceAppearsLater(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	t.Cleanup(cancel)
+	ctx := managedStepContext(t)
 	path := filepath.Join(t.TempDir(), "synthetic-serial")
 	config := gen3StartOptions(t, func(*gen3Options) {})
 	config.Transport, _ = json.Marshal(map[string]string{"serial_path": path})
@@ -57,8 +56,7 @@ func TestChargerInRoutedModeIsFoundByTheReadinessRead(t *testing.T) {
 			name, want = "default-off", life.ObservedBackoff
 		}
 		t.Run(name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			t.Cleanup(cancel)
+			ctx := managedStepContext(t)
 			config := gen3StartOptions(t, func(options *gen3Options) {
 				options.Charger.ReadinessProbe = enabled
 				options.Charger.ActivationTimeout = 30 * time.Millisecond
@@ -239,7 +237,7 @@ func startChargerHost(t *testing.T, ctx context.Context, config semdriver.Config
 	host, err := runtime.OpenHost(ctx, life.Installation{
 		Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
-	}, runtime.HostOptions{}, chargerStartFactory{Factory: new(Factory), open: open})
+	}, managedHostOptions(ctx, 0), chargerStartFactory{Factory: new(Factory), open: open})
 	if err != nil {
 		t.Fatal(err)
 	}
