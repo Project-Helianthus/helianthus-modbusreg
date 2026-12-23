@@ -533,7 +533,6 @@ func syntheticConfig() reader.ChargerConfig {
 		ResponseTimeout: time.Second, MaxResponseDelay: 500 * time.Millisecond, MaxQuiescence: 900 * time.Millisecond,
 		PollInterval: time.Hour, AcquisitionDeadline: 10 * time.Second, ActivationTimeout: time.Second, MaxAttempts: 1,
 		PersistentIdentityCapacity: 3, Operations: []tesla.FC100Operation{tesla.FC100OperationCommonSystemInfo}, Windows: windows,
-		ProvisionalReadbackQualified: true, ProvisionalSetQualified: true,
 	}
 }
 

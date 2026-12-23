@@ -77,8 +77,12 @@ func (acquisition *Gen3ReadAcquisition) PersistentCurrentQualified() bool {
 	return hasWindow && acquisition.config.PersistentIdentityCapacity > 0 && acquisition.config.Gen3.persistentCurrentQualified()
 }
 
+// The current-only t7 is not a current-limit operation, so the version rule of
+// the limit does not widen it: the specification states it for two versions.
 func (profile Gen3HSCProfile) persistentCurrentQualified() bool {
-	return profile.documentedCurrentLimitLayout() && profile.config.PersistentSettingsOperationVersion == HSCFC100OperationCompatibilityV1 &&
+	version, ok := teslaReadFirmware(profile.Version())
+	return ok && (version == teslaRemovalLayout || version == teslaInstallationLayout) &&
+		profile.config.PersistentSettingsOperationVersion == HSCFC100OperationCompatibilityV1 &&
 		profile.config.PersistentCurrentOnlyQualified
 }
 

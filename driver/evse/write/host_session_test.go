@@ -114,7 +114,7 @@ func (h *hostStamp) stamp(b semreg.PublicationBatch) (semreg.PublicationBatch, e
 func (r *rig) hostDispatch(args ...semreg.TypedField) driver.Dispatch {
 	r.t.Helper()
 	live := r.session.live()
-	if len(live) != 2 {
+	if len(live) != 3 {
 		r.t.Fatalf("executors %d", len(live))
 	}
 	route := live[0].route.Route
@@ -150,12 +150,12 @@ func TestAHostShapedDispatchIsExecutedAndItsCandidateFound(t *testing.T) {
 	if route.SourceEpochID != "epoch:session" || route.CapabilityInstance == r.pub.CapabilityInstanceIdentifier(reader.SetAllocated) {
 		t.Fatalf("the session did not rewrite the route: %+v", route)
 	}
-	r.setFor(32, device(16, 900, false))
+	r.setFor(device(16, 900, false))
 	c := r.hostExecute(quantityArg(amperes("16", 0)))
 	if c.Outcome != operation.OutcomeApplied || c.Readback == nil || c.ReadbackSnapshot == nil || c.Readback.Relation != operation.ReadbackConfirms {
 		t.Fatalf("outcome %s readback %+v", c.Outcome, c.Readback)
 	}
-	r.wantLog("t27", "t25(16,900,false)", "t27")
+	r.wantLog("t25(16,900,false)", "t27")
 	candidate, ok := r.session.candidate(reader.ElementAllocatedCurrent)
 	if !ok || c.Readback.CandidateID != candidate.CandidateID || candidate.CandidateID == r.pub.ConnectorCandidateIdentifier(reader.ElementAllocatedCurrent) {
 		t.Fatalf("the readback names %s, the session published %s", c.Readback.CandidateID, candidate.CandidateID)
@@ -164,7 +164,8 @@ func TestAHostShapedDispatchIsExecutedAndItsCandidateFound(t *testing.T) {
 
 func TestAHostShapedReleaseIsExecuted(t *testing.T) {
 	r := newRigOn(t, newHostStamp())
-	r.setFor(32, device(32, 900, false))
+	r.ep.push(r.readback(idle(32), 990))
+	r.setFor(device(32, 900, false))
 	c := r.hostExecute(booleanArg(false))
 	if c.Outcome != operation.OutcomeAcknowledgedUnverified || c.Acknowledgement == nil {
 		t.Fatalf("outcome %s", c.Outcome)

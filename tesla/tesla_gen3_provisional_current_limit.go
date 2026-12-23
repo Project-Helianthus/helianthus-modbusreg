@@ -3,7 +3,6 @@ package tesla
 import (
 	"context"
 	"fmt"
-	"math"
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
@@ -33,7 +32,7 @@ func (readback ProvisionalCurrentLimitReadback) EffectiveInhibit(documented, pau
 }
 
 // UsesDocumentedProvisionalReadback reports whether the configured firmware
-// uses the 6/28 layout in TEDAPI Specification §6.4.11.
+// uses the current-limit layout of 26.34.0 or 26.42.0.
 func (acquisition *Gen3ReadAcquisition) UsesDocumentedProvisionalReadback() bool {
 	return acquisition.config.Gen3.documentedCurrentLimitLayout()
 }
@@ -54,21 +53,27 @@ func validTeslaReadWindow(window Gen3ReadWindow) bool {
 	return window.Freshness > 0 && window.Retention >= window.Freshness && window.Retention <= maxTeslaGen3ReadRetention
 }
 
-// ProvisionalCurrentAtInstallationMaximum as LimitCurrentMaxAmps asks for the
-// release of a limit on 26.34.0 and 26.42.0: the current sent is
+// ProvisionalCurrentLimitRequest is one t25: a limit of at least 6 A, a pause
+// (0 A) or the release of a limit. LimitTimeoutSeconds is the lifetime of a
+// limit or of a pause, 0 to 86399 seconds, and is sent as given. A pause sends
+// 6 A with inhibit true whatever InhibitCharging states.
+//
+// Release asks for the release of the layouts of 26.34.0 and 26.42.0 and takes
+// no other member. With the layout of 26.34.0 it sends current 0, a timeout of 0
+// and inhibit false. With the layout of 26.42.0 it sends the
 // maxOutputCurrentAmps of the installation settings reply that the setter reads
-// before the t25. The value itself is never encoded. The request carries 900
-// seconds and inhibit false; every other build refuses it.
-const ProvisionalCurrentAtInstallationMaximum uint32 = math.MaxUint32
-
-// ProvisionalCurrentLimitRequest is a 900-second positive limit, a release at
-// the installation maximum or a pause (0 A). A pause ignores the caller's
-// timeout and inhibit values.
+// before the t25, 900 seconds and inhibit false. The layout of 24.44.3 has no
+// such request: its release is a limit of the configured current.
 type ProvisionalCurrentLimitRequest struct {
 	LimitCurrentMaxAmps uint32
 	LimitTimeoutSeconds uint32
 	InhibitCharging     bool
+	Release             bool
 }
+
+// teslaReleaseTimeoutSeconds is the lifetime of the release that carries the
+// configured current.
+const teslaReleaseTimeoutSeconds uint32 = 900
 
 // CurrentLimitComparison compares reported state with encoded intent.
 type CurrentLimitComparison string
@@ -81,8 +86,10 @@ const (
 )
 
 // ProvisionalCurrentLimitResult separates caller intent, encoded values,
-// and the immutable phase receipts. Bound may refer to an earlier t28.
-// On the documented path, Bound and Prerequisite hold the installation query.
+// and the immutable phase receipts. Prerequisite is the installation query of a
+// release with the layout of 26.42.0; no other request reads before its t25.
+// NoConfiguredCurrent reports that this query was sent and gave no current that
+// a release can carry.
 type ProvisionalCurrentLimitResult struct {
 	Requested                                                      ProvisionalCurrentLimitRequest
 	Encoded                                                        ProvisionalCurrentLimitRequest
@@ -91,18 +98,29 @@ type ProvisionalCurrentLimitResult struct {
 	Outcome                                                        Gen3ReadEvidenceState
 	Comparison                                                     CurrentLimitComparison
 	NoSend, PossiblyTransmitted, EffectIndeterminate, Acknowledged bool
+	NoConfiguredCurrent                                            bool
 	Reason                                                         string
-	Bound, Prerequisite, Set, Readback                             Gen3ReadRecord
+	Prerequisite, Set, Readback                                    Gen3ReadRecord
 	Validated                                                      Gen3ProvisionalCurrentLimit
 	HasValidated                                                   bool
 }
 
-// EncodeTeslaProvisionalCurrentLimitBody encodes the t25 request body
-// within the native setter's non-release range. It does not admit a write.
+// EncodeTeslaProvisionalCurrentLimitBody encodes the t25 request body of a
+// current of at least 6 A with a timeout of 0 to 86399 seconds. It does not
+// admit a write and encodes no release.
 func EncodeTeslaProvisionalCurrentLimitBody(input ProvisionalCurrentLimitRequest) ([]byte, error) {
-	if _, err := NewGen3InteroperableCurrentLimit(input.LimitCurrentMaxAmps, input.LimitTimeoutSeconds); err != nil {
-		return nil, err
+	switch {
+	case input.Release:
+		return nil, fmt.Errorf("%w: a release has no body of its own", modbusreg.ErrQualifiedFunctionNoSend)
+	case input.LimitCurrentMaxAmps < teslaGen3MinCurrentAmps:
+		return nil, fmt.Errorf("%w: limit current %d A is below %d A", modbusreg.ErrQualifiedFunctionNoSend, input.LimitCurrentMaxAmps, teslaGen3MinCurrentAmps)
+	case input.LimitTimeoutSeconds > teslaGen3MaxTimeoutS:
+		return nil, fmt.Errorf("%w: limit timeout %d s is above %d, the bound of the t25 limitTimeoutS field", modbusreg.ErrQualifiedFunctionNoSend, input.LimitTimeoutSeconds, teslaGen3MaxTimeoutS)
 	}
+	return encodeTeslaProvisionalBody(input), nil
+}
+
+func encodeTeslaProvisionalBody(input ProvisionalCurrentLimitRequest) []byte {
 	body := appendTeslaFC100Varint([]byte{8}, uint64(input.LimitCurrentMaxAmps))
 	body = appendTeslaFC100Varint(append(body, 16), uint64(input.LimitTimeoutSeconds))
 	var inhibit byte
@@ -110,7 +128,7 @@ func EncodeTeslaProvisionalCurrentLimitBody(input ProvisionalCurrentLimitRequest
 		inhibit = 1
 	}
 	body = append(body, 24, inhibit)
-	return append([]byte{10, byte(len(body))}, body...), nil
+	return append([]byte{10, byte(len(body))}, body...)
 }
 
 func (result ProvisionalCurrentLimitResult) reject(reason error) (ProvisionalCurrentLimitResult, error) {
@@ -118,8 +136,10 @@ func (result ProvisionalCurrentLimitResult) reject(reason error) (ProvisionalCur
 	return result, reason
 }
 
-// SetProvisionalCurrentLimit performs a firmware-scoped set and same-generation
-// readback. The baseline compatibility path requires explicit qualification.
+// SetProvisionalCurrentLimit sends one t25 and reads it back in the same
+// generation. It is admitted from firmware 24.44.3 on and reads no bound before
+// the t25: the station decides about the current and the lifetime, and its
+// status reply is the result of the set.
 func (acquisition *Gen3ReadAcquisition) SetProvisionalCurrentLimit(parent context.Context, input ProvisionalCurrentLimitRequest) (ProvisionalCurrentLimitResult, error) {
 	result := ProvisionalCurrentLimitResult{Requested: input, Comparison: CurrentLimitUnknown}
 	if parent == nil {
@@ -132,31 +152,16 @@ func (acquisition *Gen3ReadAcquisition) SetProvisionalCurrentLimit(parent contex
 	if acquisition.State() != Gen3ReadLifecycleReady {
 		return result.reject(ErrTeslaGen3ReadAcquisitionUnavailable)
 	}
-	gen3 := acquisition.config.Gen3
-	firmware, ok := teslaReadFirmware(gen3.Version())
-	documented := gen3.documentedCurrentLimitLayout()
-	if !documented && (!ok || firmware != teslaReadFloor || !gen3.config.ProvisionalSetQualified) {
-		return result.reject(fmt.Errorf("%w: t25/t26 capability not qualified for this build", modbusreg.ErrQualifiedFunctionNoSend))
+	layout, refusal := acquisition.config.Gen3.currentLimitLayout()
+	if refusal != "" {
+		return result.reject(fmt.Errorf("%w: %s", modbusreg.ErrQualifiedFunctionNoSend, refusal))
 	}
 	if _, ok := acquisition.windows[FC100OperationWCGetProvisional]; !ok {
 		return result.reject(fmt.Errorf("%w: t27/t28 capability or window missing", modbusreg.ErrQualifiedFunctionNoSend))
 	}
-	release := input.LimitCurrentMaxAmps == ProvisionalCurrentAtInstallationMaximum
-	if release && !documented {
-		return result.reject(fmt.Errorf("%w: release at the installation maximum is not defined for this build", modbusreg.ErrQualifiedFunctionNoSend))
-	}
-	if input.LimitCurrentMaxAmps == 0 {
-		input = ProvisionalCurrentLimitRequest{6, 900, true}
-	} else if input.LimitTimeoutSeconds != 900 || input.InhibitCharging {
-		return result.reject(fmt.Errorf("%w: positive limit requires 900 seconds and inhibit false", modbusreg.ErrQualifiedFunctionNoSend))
-	}
-	// A release has no current before the settings reply, so no body yet.
-	var body []byte
-	if !release {
-		var err error
-		if body, err = EncodeTeslaProvisionalCurrentLimitBody(input); err != nil {
-			return result.reject(err)
-		}
+	encoded, body, err := provisionalRequestBody(layout, input)
+	if err != nil {
+		return result.reject(err)
 	}
 	ctx, cancel := context.WithTimeout(parent, acquisition.config.AcquisitionDeadline)
 	defer cancel()
@@ -164,36 +169,11 @@ func (acquisition *Gen3ReadAcquisition) SetProvisionalCurrentLimit(parent contex
 	if ctx.Err() != nil {
 		return result.reject(ctx.Err())
 	}
-	if documented {
-		return acquisition.applyDocumentedProvisionalLimit(ctx, input, body, result)
+	// Only this release has no current before the settings reply, so no body yet.
+	if body == nil {
+		return acquisition.releaseAtInstallationCurrent(ctx, result)
 	}
-	return acquisition.applyProvisionalLimit(ctx, input, body, result)
-}
-
-func (acquisition *Gen3ReadAcquisition) applyProvisionalLimit(ctx context.Context, input ProvisionalCurrentLimitRequest, body []byte, result ProvisionalCurrentLimitResult) (ProvisionalCurrentLimitResult, error) {
-	retained, _ := acquisition.Retained(FC100OperationWCGetProvisional)
-	acquisition.mu.Lock()
-	seen := acquisition.readbackSeen == acquisition.epochGeneration && acquisition.epochGeneration != 0
-	acquisition.mu.Unlock()
-	if retained.Current {
-		result.Bound = retained.LastGood
-	}
-	if !seen {
-		result.Prerequisite = acquisition.mutationReadback(ctx)
-		result.Bound = result.Prerequisite
-		if result.Prerequisite.State == Gen3ReadEvidenceTimeout && result.Prerequisite.RequestID != 0 {
-			result.Outcome, result.Reason = result.Prerequisite.State, result.Prerequisite.Cause
-			result.PossiblyTransmitted, result.EffectIndeterminate = true, true
-			return result, nil
-		}
-	} else if !retained.Current {
-		return result.reject(fmt.Errorf("%w: latest t28 is not reusable", modbusreg.ErrQualifiedFunctionNoSend))
-	}
-	bound, ok := result.Bound.ProvisionalReadback()
-	if !ok || !bound.HasConfiguredCurrent || bound.ConfiguredCurrentAmps == 0 || input.LimitCurrentMaxAmps > bound.ConfiguredCurrentAmps {
-		return result.reject(fmt.Errorf("%w: latest t28 lacks a usable bound for the requested current", modbusreg.ErrQualifiedFunctionNoSend))
-	}
-	return acquisition.exchangeProvisionalSet(ctx, input, body, result)
+	return acquisition.exchangeProvisionalSet(ctx, encoded, body, result)
 }
 
 func (acquisition *Gen3ReadAcquisition) exchangeProvisionalSet(ctx context.Context, input ProvisionalCurrentLimitRequest, body []byte, result ProvisionalCurrentLimitResult) (ProvisionalCurrentLimitResult, error) {
@@ -225,8 +205,8 @@ func (acquisition *Gen3ReadAcquisition) exchangeProvisionalSet(ctx context.Conte
 		result.Outcome = Gen3ReadEvidenceIndeterminate
 		return result, nil
 	}
-	firmware, _ := teslaReadFirmware(acquisition.config.Gen3.Version())
-	result.Comparison = compareTeslaProvisional(input, readback, acquisition.UsesDocumentedProvisionalReadback(), firmware == [3]uint64{26, 34, 0})
+	layout, _ := acquisition.config.Gen3.currentLimitLayout()
+	result.Comparison = compareTeslaProvisional(input, readback, acquisition.UsesDocumentedProvisionalReadback(), layout == teslaRemovalLayout)
 	result.EffectIndeterminate = result.Comparison == CurrentLimitUnknown
 	if result.Comparison == CurrentLimitMatch && result.Set.TerminalTag == 26 {
 		result.Validated, err = NewGen3ProvisionalCurrentLimit(Gen3ProvisionalCurrentLimitSpec{
@@ -241,6 +221,17 @@ func (acquisition *Gen3ReadAcquisition) exchangeProvisionalSet(ctx context.Conte
 }
 
 func compareTeslaProvisional(input ProvisionalCurrentLimitRequest, observed ProvisionalCurrentLimitReadback, documented, countdown bool) CurrentLimitComparison {
+	// The removal form, the only t25 with current 0: the matching t28 carries
+	// the default limit alone, with no timeout and no inhibit.
+	if input.LimitCurrentMaxAmps == 0 {
+		switch {
+		case !observed.HasLimitCurrent:
+			return CurrentLimitUnknown
+		case observed.HasLimitTimeout || observed.InhibitCharging:
+			return CurrentLimitMismatch
+		}
+		return CurrentLimitMatch
+	}
 	inhibit, known := observed.EffectiveInhibit(documented, input.InhibitCharging)
 	if !observed.HasLimitCurrent || !observed.HasLimitTimeout || !known {
 		return CurrentLimitUnknown

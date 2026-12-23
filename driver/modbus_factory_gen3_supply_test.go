@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -32,9 +33,9 @@ type scriptedCharger struct {
 func (c *scriptedCharger) respond(request modbus.PrivateFunctionRequest) ([]byte, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, amps := range []uint32{6, 8, 16} {
+	for _, limit := range []struct{ amps, seconds uint32 }{{6, 900}, {8, 900}, {16, 900}, {12, 600}} {
 		for _, inhibit := range []bool{false, true} {
-			set := tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: amps, LimitTimeoutSeconds: 900, InhibitCharging: inhibit}
+			set := tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: limit.amps, LimitTimeoutSeconds: limit.seconds, InhibitCharging: inhibit}
 			body, err := tesla.EncodeTeslaProvisionalCurrentLimitBody(set)
 			if err != nil {
 				return nil, false
@@ -64,7 +65,7 @@ func (c *scriptedCharger) handed() []tesla.ProvisionalCurrentLimitRequest {
 
 type scriptedChargerFactory struct {
 	gen3ReplayFactory
-	charger *scriptedCharger
+	respond func(modbus.PrivateFunctionRequest) ([]byte, bool)
 }
 
 func (f scriptedChargerFactory) Construct(ctx context.Context, plan semdriver.InstancePlan) (semdriver.Instance, error) {
@@ -77,7 +78,7 @@ func (f scriptedChargerFactory) Construct(ctx context.Context, plan semdriver.In
 	replay.open = func(config modbus.RTUProductionConfig) (tesla.Gen3ReadEndpoint, error) {
 		endpoint, err := open(config)
 		if err == nil {
-			endpoint.(*gen3CurrentReplay).response = f.charger.respond
+			endpoint.(*gen3CurrentReplay).response = f.respond
 		}
 		return endpoint, err
 	}
@@ -94,7 +95,7 @@ func TestManagedChargerEnablesAndDisablesItsSupply(t *testing.T) {
 	host, err := runtime.OpenHost(ctx, life.Installation{
 		Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
-	}, managedHostOptions(ctx, 0), scriptedChargerFactory{gen3ReplayFactory: replays, charger: charger})
+	}, managedHostOptions(ctx, 0), scriptedChargerFactory{gen3ReplayFactory: replays, respond: charger.respond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,6 +201,101 @@ func TestManagedChargerEnablesAndDisablesItsSupply(t *testing.T) {
 	}
 }
 
+// A limit of 12 A for 600 s reaches the station with exactly these operands
+// through the host, and its end is in the graph.
+func TestManagedChargerSetsALimitWithALifetime(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
+	defer cancel()
+	config := chargerSettingReplayConfig(t)
+	charger := &scriptedCharger{now: tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 12, LimitTimeoutSeconds: 900}}
+	replays := gen3ReplayFactory{Factory: new(Factory), started: make(chan gen3ReplayStart, 1), endpoints: make(chan *gen3CurrentReplay, 1)}
+	host, err := runtime.OpenHost(ctx, life.Installation{
+		Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
+		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
+	}, managedHostOptions(ctx, 0), scriptedChargerFactory{gen3ReplayFactory: replays, respond: charger.respond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := host.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := host.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.WaitInitial(ctx); err != nil {
+		t.Fatal(err)
+	}
+	current := awaitChargerReplay(t, ctx, replays)
+	session := current.start.session
+	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A started second counts as one, so an end 600 s from now is 600 s.
+	sent := time.Now()
+	expiry := semreg.TypedField{ID: write.ExpiryArgumentID, Value: semreg.Value{Kind: semreg.ValueTime, Time: &semreg.TimePoint{ClockID: "clock.utc",
+		UnixNanoseconds: semreg.Int64(strconv.FormatInt(sent.Add(600*time.Second).UnixNano(), 10)), UncertaintyNS: "0"}}}
+	result, err := session.ScopedOperations().Invoke(ctx, expiryRequest(t, cut, "12", expiry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.KernelOutcome != operation.OutcomeApplied || result.ReadbackRelation != operation.ReadbackConfirms {
+		t.Fatalf("%+v, execution %+v", result, result.CompoundExecution)
+	}
+	want := tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 12, LimitTimeoutSeconds: 600}
+	if sets := charger.handed(); len(sets) != 1 || sets[0] != want {
+		t.Fatalf("the station was handed %+v, want %+v", sets, want)
+	}
+	cut, err = session.SemanticInput().Capture(ctx, semdriver.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var end time.Time
+	for _, snapshot := range cut.Snapshots {
+		for _, fact := range snapshot.Facts {
+			if fact.Key.FactID != semreg.DefinitionID(reader.ElementAllocatedExpiry) {
+				continue
+			}
+			for _, candidate := range fact.Candidates {
+				if candidate.Value != nil && candidate.Value.Time != nil {
+					ns, err := strconv.ParseInt(string(candidate.Value.Time.UnixNanoseconds), 10, 64)
+					if err != nil {
+						t.Fatal(err)
+					}
+					end = time.Unix(0, ns)
+				}
+			}
+		}
+	}
+	if end.Before(sent.Add(600*time.Second)) || end.After(time.Now().Add(600*time.Second)) {
+		t.Fatalf("the end of the limit in the graph is %v, set sent at %v", end, sent)
+	}
+}
+
+func expiryRequest(t *testing.T, cut semdriver.SemanticCut, amps string, expiry semreg.TypedField) semdriver.OperationRequest {
+	t.Helper()
+	route := settingRoute(t, cut, "evse.operation.set_allocated_current_with_expiry")
+	for _, snapshot := range cut.Snapshots {
+		for _, capability := range snapshot.Capabilities {
+			if capability.InstanceID != route.Route.CapabilityInstance {
+				continue
+			}
+			arguments := []semreg.TypedField{{ID: route.For.Key.FactID, Value: semreg.Value{Kind: semreg.ValueQuantity,
+				Quantity: &semreg.Quantity{Number: semreg.Decimal{Coefficient: amps}, Unit: "unit.ampere"}}}, expiry}
+			return semdriver.OperationRequest{
+				AssetID: snapshot.AssetID, BindingID: route.Route.BindingID, CapabilityInstanceID: capability.InstanceID,
+				Operation: route.Operation, Arguments: arguments, Preconditions: []operation.Precondition{},
+				Timeout: time.Minute, ExpectedSemanticRevision: snapshot.Revisions.Semantic, ExpectedCapabilityRevision: snapshot.Revisions.Capabilities,
+				ExpectedCapabilityInstanceRevision: capability.Revision, ExpectedDriverGeneration: route.Route.DriverGeneration, ExpectedSourceEpochID: route.Route.SourceEpochID,
+			}
+		}
+	}
+	t.Fatalf("the capability with a lifetime is not published: %+v", cut.Snapshots)
+	return semdriver.OperationRequest{}
+}
+
 func supplyRequest(t *testing.T, cut semdriver.SemanticCut, state string, parameters ...semreg.TypedField) semdriver.OperationRequest {
 	t.Helper()
 	route := settingRoute(t, cut, "evse.operation.set_supply")
@@ -238,23 +334,19 @@ func supplyOf(cut semdriver.SemanticCut) string {
 	return ""
 }
 
-// A build without a qualified setter offers neither operation.
-func TestManagedChargerWithoutASetterOffersNeitherOperation(t *testing.T) {
-	config := gen3CurrentTestConfig(t)
-	var options factoryOptions
-	if err := json.Unmarshal(config.Options, &options); err != nil {
-		t.Fatal(err)
-	}
-	if options.TeslaHSC.Charger.ProvisionalSetQualified {
-		t.Fatal("the fixture build has a setter")
-	}
+// A configuration without a t28 window has no setter and offers no operation.
+func TestManagedChargerWithoutASetterOffersNoOperation(t *testing.T) {
+	config := gen3FixtureConfig(t, gen3ActivationBounds{MaxEchoes: 2, MaxCapture: 100, TurnaroundBudget: 30 * time.Millisecond})
 	ctx, cancel := context.WithTimeout(context.Background(), managedHostTestTimeout)
 	defer cancel()
 	replays := gen3ReplayFactory{Factory: new(Factory), started: make(chan gen3ReplayStart, 1), endpoints: make(chan *gen3CurrentReplay, 1)}
 	host, err := runtime.OpenHost(ctx, life.Installation{
 		Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config}},
-	}, managedHostOptions(ctx, 0), replays)
+	}, managedHostOptions(ctx, 0), scriptedChargerFactory{gen3ReplayFactory: replays, respond: func(modbus.PrivateFunctionRequest) ([]byte, bool) {
+		// The fixture polls the vitals alone: family 6, reply tag 2.
+		return gen3TerminalPayload(2, nil), true
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,13 +361,20 @@ func TestManagedChargerWithoutASetterOffersNeitherOperation(t *testing.T) {
 	if err := host.WaitInitial(ctx); err != nil {
 		t.Fatal(err)
 	}
-	cut := awaitChargerReplay(t, ctx, replays).cut
+	start := <-replays.started
+	if start.err != nil {
+		t.Fatal(start.err)
+	}
+	cut, err := start.session.SemanticInput().Capture(ctx, semdriver.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(cut.SettingRoutes) != 0 {
 		t.Fatalf("routes %+v", cut.SettingRoutes)
 	}
 	for _, snapshot := range cut.Snapshots {
 		for _, capability := range snapshot.Capabilities {
-			if id := capability.Definition.ID; id == "evse.capability.set_supply" || id == "evse.capability.set_allocated_current" {
+			if id := capability.Definition.ID; id == "evse.capability.set_supply" || id == "evse.capability.set_allocated_current" || id == "evse.capability.set_allocated_current_with_expiry" {
 				t.Fatalf("%s is published", id)
 			}
 		}

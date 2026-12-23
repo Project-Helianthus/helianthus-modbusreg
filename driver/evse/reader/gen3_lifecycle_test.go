@@ -101,7 +101,6 @@ func TestMissingValueIsReportedByNameAndOpensNothing(t *testing.T) {
 
 func TestSixPollBlockSendsOnlyTheActivationAndSixReads(t *testing.T) {
 	cfg := syntheticConfig(append(append([]tesla.FC100Operation(nil), fiveOperations...), tesla.FC100OperationWCGetProvisional)...)
-	cfg.ProvisionalReadbackQualified = true
 	_, session, c := run(t, cfg, func(e *scriptedEndpoint) {
 		pushPolls(e, cfg.Operations, scalars{limit: u(16), timeout: u(0), inhibit: b(false), configured: u(32)})
 	})
@@ -122,6 +121,7 @@ func TestSixPollBlockSendsOnlyTheActivationAndSixReads(t *testing.T) {
 
 func TestFiveReadsWithoutSetterSendNoLimitReadAndConsumeNoReadbackWindow(t *testing.T) {
 	cfg := syntheticConfig(fiveOperations...)
+	delete(cfg.Windows, tesla.FC100OperationWCGetProvisional)
 	reader, _, c := run(t, cfg, func(e *scriptedEndpoint) { pushPolls(e, cfg.Operations, scalars{}) })
 	waitFor(t, "five reads", func() bool { return len(c.endpoint.sent()) == 5 })
 	time.Sleep(50 * time.Millisecond)
@@ -150,7 +150,6 @@ func TestSetterWindowMissingOrInvalidOnlyDisablesTheSetter(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := syntheticConfig(fiveOperations...)
-			cfg.ProvisionalReadbackQualified, cfg.ProvisionalSetQualified = true, true
 			if window.drop {
 				delete(cfg.Windows, tesla.FC100OperationWCGetProvisional)
 			} else {
@@ -173,27 +172,32 @@ func TestSetterWindowMissingOrInvalidOnlyDisablesTheSetter(t *testing.T) {
 	}
 }
 
-func TestSetterUnqualifiedNamesTheQualification(t *testing.T) {
+func TestASetterBelowTheFloorNamesTheVersion(t *testing.T) {
 	cfg := syntheticConfig(fiveOperations...)
-	if s := cfg.Setter(); s.Available || s.Field != "provisional_set_qualified" {
-		t.Fatalf("%+v", s)
-	}
-	cfg.ProvisionalSetQualified = true
-	if s := cfg.Setter(); s.Available || s.Field != "provisional_readback_qualified" {
-		t.Fatalf("%+v", s)
-	}
-	cfg.ProvisionalReadbackQualified = true
 	if s := cfg.Setter(); !s.Available || !cfg.CurrentLimitWritable() {
 		t.Fatalf("%+v", s)
 	}
+	cfg.Version = "24.44.2"
+	s := cfg.Setter()
+	if s.Available || cfg.CurrentLimitWritable() || s.Field != "version" || s.Reason != "the current limit starts at firmware 24.44.3 and this version is below it" {
+		t.Fatalf("%+v", s)
+	}
+	unpublished := cfg.UnpublishedCapabilities()
+	if len(unpublished) != 3 {
+		t.Fatalf("%+v", unpublished)
+	}
+	for _, capability := range unpublished {
+		if capability.Field != s.Field || capability.Reason != s.Reason {
+			t.Fatalf("%+v", capability)
+		}
+	}
 }
 
-func TestFiveReadsWithSetterRetainReadbackWindowAndFeedThePrerequisite(t *testing.T) {
+func TestFiveReadsWithSetterSendTheLimitWithoutAnEarlierRead(t *testing.T) {
 	cfg := syntheticConfig(fiveOperations...)
-	cfg.ProvisionalReadbackQualified, cfg.ProvisionalSetQualified = true, true
 	reader, session, c := run(t, cfg, func(e *scriptedEndpoint) { pushPolls(e, cfg.Operations, scalars{}) })
 	waitFor(t, "five reads", func() bool { return len(c.endpoint.sent()) == 5 })
-	c.endpoint.push(step{echo: true, terminal: terminal(6, 28, readbackBody(scalars{limit: u(6), timeout: u(900), inhibit: b(false), configured: u(16)}))})
+	pushMutation(c, scalars{limit: u(20), timeout: u(900), inhibit: b(false), configured: u(16)}, 1000, 1010)
 	var result tesla.ProvisionalCurrentLimitResult
 	waitFor(t, "the setter to run", func() bool {
 		var err error
@@ -201,18 +205,18 @@ func TestFiveReadsWithSetterRetainReadbackWindowAndFeedThePrerequisite(t *testin
 		return !errors.Is(err, tesla.ErrTeslaGen3ReadAcquisitionBusy)
 	})
 	sent := c.endpoint.sent()
-	if len(sent) != 6 || !bytes.Equal(sent[5].Payload(), expectedRequest(t, tesla.FC100OperationWCGetProvisional)) {
-		t.Fatalf("the trace is not five reads and one on-demand t27: %d", len(sent))
+	if len(sent) != 7 || !bytes.Equal(sent[6].Payload(), expectedRequest(t, tesla.FC100OperationWCGetProvisional)) {
+		t.Fatalf("the trace is not five reads, one t25 and one t27: %d", len(sent))
 	}
-	if !result.NoSend {
-		t.Fatalf("the 20 A request was not refused before t25: %+v", result)
+	if result.NoSend || !result.Acknowledged || result.Prerequisite.State != "" {
+		t.Fatalf("the 20 A request above the configured 16 A was not sent as is: %+v", result)
 	}
 	if err := reader.IngestSetResult(context.Background(), result); err != nil {
 		t.Fatal(err)
 	}
 	f, ok := reader.View().Fact(ElementConfiguredCurrent)
-	if !ok || f.Amps != 16 || f.Receipt.RequestID != result.Prerequisite.RequestID || f.Receipt.RequestID == 0 {
-		t.Fatalf("configured %+v ok=%v prerequisite receipt %d", f, ok, result.Prerequisite.RequestID)
+	if !ok || f.Amps != 16 || f.Receipt.RequestID != result.Readback.RequestID || f.Receipt.RequestID == 0 {
+		t.Fatalf("configured %+v ok=%v readback receipt %d", f, ok, result.Readback.RequestID)
 	}
 	batches := session.committed()
 	if len(batches) == 0 {

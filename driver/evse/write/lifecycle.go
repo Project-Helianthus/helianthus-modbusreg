@@ -44,10 +44,10 @@ func (w *Writer) routeOf(node driver.NodeRef, element driver.Element, operationI
 }
 
 // Start declares the sources of the allocated current of the connector and of
-// the supply state of the charger and the setting routes of the two operations
+// the supply state of the charger and the setting routes of the three operations
 // in its own transaction on the session of the reader, then registers the
-// executor of each. It starts after the reader. Where the bound setter is not
-// qualified for the build, nothing is declared and no executor is registered;
+// executor of each. It starts after the reader. Where the setter is not
+// available for the configuration, nothing is declared and no executor is registered;
 // the reads of the reader are unchanged.
 func (w *Writer) Start(ctx context.Context, session driver.Session) (err error) {
 	w.mu.Lock()
@@ -81,6 +81,7 @@ func (w *Writer) Start(ctx context.Context, session driver.Session) (err error) 
 	routes := []driver.SettingRoute{
 		w.routeOf(node, w.element(node), OperationID, reader.SetAllocated),
 		w.routeOf(node, w.supplyElement(node), SupplyOperationID, reader.SetSupply),
+		w.routeOf(node, w.element(node), ExpiryOperationID, reader.SetAllocatedWithExpiry),
 	}
 	tx, err := session.Publisher().Begin(ctx)
 	if err != nil {
@@ -88,10 +89,14 @@ func (w *Writer) Start(ctx context.Context, session driver.Session) (err error) 
 	}
 	// The session commits a transaction only with a staged batch, so the
 	// transaction stages the session's own batch, which carries no record: the
-	// source and the route are what it declares.
+	// sources and the routes are what it declares. The two operations of the
+	// allocated current write one element and share its source.
 	stages := []error{tx.Stage(stamp)}
+	for _, route := range routes[:2] {
+		stages = append(stages, tx.DeclareSource(driver.Source{For: route.For, Producer: route.Owner.Producer, PathKey: PathKey}))
+	}
 	for _, route := range routes {
-		stages = append(stages, tx.DeclareSource(driver.Source{For: route.For, Producer: route.Owner.Producer, PathKey: PathKey}), tx.DeclareSettingRoute(route))
+		stages = append(stages, tx.DeclareSettingRoute(route))
 	}
 	for _, stage := range stages {
 		if stage != nil {

@@ -96,7 +96,7 @@ func (w *Writer) guardMatches(g operation.GuardClaims) bool {
 		g.DriverGeneration != id.generation {
 		return false
 	}
-	for _, capability := range []reader.Capability{w.capability(), reader.SetSupply} {
+	for _, capability := range []reader.Capability{w.capability(), reader.SetAllocatedWithExpiry, reader.SetSupply} {
 		if scopedAs(p.ServiceInstanceIdentifier(capability), g.ServiceInstance) && scopedAs(p.CapabilityInstanceIdentifier(capability), g.CapabilityInstance) {
 			return true
 		}
@@ -123,11 +123,11 @@ func (w *Writer) admit(ctx context.Context, guard operation.GuardClaims) string 
 }
 
 // ApplyAllocatedCurrent performs one native provisional set for an amperes
-// value: 0 A pauses, a whole number from 6 A up to the configured current of
-// the latest t28 sets a limit. Any other value, a guard of another epoch or
-// generation and a lifecycle that is not ready are answered before anything is
-// sent. A value equal to the configured current is an ordinary set; release is
-// never selected from a number.
+// value: 0 A pauses, a whole number from 6 A sets a limit. No bound is read
+// before the set; the station decides about the value and its refusal is the
+// result. The request is sent with 900 seconds and renewed. Any other value, a
+// guard of another epoch or generation and a lifecycle that is not ready are
+// answered before anything is sent. Release is never selected from a number.
 func (w *Writer) ApplyAllocatedCurrent(ctx context.Context, guard operation.GuardClaims, amps semreg.Quantity) Result {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -144,64 +144,22 @@ func (w *Writer) ApplyAllocatedCurrent(ctx context.Context, guard operation.Guar
 	case n > 0 && n < FloorAmps:
 		return refused(ReasonBelowFloor)
 	case n == 0:
-		return w.held(guard, pauseRequest(), w.send(ctx, guard, pauseRequest(), 0, Result{}, confirmCurrent))
+		return w.held(guard, pauseRequest(), w.send(ctx, guard, pauseRequest(), 0, Result{}, confirmCurrent), driverLifetime)
 	}
 	return w.set(ctx, guard, n, confirmCurrent)
 }
 
-// pauseRequest is the request of a pause, as the native setter takes it.
+// pauseRequest is the request of a pause without a stated lifetime, as the
+// native setter takes it.
 func pauseRequest() tesla.ProvisionalCurrentLimitRequest {
 	return tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 0, LimitTimeoutSeconds: LimitTimeoutSeconds, InhibitCharging: true}
 }
 
-// set sends a limit of at least the floor that the configured current admits.
-// The caller holds the lifecycle lock.
+// set sends a limit of at least the floor without a stated lifetime. The caller
+// holds the lifecycle lock.
 func (w *Writer) set(ctx context.Context, guard operation.GuardClaims, n uint32, confirm confirmation) Result {
-	configured, pre := w.configuredCurrent(ctx, guard)
-	if pre.Reason != "" {
-		return pre
-	}
-	if n > configured {
-		pre.Level, pre.Reason = LevelFailedNoContact, ReasonAboveConfig
-		return pre
-	}
 	request := tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: n, LimitTimeoutSeconds: LimitTimeoutSeconds}
-	return w.held(guard, request, w.send(ctx, guard, request, n, pre, confirm))
-}
-
-// configuredCurrent is the configured current of the latest t28 of the
-// generation; with none, the t27 → t28 read that learns it. A refusal carries
-// its reason in the returned result; the read, when made, is in it either way.
-func (w *Writer) configuredCurrent(ctx context.Context, guard operation.GuardClaims) (uint32, Result) {
-	var pre Result
-	var record tesla.Gen3ReadRecord
-	if retained, ok := w.acq.Retained(tesla.FC100OperationWCGetProvisional); ok && retained.HasLastGood && retained.Current {
-		record = retained.LastGood
-	} else {
-		if reason := w.admit(ctx, guard); reason != "" {
-			return 0, refused(reason)
-		}
-		read, err := w.acq.Acquire(ctx, tesla.FC100OperationWCGetProvisional)
-		if err != nil {
-			return 0, refused(ReasonPrerequisite + ": " + err.Error())
-		}
-		pre.Prerequisite, pre.HasPrerequisite = read, true
-		pre.PublicationErr = w.cfg.Reader.IngestPolled(ctx, read)
-		record = read
-	}
-	readback, ok := record.ProvisionalReadback()
-	switch {
-	case !ok:
-		pre.Level, pre.Reason = LevelFailedNoContact, ReasonPrerequisite
-	case !readback.HasConfiguredCurrent || readback.ConfiguredCurrentAmps == 0:
-		pre.Level, pre.Reason = LevelFailedNoContact, ReasonNoConfigured
-	default:
-		if !w.acq.UsesDocumentedProvisionalReadback() {
-			pre.Configured, pre.HasConfigured = readback.ConfiguredCurrentAmps, true
-		}
-		return readback.ConfiguredCurrentAmps, pre
-	}
-	return 0, pre
+	return w.held(guard, request, w.send(ctx, guard, request, n, Result{}, confirm), driverLifetime)
 }
 
 // confirmation names the fact whose later candidate confirms a command.
@@ -227,12 +185,6 @@ func (w *Writer) send(ctx context.Context, guard operation.GuardClaims, request 
 	r.PublicationErr = errors.Join(r.PublicationErr, publicationErr)
 	r.Sent, r.HasSent = native.Encoded, native.HasEncoded
 	switch {
-	case native.PossiblyTransmitted && !native.HasEncoded:
-		r.Level, r.Reason = LevelFailedNoContact, ReasonPrerequisite
-		if native.Reason != "" {
-			r.Reason += ": " + native.Reason
-		}
-		return r
 	case !native.PossiblyTransmitted:
 		r.Level, r.Reason = LevelFailedNoContact, ReasonSetRefused
 		if err != nil {
@@ -240,7 +192,7 @@ func (w *Writer) send(ctx context.Context, guard operation.GuardClaims, request 
 		}
 		return r
 	case native.Set.State == tesla.Gen3ReadEvidenceRejected:
-		r.Level, r.Reason = LevelNoEffect, ReasonRejected
+		r.Level, r.Reason = LevelNoEffect, rejectedReason(native.Set)
 		return r
 	case !native.Acknowledged:
 		r.Level, r.Reason = LevelUnknown, ReasonNoAcknowledge
@@ -280,6 +232,17 @@ func (w *Writer) send(ctx context.Context, guard operation.GuardClaims, request 
 		}
 	}
 	return r
+}
+
+// rejectedReason carries the code of the station's refusal.
+func rejectedReason(set tesla.Gen3ReadRecord) string {
+	switch {
+	case set.HasApplicationStatus:
+		return ReasonRejected + " with status " + strconv.FormatUint(uint64(set.ApplicationStatus), 10)
+	case set.HasExceptionStatus:
+		return ReasonRejected + " with Modbus exception " + strconv.FormatUint(uint64(set.ExceptionStatus), 10)
+	}
+	return ReasonRejected
 }
 
 // sentWall is the wall time at which the t25 request was written: its

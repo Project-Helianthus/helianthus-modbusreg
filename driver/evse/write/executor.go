@@ -13,8 +13,8 @@ var _ driver.Executor = (*Writer)(nil)
 // the amperes argument is one native set or pause and the boolean false is the
 // typed release; the boolean true, a request that carries anything else or more
 // than one argument, and a route or connector with no registered owner send
-// nothing and are answered with their reason. The supply operation is described
-// at ApplySupply.
+// nothing and are answered with their reason. The set with an expiry is described
+// at ApplyAllocatedCurrentWithExpiry and the supply operation at ApplySupply.
 func (w *Writer) Execute(ctx context.Context, d driver.Dispatch) (driver.Completion, error) {
 	if d.Request.Operation == definition(SupplyOperationID) {
 		request, reason := w.decodeSupply(d)
@@ -22,6 +22,13 @@ func (w *Writer) Execute(ctx context.Context, d driver.Dispatch) (driver.Complet
 			return w.completion(d, refused(reason)), nil
 		}
 		return w.completion(d, w.ApplySupply(ctx, d.Guard, request)), nil
+	}
+	if d.Request.Operation == definition(ExpiryOperationID) {
+		amps, expiry, reason := w.decodeExpiry(d)
+		if reason != "" {
+			return w.completion(d, refused(reason)), nil
+		}
+		return w.completion(d, w.ApplyAllocatedCurrentWithExpiry(ctx, d.Guard, amps, expiry)), nil
 	}
 	amps, release, reason := w.decode(d)
 	if reason != "" {

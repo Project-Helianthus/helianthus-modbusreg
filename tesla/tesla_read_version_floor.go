@@ -64,8 +64,3 @@ func (profile Gen3HSCProfile) readApplicability() (ReadApplicabilityGrade, strin
 	}
 	return ReadGradeHypothesis, ""
 }
-
-func (profile Gen3HSCProfile) documentedCurrentLimitLayout() bool {
-	version, ok := teslaReadFirmware(profile.Version())
-	return ok && (version == [3]uint64{26, 34, 0} || version == [3]uint64{26, 42, 0})
-}

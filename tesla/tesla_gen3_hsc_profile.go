@@ -26,12 +26,10 @@ type Gen3HSCProfileConfig struct {
 	Version string
 	// VersionEvidence is the bounded native version payload associated with Version.
 	// It is retained byte-for-byte; callers may use an empty value when none exists.
-	VersionEvidence        []byte
-	ActivationCapable      bool
-	PrivateFunctionCapable bool
-	OperationCapable       bool
-	// ProvisionalSetQualified declares exact t25/t26 compatibility for this build.
-	ProvisionalSetQualified            bool
+	VersionEvidence                    []byte
+	ActivationCapable                  bool
+	PrivateFunctionCapable             bool
+	OperationCapable                   bool
 	PersistentSettingsOperationVersion string
 	PersistentCurrentOnlyQualified     bool
 }

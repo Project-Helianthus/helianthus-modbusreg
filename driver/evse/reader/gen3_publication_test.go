@@ -3,6 +3,7 @@ package reader
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -56,7 +57,6 @@ func mutationConfig() ChargerConfig {
 	cfg.Operations = []tesla.FC100Operation{tesla.FC100OperationCommonSystemInfo}
 	cfg.Windows[tesla.FC100OperationCommonSystemInfo] = tesla.Gen3ReadWindow{Freshness: time.Hour, Retention: 2 * time.Hour}
 	cfg.Windows[tesla.FC100OperationWCGetProvisional] = tesla.Gen3ReadWindow{Freshness: time.Hour, Retention: 2 * time.Hour}
-	cfg.ProvisionalReadbackQualified, cfg.ProvisionalSetQualified = true, true
 	return cfg
 }
 
@@ -67,9 +67,9 @@ func startMutation(t *testing.T) (*ChargerReader, *fakeSession, *charger, *clock
 	return reader, session, c, clk
 }
 
-func pushMutation(c *charger, prereq, readback scalars, setWall, readbackWall int64) {
+// pushMutation scripts one t25 → t26, t27 → t28: a set reads nothing first.
+func pushMutation(c *charger, readback scalars, setWall, readbackWall int64) {
 	c.endpoint.push(
-		step{echo: true, terminal: terminal(6, 28, readbackBody(prereq))},
 		step{terminal: terminal(6, 26, nil), wall: setWall},
 		step{echo: true, terminal: terminal(6, 28, readbackBody(readback)), wall: readbackWall},
 	)
@@ -88,8 +88,7 @@ func settle(t *testing.T, reader *ChargerReader, request tesla.ProvisionalCurren
 
 func TestMismatchedReadbackFeedsTheReturnedValuesImmediately(t *testing.T) {
 	reader, session, c, _ := startMutation(t)
-	pushMutation(c, scalars{limit: u(6), timeout: u(900), inhibit: b(false), configured: u(32)},
-		scalars{limit: u(12), timeout: u(900), inhibit: b(false), configured: u(32)}, 1000, 1010)
+	pushMutation(c, scalars{limit: u(12), timeout: u(900), inhibit: b(false), configured: u(32)}, 1000, 1010)
 	result := settle(t, reader, tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900})
 	if result.Comparison != tesla.CurrentLimitMismatch {
 		t.Fatalf("comparison %s: %+v", result.Comparison, result)
@@ -122,8 +121,7 @@ func TestSetAnchoredExpiryAtSixtyAndSeventySeconds(t *testing.T) {
 	}{"before expiry": {59 * time.Second, false}, "at expiry": {60 * time.Second, true}, "after expiry": {61 * time.Second, true}} {
 		t.Run(name, func(t *testing.T) {
 			reader, session, c, clk := startMutation(t)
-			pushMutation(c, scalars{limit: u(6), timeout: u(900), inhibit: b(false), configured: u(32)},
-				scalars{limit: u(12), timeout: u(60), inhibit: b(false), configured: u(32)}, 1000, 1070)
+			pushMutation(c, scalars{limit: u(12), timeout: u(60), inhibit: b(false), configured: u(32)}, 1000, 1070)
 			result := settle(t, reader, tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900})
 			clk.set(time.Unix(1000, 0).Add(tc.offset))
 			if err := reader.IngestSetResult(context.Background(), result); err != nil {
@@ -148,25 +146,29 @@ func TestSetAnchoredExpiryAtSixtyAndSeventySeconds(t *testing.T) {
 
 func TestStandaloneReadbackExpiryUsesItsOwnReceipt(t *testing.T) {
 	reader, _, c, clk := startMutation(t)
-	pushMutation(c, scalars{limit: u(6), timeout: u(60), inhibit: b(false), configured: u(32)},
-		scalars{limit: u(12), timeout: u(900), inhibit: b(false), configured: u(32)}, 1000, 1070)
+	c.endpoint.push(step{echo: true, terminal: terminal(6, 28, readbackBody(scalars{limit: u(6), timeout: u(60), inhibit: b(false), configured: u(32)})), wall: 990})
+	var standaloneRead tesla.Gen3ReadRecord
+	waitFor(t, "the standalone read", func() bool {
+		var err error
+		standaloneRead, err = reader.Acquisition().Acquire(context.Background(), tesla.FC100OperationWCGetProvisional)
+		return !errors.Is(err, tesla.ErrTeslaGen3ReadAcquisitionBusy)
+	})
+	pushMutation(c, scalars{limit: u(12), timeout: u(900), inhibit: b(false), configured: u(32)}, 1000, 1070)
 	result := settle(t, reader, tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900})
 	clk.set(time.Unix(1070, 0))
 	if err := reader.IngestSetResult(context.Background(), result); err != nil {
 		t.Fatal(err)
 	}
-	// The prerequisite t28 is a standalone read: its 60 s runs from its own
-	// receipt, and the later mutation readback replaced it with 900 s anchored
-	// at the set acknowledgement.
+	// The mutation readback is anchored at the set acknowledgement; a
+	// standalone t28 runs its 60 s from its own receipt.
 	expiry, _ := reader.View().Fact(ElementAllocatedExpiry)
 	if !expiry.Time.Equal(time.Unix(1900, 0).UTC()) {
 		t.Fatalf("expiry %v", expiry.Time)
 	}
 	standalone := NewFeed()
-	prerequisite := result.Prerequisite
-	standalone.Provisional(ProvisionalObservation{Readback: mustReadback(t, prerequisite), Receipt: receiptOf(prerequisite), Anchor: receiptOf(prerequisite)})
+	standalone.Provisional(ProvisionalObservation{Readback: mustReadback(t, standaloneRead), Receipt: receiptOf(standaloneRead), Anchor: receiptOf(standaloneRead)})
 	own, _ := standalone.View(At{Wall: time.Unix(0, 0)}).Fact(ElementAllocatedExpiry)
-	if !own.Time.Equal(prerequisite.ReceiptWall.Add(60 * time.Second).UTC()) {
+	if !own.Time.Equal(standaloneRead.ReceiptWall.Add(60 * time.Second).UTC()) {
 		t.Fatalf("standalone expiry %v", own.Time)
 	}
 }
@@ -266,10 +268,10 @@ func TestIngestRefusesOutsideTheLifetime(t *testing.T) {
 }
 
 func TestPublishedBatchIsValidAmpereAndCarriesCapabilities(t *testing.T) {
-	for _, writable := range []bool{true, false} {
+	for _, version := range []string{"wc3_24_44_3", "wc3_25_10_1"} {
 		cfg := syntheticConfig(fiveOperations...)
 		cfg.Operations = append(append([]tesla.FC100Operation(nil), fiveOperations...), tesla.FC100OperationWCGetProvisional)
-		cfg.ProvisionalReadbackQualified, cfg.ProvisionalSetQualified = true, writable
+		cfg.Version = version
 		_, session, c := run(t, cfg, func(e *scriptedEndpoint) {
 			pushPolls(e, cfg.Operations, scalars{limit: u(16), timeout: u(600), inhibit: b(true), configured: u(32)})
 		})
@@ -277,7 +279,7 @@ func TestPublishedBatchIsValidAmpereAndCarriesCapabilities(t *testing.T) {
 		waitFor(t, "a batch", func() bool { return len(session.committed()) == 1 })
 		batch := session.committed()[0]
 		if err := batch.Validate(); err != nil {
-			t.Fatalf("writable=%v: %v", writable, err)
+			t.Fatalf("%s: %v", version, err)
 		}
 		services := map[semreg.ServiceInstanceID]semreg.DefinitionID{}
 		for _, s := range batch.ServiceUpserts {
@@ -290,11 +292,11 @@ func TestPublishedBatchIsValidAmpereAndCarriesCapabilities(t *testing.T) {
 		want := map[semreg.DefinitionID]semreg.DefinitionID{
 			"evse.capability.read.evse": "evse.service.evse", "evse.capability.read.connector": "evse.service.connector"}
 		if len(got) != len(want) {
-			t.Fatalf("writable=%v capabilities %v", writable, got)
+			t.Fatalf("%s capabilities %v", version, got)
 		}
 		for capability, service := range want {
 			if got[capability] != service {
-				t.Fatalf("writable=%v %s on %s", writable, capability, got[capability])
+				t.Fatalf("%s: %s on %s", version, capability, got[capability])
 			}
 		}
 		facts := map[semreg.DefinitionID]semreg.FactCandidate{}
@@ -346,8 +348,7 @@ func TestCertificationGapKeepsMeterAccuracyAbsent(t *testing.T) {
 		Connectors: []GraphConnector{{Label: pub.Connector, Slot: "1"}}}
 	reader, session, c, _ := runWith(t, cfg, pub, nil)
 	waitFor(t, "the first poll", func() bool { return len(c.endpoint.sent()) == 1 })
-	pushMutation(c, scalars{limit: u(6), timeout: u(900), configured: u(32)},
-		scalars{limit: u(12), timeout: u(900), configured: u(32)}, 1000, 1010)
+	pushMutation(c, scalars{limit: u(12), timeout: u(900), configured: u(32)}, 1000, 1010)
 	result := settle(t, reader, tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900})
 	if err := reader.IngestSetResult(context.Background(), result); err != nil {
 		t.Fatal(err)

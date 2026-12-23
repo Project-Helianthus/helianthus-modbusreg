@@ -45,12 +45,13 @@ type Result struct {
 	HasPublished bool
 
 	Native tesla.ProvisionalCurrentLimitResult
-	// Prerequisite is the t27 → t28 read this command made to learn the
+	// Prerequisite is the t27 → t28 read this release made to learn the
 	// configured current; HasPrerequisite is false when the latest t28 of the
-	// generation was used.
+	// generation was used and on a set, which reads nothing first.
 	Prerequisite    tesla.Gen3ReadRecord
 	HasPrerequisite bool
-	// Configured is the t28 configured current for profiles that define it.
+	// Configured is the t28 configured current of a release with the layout of
+	// 24.44.3.
 	Configured    uint32
 	HasConfigured bool
 
@@ -68,7 +69,7 @@ type Result struct {
 }
 
 // LimitRequestSent reports that a t25 request was encoded and possibly transmitted. A
-// native exchange that failed in its prerequisite t27 read encoded no t25.
+// native release that failed in its installation query encoded no t25.
 func (r Result) LimitRequestSent() bool { return r.HasSent && r.Native.PossiblyTransmitted }
 
 func refused(reason string) Result { return Result{Level: LevelFailedNoContact, Reason: reason} }

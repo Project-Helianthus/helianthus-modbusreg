@@ -9,25 +9,24 @@ import (
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 )
 
-// setFor scripts the t28 that learns the configured current, then the exchange.
-func (r *rig) setFor(configured uint32, returned scalars) {
-	r.ep.push(r.readback(idle(configured), 990))
+// setFor scripts the exchange of a set, which reads no bound before its t25.
+func (r *rig) setFor(returned scalars) {
 	r.exchange(returned, 1000, 1002)
 }
 
 func TestSixteenAmpsSetIsConfirmedByTheReturnedReadback(t *testing.T) {
 	r := newRig(t)
-	r.setFor(32, device(16, 900, false))
+	r.setFor(device(16, 900, false))
 	result := r.apply(amperes("16", 0))
 	if result.Level != LevelReadbackConfirmed {
 		t.Fatalf("level %s (%s): %+v", result.Level, result.Reason, result.Native)
 	}
-	r.wantLog("t27", "t25(16,900,false)", "t27")
+	r.wantLog("t25(16,900,false)", "t27")
 	if !result.HasSent || result.Sent.LimitCurrentMaxAmps != 16 || result.Sent.LimitTimeoutSeconds != 900 || result.Sent.InhibitCharging {
 		t.Fatalf("sent %+v", result.Sent)
 	}
-	if !result.HasPrerequisite || !result.HasConfigured || result.Configured != 32 {
-		t.Fatalf("the configured current is not from a t28 read first: %+v", result)
+	if result.HasPrerequisite || result.HasConfigured {
+		t.Fatalf("a set read a bound: %+v", result)
 	}
 	if !result.HasReturned || result.Returned.LimitCurrentMaxAmps != 16 || result.Returned.LimitTimeoutSeconds != 900 || result.Returned.InhibitCharging {
 		t.Fatalf("returned %+v", result.Returned)
@@ -57,7 +56,7 @@ func TestReturnedValuesThatDifferAreEvidenceAndNotConfirmation(t *testing.T) {
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			r := newRig(t)
-			r.setFor(32, row.returned)
+			r.setFor(row.returned)
 			result := r.apply(amperes("16", 0))
 			if result.Level != row.level || result.Level == LevelReadbackConfirmed {
 				t.Fatalf("level %s (%s), want %s", result.Level, result.Reason, row.level)
@@ -88,12 +87,12 @@ func TestReturnedValuesThatDifferAreEvidenceAndNotConfirmation(t *testing.T) {
 
 func TestPauseSendsSixAmpsInhibitAndPublishesZero(t *testing.T) {
 	r := newRig(t)
-	r.setFor(32, device(6, 900, true))
+	r.setFor(device(6, 900, true))
 	result := r.apply(amperes("0", 0))
 	if result.Level != LevelReadbackConfirmed {
 		t.Fatalf("level %s (%s)", result.Level, result.Reason)
 	}
-	r.wantLog("t27", "t25(6,900,true)", "t27")
+	r.wantLog("t25(6,900,true)", "t27")
 	if result.Sent.LimitCurrentMaxAmps != 6 || result.Sent.LimitTimeoutSeconds != 900 || !result.Sent.InhibitCharging {
 		t.Fatalf("sent %+v", result.Sent)
 	}
@@ -137,41 +136,52 @@ func TestValuesTheDeviceAndItsStandardDoNotAdmitSendNothing(t *testing.T) {
 		}
 		r.wantLog()
 	})
-	t.Run("above the configured current with a t28 retained", func(t *testing.T) {
-		r := newRig(t)
-		r.seed(idle(16), 990)
-		result := r.apply(amperes("20", 0))
-		if result.Level != LevelFailedNoContact || result.Reason != ReasonAboveConfig || result.HasPrerequisite {
-			t.Fatalf("%s %q %+v", result.Level, result.Reason, result)
-		}
-		r.wantLog()
-	})
-	t.Run("above the configured current with no t28 reads t27 and sends no t25", func(t *testing.T) {
-		r := newRig(t)
-		r.ep.push(r.readback(idle(16), 990))
-		result := r.apply(amperes("20", 0))
-		if result.Level != LevelFailedNoContact || result.Reason != ReasonAboveConfig || !result.HasPrerequisite {
-			t.Fatalf("%s %q", result.Level, result.Reason)
-		}
-		r.wantLog("t27")
-		retained, ok := r.reader.Acquisition().Retained(tesla.FC100OperationWCGetProvisional)
-		if !ok || !retained.HasLastGood {
-			t.Fatal("the t28 is not retained")
-		}
-		if last, ok := r.reader.Feed().LastProvisional(); !ok || !last.Readback.HasConfiguredCurrent || last.Readback.ConfiguredCurrentAmps != 16 {
-			t.Fatalf("the t28 did not reach the reader: %+v", last)
-		}
-	})
-	t.Run("a t28 without a usable configured current", func(t *testing.T) {
-		for name, s := range map[string]scalars{"zero": {limit: u(32), configured: u(0)}, "omitted": {limit: u(32)}} {
+}
+
+// The configured current of a t28 bounds no set: neither one below the request
+// nor a zero or omitted one, and no t27 is read to learn one.
+func TestASetReadsAndAppliesNoBound(t *testing.T) {
+	for name, seed := range map[string]*scalars{
+		"configured below the request": {limit: u(32), configured: u(16)},
+		"configured zero":              {limit: u(32), configured: u(0)},
+		"configured omitted":           {limit: u(32)},
+		"no t28 at all":                nil,
+	} {
+		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
-			r.seed(s, 990)
-			if result := r.apply(amperes("16", 0)); result.Reason != ReasonNoConfigured || result.Level != LevelFailedNoContact {
-				t.Fatalf("%s: %s %q", name, result.Level, result.Reason)
+			if seed != nil {
+				r.seed(*seed, 990)
 			}
-			r.wantLog()
-		}
-	})
+			r.setFor(device(20, 900, false))
+			result := r.apply(amperes("20", 0))
+			if result.Level != LevelReadbackConfirmed || result.HasPrerequisite || result.HasConfigured {
+				t.Fatalf("%s %q %+v", result.Level, result.Reason, result)
+			}
+			r.wantLog("t25(20,900,false)", "t27")
+		})
+	}
+}
+
+// A status reply of the station is the result of the set, with its code. The
+// limit in force keeps its renewal, because the refused t25 had no effect.
+func TestAStationRefusalIsTheResultWithItsCode(t *testing.T) {
+	for _, status := range []byte{9, 3, 13} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			r := newRig(t)
+			setAndHold(t, r, 32)
+			waitFor(t, "the renewal to wait", func() bool { return r.clk.waiting() == 1 })
+			r.ep.push(step{terminal: terminal(4, 1, []byte{0x0a, 0x02, 0x08, status}), wall: 1100})
+			result := r.apply(amperes("20", 0))
+			want := fmt.Sprintf("%s with status %d", ReasonRejected, status)
+			if result.Level != LevelNoEffect || result.Reason != want || result.Native.Set.ApplicationStatus != uint64(status) {
+				t.Fatalf("%s %q %+v", result.Level, result.Reason, result.Native.Set)
+			}
+			r.wantLog("t25(16,900,false)", "t27", "t25(20,900,false)")
+			if !r.armed() {
+				t.Fatal("a refused set ended the renewal of the limit in force")
+			}
+		})
+	}
 }
 
 // Each field of the guard is varied alone; the mutation each row catches is the
@@ -218,7 +228,7 @@ func TestALifecycleThatIsNotReadySendsNothing(t *testing.T) {
 
 func TestATimeoutAfterPossibleTransmissionIsNotResent(t *testing.T) {
 	r := newRig(t)
-	r.ep.push(r.readback(idle(32), 990), step{timeout: true})
+	r.ep.push(step{timeout: true})
 	result := r.apply(amperes("16", 0))
 	if result.Level != LevelUnknown || result.Reason != ReasonNoAcknowledge {
 		t.Fatalf("%s %q", result.Level, result.Reason)
@@ -227,17 +237,17 @@ func TestATimeoutAfterPossibleTransmissionIsNotResent(t *testing.T) {
 	if again.Level != LevelFailedNoContact {
 		t.Fatalf("the second command: %s %q", again.Level, again.Reason)
 	}
-	r.wantLog("t27", "t25(16,900,false)")
+	r.wantLog("t25(16,900,false)")
 }
 
 func TestAnAcknowledgementWithoutReadbackIsProtocolAcknowledgement(t *testing.T) {
 	r := newRig(t)
-	r.ep.push(r.readback(idle(32), 990), r.ack(1000), step{timeout: true})
+	r.ep.push(r.ack(1000), step{timeout: true})
 	result := r.apply(amperes("16", 0))
 	if result.Level != LevelProtocolAck || result.Reason != ReasonNoReadback || result.HasReturned {
 		t.Fatalf("%s %q", result.Level, result.Reason)
 	}
-	r.wantLog("t27", "t25(16,900,false)", "t27")
+	r.wantLog("t25(16,900,false)", "t27")
 }
 
 func TestDocumentedCurrentLimitReadbackConfirmsAbsentOrFalseInhibit(t *testing.T) {
@@ -345,8 +355,10 @@ func TestDocumentedPauseReadbackWithOmittedInhibitPublishesNothing(t *testing.T)
 	}
 }
 
+// pushDocumentedSet scripts one t25 → t25, t27 → t28: a set reads no settings.
 func pushDocumentedSet(r *rig, sent, returned scalars) {
-	pushDocumentedExchange(r, 32, sent, returned, 995)
+	sent.configured = nil
+	r.ep.push(step{terminal: terminal(6, 25, readbackBody(sent)), wall: 1000}, r.readback(returned, 1002))
 }
 
 // settings is a t6 of a station with the given maximum: the installation
@@ -356,9 +368,10 @@ func settings(maximum uint32) []byte {
 	return append(append([]byte{0x0a, byte(len(current))}, current...), 0x1a, 0x00)
 }
 
-// pushDocumentedExchange scripts one t5 → t6, t25 → t25, t27 → t28 of a station
-// with the given maximum, with receipts from the given wall second on.
-func pushDocumentedExchange(r *rig, maximum uint32, sent, returned scalars, wall int64) {
+// pushDocumentedRelease scripts one t5 → t6, t25 → t25, t27 → t28 of a station
+// with the given maximum, with receipts from the given wall second on: the
+// release with the layout of 26.42.0.
+func pushDocumentedRelease(r *rig, maximum uint32, sent, returned scalars, wall int64) {
 	sent.configured = nil
 	r.ep.push(
 		step{echo: true, terminal: terminal(6, 6, settings(maximum)), wall: wall},
@@ -367,10 +380,17 @@ func pushDocumentedExchange(r *rig, maximum uint32, sent, returned scalars, wall
 	)
 }
 
+// pushRemoval scripts the release with the layout of 26.34.0: the removal form
+// and the t28 that carries the default limit alone.
+func pushRemoval(r *rig, wall int64) {
+	removal := scalars{limit: u(0), timeout: u(0), inhibit: b(false)}
+	r.ep.push(step{terminal: terminal(6, 25, readbackBody(removal)), wall: wall}, r.readback(idle(32), wall+2))
+}
+
 func wantDocumentedFrames(r *rig, set string) {
 	r.t.Helper()
 	got := r.ep.sent()[r.base:]
-	want := []string{"0432022a00", set, "053203da0100"}
+	want := []string{set, "053203da0100"}
 	if len(got) != len(want) {
 		r.t.Fatalf("sent %d requests, want %d", len(got), len(want))
 	}

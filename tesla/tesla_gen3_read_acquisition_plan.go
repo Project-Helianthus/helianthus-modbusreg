@@ -211,7 +211,6 @@ func (acquisition *Gen3ReadAcquisition) recover(ctx context.Context, endpoint Ge
 	if !closed && owned {
 		acquisition.lastGeneration = acquisition.epochGeneration
 		acquisition.epochGeneration = 0
-		acquisition.readbackSeen = 0
 		acquisition.state = Gen3ReadLifecycleActivating
 		if acquisition.activationObserved {
 			acquisition.state = Gen3ReadLifecycleReady
@@ -252,9 +251,6 @@ func (acquisition *Gen3ReadAcquisition) retainLocked(record Gen3ReadRecord) {
 	entry.lastAttempt = record.clone()
 	entry.hasLastAttempt = true
 	if record.State == Gen3ReadEvidenceAck {
-		if record.Operation == FC100OperationWCGetProvisional {
-			acquisition.readbackSeen = record.Generation
-		}
 		entry.lastGood = record.clone()
 		entry.hasLastGood = true
 	}

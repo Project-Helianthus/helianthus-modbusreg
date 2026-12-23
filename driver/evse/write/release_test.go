@@ -37,7 +37,7 @@ func TestReleaseSendsTheConfiguredCurrentOnceAndStopsRenewal(t *testing.T) {
 	waitFor(t, "the renewal to wait", func() bool { return r.clk.waiting() == 1 })
 	r.exchange(configuredAs(device(20, 900, false), 20), 1100, 1102)
 	completion := r.execute(booleanArg(false))
-	r.wantLog("t27", "t25(16,900,false)", "t27", "t25(20,900,false)", "t27")
+	r.wantLog("t25(16,900,false)", "t27", "t25(20,900,false)", "t27")
 	if completion.Outcome != operation.OutcomeAcknowledgedUnverified || completion.Readback != nil || completion.ReadbackSnapshot != nil {
 		t.Fatalf("a release is acknowledged and never read back: %+v", completion.Outcome)
 	}
@@ -50,7 +50,7 @@ func TestReleaseSendsTheConfiguredCurrentOnceAndStopsRenewal(t *testing.T) {
 	r.exchange(device(16, 900, false), 1400, 1402)
 	r.clk.advance(time.Hour)
 	time.Sleep(20 * time.Millisecond)
-	r.wantLog("t27", "t25(16,900,false)", "t27", "t25(20,900,false)", "t27")
+	r.wantLog("t25(16,900,false)", "t27", "t25(20,900,false)", "t27")
 	var kinds []semreg.DefinitionID
 	for _, e := range completion.OutcomeEvidence {
 		kinds = append(kinds, e.Kind)
@@ -101,23 +101,23 @@ func TestAReleaseIsNeverReadbackConfirmed(t *testing.T) {
 	}
 }
 
-func TestDocumentedReleaseKeepsTheDefaultLimitAsNativeReadback(t *testing.T) {
+func TestTheRemovalReleaseKeepsTheDefaultLimitAsNativeReadback(t *testing.T) {
 	r := newRig(t, func(cfg *reader.ChargerConfig) { cfg.Version = "26.34.0" })
 	r.seed(idle(32), 990)
-	returned := idle(32)
-	returned.inhibit = b(false)
-	pushDocumentedSet(r, device(32, 900, false), returned)
+	pushRemoval(r, 1000)
 	r.clk.set(unix(1001))
 	got := r.writer.release(ctxb(), r.guard())
-	if got.Level != LevelProtocolAck || !got.Release || got.Matches || got.HasPublished || !got.HasReturned || got.Returned.LimitCurrentMaxAmps != 32 {
+	if got.Level != LevelProtocolAck || !got.Release || !got.Matches || got.HasPublished || !got.HasReturned || got.Returned.LimitCurrentMaxAmps != 32 {
 		t.Fatalf("release level %s, match=%t, publication=%t, reply %+v", got.Level, got.Matches, got.HasPublished, got.Returned)
 	}
-	wantDocumentedFrames(r, "0e320cca01090a0708201084071800")
+	wantDocumentedFrames(r, frameRemoval)
 }
 
 const (
 	frameSettingsQuery = "0432022a00"
 	frameReadbackQuery = "053203da0100"
+	// frameRemoval is the t25 with current 0, timeout 0 and inhibit false.
+	frameRemoval = "0d320bca01080a06080010001800"
 )
 
 // limitFrame is the t25 payload of a current below 128 A with 900 seconds.
@@ -144,42 +144,47 @@ func (r *rig) wantFrames(want ...string) {
 	}
 }
 
-// documentedBuilds are the builds on which the configured current is the one of
-// the installation settings.
+// documentedBuilds are the builds of the two documented release forms.
 var documentedBuilds = []string{"26.34.0", "26.42.0"}
 
-// limitInForce is a rig on a documented build whose station has the given
-// maximum, with a set or a pause (0 A) acknowledged, read back and waiting for
-// its renewal. It returns the t25 frame of that limit.
-func limitInForce(t *testing.T, version string, maximum, amps uint32) (*rig, string) {
+// limitInForce is a rig on a documented build with a set or a pause (0 A)
+// acknowledged, read back and waiting for its renewal. It returns the t25 frame
+// of that limit.
+func limitInForce(t *testing.T, version string, amps uint32) (*rig, string) {
 	t.Helper()
 	r := newRig(t, func(cfg *reader.ChargerConfig) { cfg.Version = version })
 	r.seed(idle(32), 990)
 	sent := device(max(amps, FloorAmps), 900, amps == 0)
-	pushDocumentedExchange(r, maximum, sent, sent, 995)
+	pushDocumentedSet(r, sent, sent)
 	if result := r.apply(amperes(strconv.Itoa(int(amps)), 0)); result.Level != LevelReadbackConfirmed {
 		t.Fatalf("level %s (%s)", result.Level, result.Reason)
 	}
 	waitFor(t, "the renewal to wait", func() bool { return r.clk.waiting() == 1 })
 	frame := limitFrame(max(amps, FloorAmps), amps == 0)
-	r.wantFrames(frameSettingsQuery, frame, frameReadbackQuery)
+	r.wantFrames(frame, frameReadbackQuery)
 	return r, frame
 }
 
-// On 26.34.0 and 26.42.0 the release sends the maximum of the settings reply,
-// read in the same reservation, and not the current member of the t28, which is
-// 32 on every station.
-func TestDocumentedReleaseSendsTheMaximumOfTheStationOnceAndStopsRenewal(t *testing.T) {
+// The release of 26.34.0 is the removal form and reads nothing before it. The one
+// of 26.42.0 sends the maximum of the settings reply, read in the same
+// reservation, and not the current member of the t28, which is 32 on every
+// station.
+func TestDocumentedReleaseIsSentOnceAndStopsRenewal(t *testing.T) {
 	for _, version := range documentedBuilds {
 		for _, maximum := range []uint32{16, 20, 32} {
 			for name, amps := range map[string]uint32{"after a set": 12, "after a pause": 0} {
 				t.Run(fmt.Sprintf("%s/%d A/%s", version, maximum, name), func(t *testing.T) {
-					r, frame := limitInForce(t, version, maximum, amps)
-					released := device(maximum, 900, false)
-					pushDocumentedExchange(r, maximum, released, released, 1095)
+					r, frame := limitInForce(t, version, amps)
+					want := []string{frame, frameReadbackQuery}
+					if version == "26.42.0" {
+						released := device(maximum, 900, false)
+						pushDocumentedRelease(r, maximum, released, released, 1095)
+						want = append(want, frameSettingsQuery, limitFrame(maximum, false), frameReadbackQuery)
+					} else {
+						pushRemoval(r, 1095)
+						want = append(want, frameRemoval, frameReadbackQuery)
+					}
 					completion := r.execute(booleanArg(false))
-					want := []string{frameSettingsQuery, frame, frameReadbackQuery,
-						frameSettingsQuery, limitFrame(maximum, false), frameReadbackQuery}
 					r.wantFrames(want...)
 					if completion.Outcome != operation.OutcomeAcknowledgedUnverified || completion.Readback != nil || completion.ReadbackSnapshot != nil {
 						t.Fatalf("a release is acknowledged and never read back: %+v", completion.Outcome)
@@ -187,8 +192,9 @@ func TestDocumentedReleaseSendsTheMaximumOfTheStationOnceAndStopsRenewal(t *test
 					if r.armed() {
 						t.Fatal("the renewal was not stopped")
 					}
-					if got, ok := r.reader.View().Fact(reader.ElementAllocatedCurrent); !ok || got.Amps != maximum {
-						t.Fatalf("the t28 of the release is not published: %+v", got)
+					got, ok := r.reader.View().Fact(reader.ElementAllocatedCurrent)
+					if ok != (version == "26.42.0") || (ok && got.Amps != maximum) {
+						t.Fatalf("the t28 of the release is not what is published: %t %+v", ok, got)
 					}
 					r.clk.advance(RenewPeriod)
 					time.Sleep(20 * time.Millisecond)
@@ -203,15 +209,24 @@ func TestAFirstDocumentedReleaseNeedsNoEarlierReadback(t *testing.T) {
 	for _, version := range documentedBuilds {
 		t.Run(version, func(t *testing.T) {
 			r := newRig(t, func(cfg *reader.ChargerConfig) { cfg.Version = version })
-			released := device(16, 900, false)
-			pushDocumentedExchange(r, 16, released, released, 995)
+			var want []string
+			var sent tesla.ProvisionalCurrentLimitRequest
+			if version == "26.42.0" {
+				released := device(16, 900, false)
+				pushDocumentedRelease(r, 16, released, released, 995)
+				want = []string{frameSettingsQuery, limitFrame(16, false), frameReadbackQuery}
+				sent = tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900}
+			} else {
+				pushRemoval(r, 995)
+				want = []string{frameRemoval, frameReadbackQuery}
+			}
 			r.clk.set(unix(1001))
 			got := r.writer.release(ctxb(), r.guard())
-			r.wantFrames(frameSettingsQuery, limitFrame(16, false), frameReadbackQuery)
+			r.wantFrames(want...)
 			if got.Level != LevelProtocolAck || !got.Release || got.HasPrerequisite || got.HasConfigured || got.Snapshot != nil || got.Candidate != nil {
 				t.Fatalf("release %s (%s): %+v", got.Level, got.Reason, got)
 			}
-			if !got.HasSent || got.Sent != (tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900}) {
+			if !got.HasSent || got.Sent != sent {
 				t.Fatalf("sent %+v", got.Sent)
 			}
 		})
@@ -219,7 +234,7 @@ func TestAFirstDocumentedReleaseNeedsNoEarlierReadback(t *testing.T) {
 }
 
 // Without a usable maximum in a settings reply there is nothing to send: the
-// refusal is reported and the limit in force keeps its renewal.
+// renewal ends and the result says that the limit runs out by itself.
 func TestADocumentedReleaseWithoutAMaximumSendsNoLimit(t *testing.T) {
 	reply := func(body ...byte) step { return step{echo: true, terminal: terminal(6, 6, body), wall: 1095} }
 	replies := map[string]step{
@@ -232,46 +247,36 @@ func TestADocumentedReleaseWithoutAMaximumSendsNoLimit(t *testing.T) {
 		"below the set floor": reply(0x0a, 0x02, 0x08, 0x05),
 		"not an integer":      reply(0x0a, 0x02, 0x0a, 0x00),
 	}
-	for _, version := range documentedBuilds {
-		for name, answer := range replies {
-			t.Run(version+"/"+name, func(t *testing.T) {
-				r, frame := limitInForce(t, version, 16, 12)
-				r.ep.push(answer)
-				completion := r.execute(booleanArg(false))
-				r.wantFrames(frameSettingsQuery, frame, frameReadbackQuery, frameSettingsQuery)
-				if completion.Outcome != operation.OutcomeFailedNoContact || completion.Dispatch.Delivery != operation.DeliveryNotSent {
-					t.Fatalf("%s %s", completion.Outcome, completion.Dispatch.Delivery)
-				}
-				steps := completion.CompoundExecution.Steps
-				if last := steps[len(steps)-1]; last.Attempted || !strings.HasPrefix(last.Reason, ReasonSetRefused+": ") {
-					t.Fatalf("the refusal is not reported: %+v", last)
-				}
-				if !r.armed() {
-					t.Fatal("the refusal ended the renewal of the limit in force")
-				}
-				if name == "missing" {
-					// The unanswered query fenced the lifecycle: the renewal
-					// stays armed and has nothing to send on.
-					return
-				}
-				sent := device(12, 900, false)
-				pushDocumentedExchange(r, 16, sent, sent, 1295)
-				r.clk.advance(RenewPeriod)
-				waitFor(t, "the renewal", func() bool { return len(r.frames()) >= 7 })
-				r.wantFrames(frameSettingsQuery, frame, frameReadbackQuery, frameSettingsQuery,
-					frameSettingsQuery, frame, frameReadbackQuery)
-			})
-		}
+	for name, answer := range replies {
+		t.Run(name, func(t *testing.T) {
+			r, frame := limitInForce(t, "26.42.0", 12)
+			r.ep.push(answer)
+			completion := r.execute(booleanArg(false))
+			r.wantFrames(frame, frameReadbackQuery, frameSettingsQuery)
+			if completion.Outcome != operation.OutcomeFailedNoContact || completion.Dispatch.Delivery != operation.DeliveryNotSent {
+				t.Fatalf("%s %s", completion.Outcome, completion.Dispatch.Delivery)
+			}
+			steps := completion.CompoundExecution.Steps
+			if last := steps[len(steps)-1]; last.Attempted || !strings.HasPrefix(last.Reason, ReasonSetRefused+": ") || !strings.HasSuffix(last.Reason, "; "+ReasonRunsOut) {
+				t.Fatalf("the refusal is not reported: %+v", last)
+			}
+			if r.armed() {
+				t.Fatal("the release did not end the renewal")
+			}
+			r.clk.advance(RenewPeriod)
+			time.Sleep(20 * time.Millisecond)
+			r.wantFrames(frame, frameReadbackQuery, frameSettingsQuery)
+		})
 	}
 }
 
-// A configured current that is zero or omitted cannot form the release triple:
-// nothing is sent, the t28 is kept, and the limit in force keeps its renewal.
+// With the layout of 24.44.3 a configured current that is zero, omitted or below
+// the minimum cannot form the release: nothing is sent, the renewal ends and the
+// result says that the limit runs out by itself.
 func TestAReleaseWithoutAUsableConfiguredCurrentSendsNothing(t *testing.T) {
-	for name, configured := range map[string]*uint32{"zero": u(0), "omitted": nil} {
+	for name, configured := range map[string]*uint32{"zero": u(0), "omitted": nil, "below the minimum": u(5)} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
-			r.ep.push(r.readback(idle(32), 990))
 			r.exchange(scalars{limit: u(16), timeout: u(900), inhibit: b(false), configured: configured}, 1000, 1002)
 			if result := r.apply(amperes("16", 0)); result.Level != LevelReadbackConfirmed {
 				t.Fatalf("%s %q", result.Level, result.Reason)
@@ -282,11 +287,17 @@ func TestAReleaseWithoutAUsableConfiguredCurrentSendsNothing(t *testing.T) {
 			if completion.Outcome != operation.OutcomeFailedNoContact || completion.Dispatch.Delivery != operation.DeliveryNotSent {
 				t.Fatalf("%s", completion.Outcome)
 			}
+			steps := completion.CompoundExecution.Steps
+			if last := steps[len(steps)-1]; last.Reason != ReasonNoConfigured+"; "+ReasonRunsOut {
+				t.Fatalf("the result does not say that the limit runs out: %+v", last)
+			}
+			if r.armed() {
+				t.Fatal("the renewal was not ended")
+			}
+			r.clk.advance(RenewPeriod)
+			time.Sleep(20 * time.Millisecond)
 			if len(r.log()) != len(before) {
 				t.Fatalf("something was sent: %v", r.log())
-			}
-			if !r.armed() {
-				t.Fatal("the refusal changed the renewal of the limit in force")
 			}
 			last, ok := r.reader.Feed().LastProvisional()
 			if !ok || last.Readback.HasConfiguredCurrent != (configured != nil) {
@@ -300,8 +311,7 @@ func TestAReleaseWithoutAUsableConfiguredCurrentSendsNothing(t *testing.T) {
 // recorded as one and renewed.
 func TestSettingTheConfiguredCurrentIsNotARelease(t *testing.T) {
 	r := newRig(t)
-	r.ep.push(r.readback(idle(16), 990))
-	r.exchange(device(16, 900, false), 1000, 1002)
+	r.setFor(device(16, 900, false))
 	completion := r.execute(quantityArg(amperes("16", 0)))
 	if completion.Outcome != operation.OutcomeApplied || completion.Readback == nil {
 		t.Fatalf("%s", completion.Outcome)

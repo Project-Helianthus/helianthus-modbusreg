@@ -187,18 +187,15 @@ func wantServed(t *testing.T, session *fakeSession, want map[Slot][]byte) {
 // filled, are absent with their reason.
 func TestNamespaceServesObservationsAndTheProvisionalExchangeWithTheTransportClosed(t *testing.T) {
 	cfg := syntheticConfig(fiveOperations...)
-	cfg.ProvisionalReadbackQualified, cfg.ProvisionalSetQualified = true, true
 	cfg.Windows[tesla.FC100OperationWCGetProvisional] = tesla.Gen3ReadWindow{Freshness: time.Hour, Retention: 2 * time.Hour}
 	reader, session, c := run(t, cfg, func(e *scriptedEndpoint) { pushPolls(e, cfg.Operations, scalars{}) })
 	waitFor(t, "the five observations", func() bool {
 		p, _ := reader.Payload(SlotLoadSharingState)
 		return p.Present
 	})
-	// The mutation's readback is the last t28 by receipt; the prerequisite read is an earlier one.
-	prerequisite := scalars{limit: u(6), timeout: u(900), inhibit: b(false), configured: u(32)}
 	returned := scalars{limit: u(12), timeout: u(900), inhibit: b(false), configured: u(32)}
 	request := tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900}
-	pushMutation(c, prerequisite, returned, 1000, 1010)
+	pushMutation(c, returned, 1000, 1010)
 	result := settle(t, reader, request)
 	if err := reader.IngestSetResult(context.Background(), result); err != nil {
 		t.Fatal(err)

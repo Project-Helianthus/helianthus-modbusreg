@@ -16,7 +16,6 @@ import (
 
 func sixPollConfig() ChargerConfig {
 	cfg := syntheticConfig(append(append([]tesla.FC100Operation(nil), fiveOperations...), tesla.FC100OperationWCGetProvisional)...)
-	cfg.ProvisionalReadbackQualified = true
 	return cfg
 }
 

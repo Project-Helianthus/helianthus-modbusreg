@@ -58,8 +58,7 @@ func TestSetAnchoredExpiryPublishedToTheKernelBeforeAtAndAfterExpiry(t *testing.
 		for name, offset := range map[string]time.Duration{"before": -time.Second, "at": 0, "after": time.Second} {
 			t.Run(strconv.Itoa(int(timeout))+"s "+name+" expiry", func(t *testing.T) {
 				reader, session, c, clk := startMutation(t)
-				pushMutation(c, scalars{limit: u(6), timeout: u(900), inhibit: b(false), configured: u(32)},
-					scalars{limit: u(12), timeout: u(timeout), inhibit: b(false), configured: u(32)}, setWall, setWall+1)
+				pushMutation(c, scalars{limit: u(12), timeout: u(timeout), inhibit: b(false), configured: u(32)}, setWall, setWall+1)
 				result := settle(t, reader, tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900})
 				clk.set(time.Unix(setWall, 0).Add(time.Duration(timeout)*time.Second + offset))
 				if err := reader.IngestSetResult(context.Background(), result); err != nil {
@@ -91,8 +90,7 @@ func TestSetAnchoredExpiryPublishedToTheKernelBeforeAtAndAfterExpiry(t *testing.
 func TestReadbackSeventySecondsAfterTheSetIsAlreadyWithheld(t *testing.T) {
 	const setWall = 1000
 	reader, session, c, clk := startMutation(t)
-	pushMutation(c, scalars{limit: u(6), timeout: u(900), inhibit: b(false), configured: u(32)},
-		scalars{limit: u(12), timeout: u(60), inhibit: b(false), configured: u(32)}, setWall, setWall+70)
+	pushMutation(c, scalars{limit: u(12), timeout: u(60), inhibit: b(false), configured: u(32)}, setWall, setWall+70)
 	result := settle(t, reader, tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 16, LimitTimeoutSeconds: 900})
 	clk.set(time.Unix(setWall+70, 0))
 	if err := reader.IngestSetResult(context.Background(), result); err != nil {

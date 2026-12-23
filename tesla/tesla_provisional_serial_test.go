@@ -85,14 +85,7 @@ func teslaProvisionalSerialAcquisition(t *testing.T, version string, poll bool, 
 	config := teslaGen3ReadTestConfig(t, nil)
 	gen := config.Gen3.config
 	gen.Version = version
-	gen.ProvisionalSetQualified = version == "24.44.3"
 	config.Gen3 = mustTeslaGen3Profile(t, gen)
-	if gen.ProvisionalSetQualified {
-		hsc := teslaGen3ReadProfileConfig()
-		hsc.WCProvisionalReadbackOperationVersion = HSCFC100OperationCompatibilityV1
-		hsc.WCProvisionalReadbackQualified = true
-		config.Profile = mustTeslaHSCProfile(t, hsc)
-	}
 	config.Windows[FC100OperationWCGetProvisional] = Gen3ReadWindow{Freshness: time.Second, Retention: time.Minute}
 	if poll {
 		config.Operations = append(config.Operations, FC100OperationWCGetProvisional)
@@ -135,13 +128,7 @@ func TestTeslaProvisionalCurrentLimitSerialPartialPoll(t *testing.T) {
 			}
 			reply := teslaSerialMessage(6, 28, 10, 5, 8, 16, 16, 0x83, 7, 16, 32)
 			vectors = append(vectors, teslaSerialVector{teslaSerialMessage(6, 27), reply})
-			acq, line := teslaProvisionalSerialAcquisition(t, version, true, vectors, func(config *Gen3ReadAcquisitionConfig) {
-				if version == "24.44.3" {
-					gen := config.Gen3.config
-					gen.ProvisionalSetQualified = false
-					config.Gen3 = mustTeslaGen3Profile(t, gen)
-				}
-			})
+			acq, line := teslaProvisionalSerialAcquisition(t, version, true, vectors)
 			ctx := context.Background()
 			records, err := acq.PollOnce(ctx)
 			if err != nil || len(records) != len(vectors) || len(line.writes) != len(vectors) {
@@ -152,57 +139,42 @@ func TestTeslaProvisionalCurrentLimitSerialPartialPoll(t *testing.T) {
 			if !retained.Current || !ok || got != (ProvisionalCurrentLimitReadback{16, 899, false, 32, true, true, false, true}) || !bytes.Equal(retained.LastGood.terminalPayload(), reply) {
 				t.Fatalf("partial retained readback = %+v, %+v", got, retained)
 			}
-			if version == "24.44.3" {
-				denied, err := acq.SetProvisionalCurrentLimit(ctx, ProvisionalCurrentLimitRequest{16, 900, false})
-				if err == nil || !denied.NoSend || denied.Outcome != Gen3ReadEvidenceRejected || len(line.writes) != len(vectors) {
-					t.Fatalf("t27 admitted t25: %+v, %v", denied, err)
-				}
-			}
 		})
 	}
 }
 
 func TestTeslaProvisionalCurrentLimitSerialDocumentedSet(t *testing.T) {
 	for _, tc := range []struct {
-		name, version                   string
-		pause                           bool
-		boundReply, setReply, readReply []byte
-		comparison                      CurrentLimitComparison
-		status                          uint64
+		name, version       string
+		pause               bool
+		setReply, readReply []byte
+		comparison          CurrentLimitComparison
+		status              uint64
 	}{
-		{"countdown and identical reply", "26.34.0", true, nil, nil, teslaSerialMessage(6, 28, 10, 7, 8, 6, 16, 0x83, 7, 24, 1, 16, 32), CurrentLimitMatch, 0},
-		{"countdown cannot exceed requested lifetime", "26.34.0", true, nil, nil, teslaSerialMessage(6, 28, 10, 7, 8, 6, 16, 0x85, 7, 24, 1, 16, 32), CurrentLimitMismatch, 0},
-		{"canonical reply and equal timeout without inhibit", "26.42.0", false, nil, teslaSerialMessage(6, 25, 10, 5, 8, 16, 16, 0x84, 7), teslaSerialMessage(6, 28, 10, 5, 8, 16, 16, 0x84, 7, 16, 32), CurrentLimitMatch, 0},
-		{"pause readback without inhibit remains unknown", "26.34.0", true, nil, nil, teslaSerialMessage(6, 28, 10, 5, 8, 6, 16, 0x83, 7, 16, 32), CurrentLimitUnknown, 0},
-		{"application refusal", "26.34.0", false, nil, teslaSerialMessage(4, 1, 10, 2, 8, 3), nil, CurrentLimitUnknown, 3},
-		{"queried bound below request", "26.34.0", false, teslaSerialMessage(6, 6, 10, 2, 8, 12), nil, nil, CurrentLimitUnknown, 0},
-		{"missing installation bound", "26.42.0", false, teslaSerialMessage(6, 6), nil, nil, CurrentLimitUnknown, 0},
-		{"unnamed patch", "26.42.1", false, nil, nil, nil, CurrentLimitUnknown, 0},
-		{"unnamed minor", "26.43.0", false, nil, nil, nil, CurrentLimitUnknown, 0},
-		{"unnamed major", "27.42.0", false, nil, nil, nil, CurrentLimitUnknown, 0},
+		{"countdown and identical reply", "26.34.0", true, nil, teslaSerialMessage(6, 28, 10, 7, 8, 6, 16, 0x83, 7, 24, 1, 16, 32), CurrentLimitMatch, 0},
+		{"countdown cannot exceed requested lifetime", "26.34.0", true, nil, teslaSerialMessage(6, 28, 10, 7, 8, 6, 16, 0x85, 7, 24, 1, 16, 32), CurrentLimitMismatch, 0},
+		{"canonical reply and equal timeout without inhibit", "26.42.0", false, teslaSerialMessage(6, 25, 10, 5, 8, 16, 16, 0x84, 7), teslaSerialMessage(6, 28, 10, 5, 8, 16, 16, 0x84, 7, 16, 32), CurrentLimitMatch, 0},
+		{"pause readback without inhibit remains unknown", "26.34.0", true, nil, teslaSerialMessage(6, 28, 10, 5, 8, 6, 16, 0x83, 7, 16, 32), CurrentLimitUnknown, 0},
+		{"state refusal", "26.34.0", false, teslaSerialMessage(4, 1, 10, 2, 8, 9), nil, CurrentLimitUnknown, 9},
+		{"argument refusal", "26.34.0", false, teslaSerialMessage(4, 1, 10, 2, 8, 3), nil, CurrentLimitUnknown, 3},
+		{"internal refusal", "26.42.0", false, teslaSerialMessage(4, 1, 10, 2, 8, 13), nil, CurrentLimitUnknown, 13},
+		{"later patch", "26.42.1", false, nil, teslaSerialMessage(6, 28, 10, 5, 8, 16, 16, 0x84, 7, 16, 32), CurrentLimitMatch, 0},
+		{"later minor", "26.43.0", false, nil, teslaSerialMessage(6, 28, 10, 5, 8, 16, 16, 0x84, 7, 16, 32), CurrentLimitMatch, 0},
+		{"later major", "27.1.0", false, nil, teslaSerialMessage(6, 28, 10, 5, 8, 16, 16, 0x84, 7, 16, 32), CurrentLimitMatch, 0},
+		{"between the two documented layouts", "26.35.0", true, nil, teslaSerialMessage(6, 28, 10, 7, 8, 6, 16, 0x83, 7, 24, 1, 16, 32), CurrentLimitMatch, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			input := ProvisionalCurrentLimitRequest{16, 900, false}
+			input := ProvisionalCurrentLimitRequest{16, 900, false, false}
 			set := teslaSerialMessage(6, 25, 10, 7, 8, 16, 16, 0x84, 7, 24, 0)
 			if tc.pause {
 				input.LimitCurrentMaxAmps = 0
 				set = teslaSerialMessage(6, 25, 10, 7, 8, 6, 16, 0x84, 7, 24, 1)
 			}
-			var vectors []teslaSerialVector
-			if tc.version == "26.34.0" || tc.version == "26.42.0" {
-				bound := tc.boundReply
-				if bound == nil {
-					bound = teslaSerialMessage(6, 6, 10, 2, 8, 20)
-				}
-				vectors = append(vectors, teslaSerialVector{teslaSerialMessage(6, 5), bound})
+			reply := tc.setReply
+			if reply == nil {
+				reply = set
 			}
-			if tc.readReply != nil || tc.status != 0 {
-				reply := tc.setReply
-				if reply == nil {
-					reply = set
-				}
-				vectors = append(vectors, teslaSerialVector{set, reply})
-			}
+			vectors := []teslaSerialVector{{set, reply}}
 			if tc.readReply != nil {
 				vectors = append(vectors, teslaSerialVector{teslaSerialMessage(6, 27), tc.readReply})
 			}
@@ -217,13 +189,9 @@ func TestTeslaProvisionalCurrentLimitSerialDocumentedSet(t *testing.T) {
 				if err != nil || !got.Acknowledged || got.EffectIndeterminate != (tc.comparison == CurrentLimitUnknown) || got.Set.TerminalTag != 25 || !retained.Current || retained.LastGood.RequestID != got.Readback.RequestID || !bytes.Equal(got.Readback.terminalPayload(), tc.readReply) {
 					t.Fatalf("set/readback=%+v, %v", got, err)
 				}
-			case tc.status != 0:
+			default:
 				if err != nil || got.NoSend || got.Acknowledged || got.Outcome != Gen3ReadEvidenceRejected || !got.Set.HasApplicationStatus || got.Set.ApplicationStatus != tc.status {
 					t.Fatalf("refusal=%+v, %v", got, err)
-				}
-			default:
-				if err == nil || !got.NoSend || got.Outcome != Gen3ReadEvidenceRejected {
-					t.Fatalf("not rejected before mutation: %+v, %v", got, err)
 				}
 			}
 		})
@@ -233,14 +201,13 @@ func TestTeslaProvisionalCurrentLimitSerialDocumentedSet(t *testing.T) {
 func TestTeslaProvisionalCurrentLimitSerialCompatibilitySet(t *testing.T) {
 	read := teslaSerialMessage(6, 27)
 	params := []byte{10, 7, 8, 16, 16, 0x84, 7, 24, 0}
-	bound := teslaSerialMessage(6, 28, append(bytes.Clone(params), 16, 32)...)
 	result := teslaSerialMessage(6, 28, 10, 5, 8, 16, 16, 0x84, 7, 16, 32)
 	acq, line := teslaProvisionalSerialAcquisition(t, "24.44.3", false, []teslaSerialVector{
-		{read, bound}, {teslaSerialMessage(6, 25, params...), teslaSerialMessage(6, 26)}, {read, result},
+		{teslaSerialMessage(6, 25, params...), teslaSerialMessage(6, 26)}, {read, result},
 	})
-	got, err := acq.SetProvisionalCurrentLimit(context.Background(), ProvisionalCurrentLimitRequest{16, 900, false})
+	got, err := acq.SetProvisionalCurrentLimit(context.Background(), ProvisionalCurrentLimitRequest{16, 900, false, false})
 	retained, _ := acq.Retained(FC100OperationWCGetProvisional)
-	if err != nil || len(line.writes) != 3 || !got.Acknowledged || got.Comparison != CurrentLimitUnknown || got.HasValidated || !retained.Current || !bytes.Equal(retained.LastGood.terminalPayload(), result) {
+	if err != nil || len(line.writes) != 2 || !got.Acknowledged || got.Comparison != CurrentLimitUnknown || got.HasValidated || !retained.Current || !bytes.Equal(retained.LastGood.terminalPayload(), result) {
 		t.Fatalf("compatibility exchange = %+v, %v", got, err)
 	}
 }
@@ -248,12 +215,11 @@ func TestTeslaProvisionalCurrentLimitSerialCompatibilitySet(t *testing.T) {
 func TestTeslaProvisionalCurrentLimitSerialRejectsCompatibilityReplyOnDocumentedBuild(t *testing.T) {
 	reply := teslaSerialMessage(6, 26)
 	acq, line := teslaProvisionalSerialAcquisition(t, "26.34.0", false, []teslaSerialVector{
-		{teslaSerialMessage(6, 5), teslaSerialMessage(6, 6, 10, 2, 8, 20)},
 		{teslaSerialMessage(6, 25, 10, 7, 8, 16, 16, 0x84, 7, 24, 0), reply},
 	})
 	line.allowClassifierError = true
-	got, err := acq.SetProvisionalCurrentLimit(context.Background(), ProvisionalCurrentLimitRequest{16, 900, false})
-	if err != nil || len(line.writes) != 2 || got.Acknowledged || got.Outcome != Gen3ReadEvidenceIndeterminate || !got.EffectIndeterminate || !bytes.Equal(got.Set.terminalPayload(), reply) {
+	got, err := acq.SetProvisionalCurrentLimit(context.Background(), ProvisionalCurrentLimitRequest{16, 900, false, false})
+	if err != nil || len(line.writes) != 1 || got.Acknowledged || got.Outcome != Gen3ReadEvidenceIndeterminate || !got.EffectIndeterminate || !bytes.Equal(got.Set.terminalPayload(), reply) {
 		t.Fatalf("wrong reply = %+v, %v", got, err)
 	}
 }

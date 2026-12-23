@@ -95,65 +95,77 @@ admission are unchanged.
 
 ## Readback and native calls
 
+The current-limit operation is admitted on 24.44.3 and on every later version,
+with nothing but the version in the configuration, and is refused below 24.44.3
+or for an unidentified version. A version uses the layout of the highest of
+24.44.3, 26.34.0 and 26.42.0 that is not above it; MID 25.2.2 follows the same
+rule. The TEDAPI Specification §§6.4.10–6.4.11 specifies the RS-485 exchange on
+26.34.0 and 26.42.0 and states no behaviour for a version it does not name, so
+the choice of the layout for such a version is the choice of the driver.
+
 The empty family-6 t27 request and t28 reply are selected separately from the
-baseline reads and the setter. The TEDAPI Specification §6.4.11 specifies the
-RS-485 pair on 26.34.0 and 26.42.0; otherwise this driver requires explicit
-compatible t27/t28 qualification. A configured but unqualified t27 does not
-suppress baseline observations. When qualified, only inclusion in
-`Operations` schedules a poll; a valid t28 window can separately enable a
-reserved read. `Retained` exposes the last good t28 and the latest attempt;
+baseline reads and the setter. Only inclusion in `Operations` schedules a poll;
+a valid t28 window can separately enable a reserved read, and the setter needs
+that window. `Retained` exposes the last good t28 and the latest attempt;
 `ProvisionalReadback` returns a copy of the typed values and their wire
 presence. Malformed, duplicate, or wrong-type documented members cannot replace
 last-known-good evidence.
 
-`SetProvisionalCurrentLimit` requires ready state, independently admitted
-readback and a valid t28 window. It selects one of two paths within the same
-single-flight reservation and deadline:
+`SetProvisionalCurrentLimit` requires ready state and a valid t28 window. It
+sends t25 once and reads t27 → t28 within one single-flight reservation and
+deadline. No bound is read before it: the station decides about the current and
+the lifetime, and a status reply, such as 9, 3 or 13, is the result of the set
+with its code. A request is one of these:
 
-- **24.44.3 compatibility:** Requires explicit t25/t26 qualification. The
-  specification does not define this exchange for that firmware. The driver
-  uses the latest reusable t28 in the same generation as the bound, taking
-  an initial t27 only if that generation has never seen a t28. Expiry does
-  not authorize a new prerequisite read in a generation that already saw
-  a t28. An absent or explicit-zero configured current, or a bound below
-  the encoded current, denies the set.
-- **26.34.0 and 26.42.0:** No separate setter declaration is required for
-  these identified builds. The setter uses a reserved 6/5 → 6/6 query to
-  obtain the installation maximum; a missing, nonpositive or insufficient
-  value denies the mutation. The t28 configured-current scalar is not the
-  installation maximum. The setter sends t25 once, accepts the correlated
-  t25 reply even if it equals the request, and then reads t27 → t28. A
-  status-bearing error is not an acknowledgement. These are the only builds
-  admitted by this path (TEDAPI Specification §§6.4.3, 6.4.10–6.4.11, 7.1
-  and 7.8; RS-485 Site Controller Protocol §5.4).
+- a current of at least 6 A with a lifetime of 0 to 86399 seconds, sent as
+  given, and inhibit false. A larger lifetime is refused with the bound of the
+  t25 `limitTimeoutS` field, and 1 to 5 A is refused;
+- a current of 0 A, a pause, sent as 6 A with the stated lifetime and inhibit
+  true;
+- `Release`, with no other member, on the layouts of 26.34.0 and 26.42.0.
 
-The conservative product policy sends positive limits of at least 6 A for
-900 seconds with inhibit false and encodes a pause as 6 A for 900 seconds
-with inhibit true. The specification bounds the request timeout at 86399
-seconds and checks the current against stored capacity; it does not specify
-a nonzero minimum current. The station still applies its own checks. The
-setter never sends a zero current or a zero timeout and schedules no renewal;
-the allocated-current writer renews its limit.
+With the layout of 24.44.3 the reply to t25 is the empty t26. With the layouts
+of 26.34.0 and 26.42.0 it is a t25, which can equal the request (RS-485 Site
+Controller Protocol §5.4). On 26.34.0 the returned timeout is remaining time, so
+a smaller present value is not a mismatch; expiry returns to the hardware
+default, and a zero timeout removes the limit (TEDAPI Specification §7.1.1). The
+effect of a zero lifetime on other versions is not specified.
 
-The writer's release is a positive 900-second t25 with inhibit false at the
-configured current, after which the writer stops renewing. On 26.34.0 and
-26.42.0 the writer passes `ProvisionalCurrentAtInstallationMaximum` as the
-current. The setter then sends `maxOutputCurrentAmps` of the 6/5 → 6/6 reply
-it reads in the same reservation; the t28 configured-current member is not
-used (TEDAPI Specification §§6.4.3, 6.4.11, 6.6.2 and 7.8). A missing or
-failed reply, or a maximum that is absent or below 6 A, sends no t25 and leaves
-the renewal of a limit in force. Every other build refuses that value. On
-24.44.3 the writer sends the configured current of the latest t28.
-On 26.34.0 the returned timeout is remaining time, so a smaller present
-value is not a mismatch; expiry returns to the hardware default. Current-limit
-behavior on 26.42.0 is not specified (TEDAPI Specification §7.1).
+A release ends the renewal and is not renewed. It is acknowledged and its t28
+kept; it is not reported as a confirmation of an allocated current.
+
+| Layout | t25 of the release |
+| --- | --- |
+| 26.34.0 | the removal form: current 0, timeout 0, inhibit false |
+| 26.42.0 | `maxOutputCurrentAmps` of the 6/5 → 6/6 settings reply, read in the same reservation; 900 seconds, inhibit false |
+| 24.44.3 | the configured current of the latest t28 of the generation, read first if there is none; 900 seconds, inhibit false |
+
+Without a configured current on the last two, because it is missing, zero,
+below 6 A or the read failed, no t25 is sent, the renewal ends and the result
+says that the limit runs out by itself.
+
+## Limit lifetime
+
+`evse.operation.set_allocated_current` sends a lifetime of 900 seconds and the
+writer sends the same request again every 300 seconds while the limit is in
+force. A set that the station rejects had no effect and leaves that renewal.
+
+`evse.operation.set_allocated_current_with_expiry` takes
+`evse.limit.allocated_current` and `evse.limit.allocated_current_expiry`, a UTC
+time after the present one and at most 86399 seconds ahead. The t25 carries the
+whole seconds up to that time, a started second counted as one. The request is
+not renewed: the station ends it, and the graph shows its end as
+`evse.limit.allocated_current_expiry`. SemReg requires the capability of this
+operation to carry one constraint of `evse.limit.allocated_current`; it states
+the minimum limit of 6 A and admits or refuses no request.
 
 ## Supply operation
 
-A build with a setter offers two operations on the charger:
-`evse.operation.set_allocated_current` on the connector and
+A build with a setter offers three operations on the charger:
+`evse.operation.set_allocated_current` and
+`evse.operation.set_allocated_current_with_expiry` on the connector and
 `evse.operation.set_supply` on the charger. They share one request in force. A
-build without a setter offers neither.
+build without a setter offers none of them.
 
 | `evse.operation.set_supply` | Native request |
 | --- | --- |
@@ -161,11 +173,11 @@ build without a setter offers neither.
 | `charging_enabled` with `evse.limit.allocated_current` | a set of this current, rounded down to whole amperes |
 | `charging_enabled` without a current | the release |
 
-`disabled` takes no parameter. A rounded current below 6 A or above the
-configured current is refused before the set. `evse.limit.minimum_charge_current`
+`disabled` takes no parameter. A rounded current below 6 A is refused before the
+set; no configured current bounds it. `evse.limit.minimum_charge_current`
 is satisfied when it is not above the current that is sent and refused
-otherwise. On 26.34.0 and 26.42.0 the station maximum is read only with the
-send, so a release accepts a minimum of at most 6 A. `discharging_enabled`,
+otherwise. On the layouts of 26.34.0 and 26.42.0 no station current is known
+before the send, so a release accepts a minimum of at most 6 A. `discharging_enabled`,
 `evse.limit.discharging_enabled_until` and
 `evse.limit.maximum_discharge_current` are refused with a reason that names
 them.
@@ -183,14 +195,14 @@ reports no pause. A later readback without a pause keeps that value. The
 capability of the operation carries `charging_enabled` as its one constraint,
 as the pack requires, also before any such observation.
 
-The result keeps intent, encoded values, the bound and the native phase
+The result keeps intent, encoded values and the native phase
 receipts separately. A successful set reply does not confirm applied current.
 Only correlated readback in the same generation contributes to `match`,
 `mismatch` or `unknown`; absent members are not synthesized. The legacy
 matching-only record is limited to the compatibility path. A failed
 confirmation keeps the successful set receipt. A transmitted t25 or a
 post-acknowledgement readback can time out without confirming the effect.
-If only the prerequisite query ran and the mutation was denied, `NoSend`
+If only the settings query of a release ran and no t25 was sent, `NoSend`
 refers to t25; the query receipt is retained in the result.
 
 `ConfigurePersistentCurrent` takes a `PersistentSettingsRequest` with signed
