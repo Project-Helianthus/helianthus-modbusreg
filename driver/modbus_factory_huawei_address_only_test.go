@@ -355,17 +355,21 @@ func TestSmartLoggerAddressAlonePublishesTheInverterBatteryAndMeter(t *testing.T
 		}
 	}
 	cut.require(t, map[string]string{
-		"inverter east/3#1 pv.ac.aggregate_active_power":  "5100 watt",
-		"battery_pack east/3/unit-1 storage.pack.voltage": "512 volt",
-		"battery_pack east/3/unit-1 storage.state.soc":    "0.6 ratio",
-		"phase east/11/phase_a infrastructure.ac.voltage": "230.01 volt",
-		"phase east/11/phase_a infrastructure.ac.current": "11.4 ampere",
+		"inverter east/3#1 pv.ac.aggregate_active_power":                   "5100 watt",
+		"battery_pack east/3/unit-1 storage.pack.voltage":                  "512 volt",
+		"battery_pack east/3/unit-1 storage.state.soc":                     "0.6 ratio",
+		"storage_interface east/3/system/dc storage.limit.charge_power":    "0 watt",
+		"storage_interface east/3/system/dc storage.limit.discharge_power": "0 watt",
+		"phase east/11/phase_a infrastructure.ac.voltage":                  "230.01 volt",
+		"phase east/11/phase_a infrastructure.ac.current":                  "11.4 ampere",
 		// The logger's counters state no direction and stay native.
 		"meter east/11 infrastructure.energy.export": "",
 		"meter east/11 infrastructure.energy.import": "",
 	})
 	cut.requireBatteryAndMeterFreshness(t)
-	if got, want := couplingsOf(inverterRelations(t, snapshot)), map[string][]string{"east/3#1": {"east/3"}}; !reflect.DeepEqual(got, want) {
+	// The replies leave the maximum power words at zero: beside a running unit
+	// they are 0 W limits, so the DC interface of the system pack is coupled too.
+	if got, want := couplingsOf(inverterRelations(t, snapshot)), map[string][]string{"east/3#1": {"east/3", "dc"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("couplings %v, want %v", got, want)
 	}
 	if err := host.Close(managedStepContext(t)); err != nil {
@@ -391,25 +395,29 @@ func TestEMMAAddressAlonePublishesTheInverterSiteBatteryAndGridPoint(t *testing.
 		}
 	}
 	cut.require(t, map[string]string{
-		"inverter east/3#1 pv.ac.aggregate_active_power":        "5100 watt",
-		"battery_pack east/3/unit-1 storage.state.soc":          "0.6 ratio",
-		"battery_pack east/site/site storage.state.soc":         "0.6 ratio",
-		"battery_pack east/site/site storage.energy.charged":    "1080000000 joule",
-		"battery_pack east/site/site storage.energy.discharged": "720000000 joule",
-		"meter east/site infrastructure.energy.export":          "36000000 joule",
-		"meter east/site infrastructure.energy.import":          "72000000 joule",
-		"load east/site infrastructure.load.energy_consumed":    "1800000000 joule",
-		"load east/site infrastructure.load.active_power":       "0 watt",
-		"phase east/0/phase_a infrastructure.ac.voltage":        "230.02 volt",
-		"phase east/0/phase_a infrastructure.ac.current":        "4.1 ampere",
-		"meter east/0 infrastructure.energy.export":             "",
-		"meter east/0 infrastructure.energy.import":             "",
-		"meter east/site infrastructure.power.pcc":              "",
-		"grid_connection east/site infrastructure.power.pcc":    "",
-		"pv_system endpoint-east pv.system.active_power":        "2300 watt",
+		"inverter east/3#1 pv.ac.aggregate_active_power":                   "5100 watt",
+		"battery_pack east/3/unit-1 storage.state.soc":                     "0.6 ratio",
+		"storage_interface east/3/system/dc storage.limit.charge_power":    "0 watt",
+		"storage_interface east/3/system/dc storage.limit.discharge_power": "0 watt",
+		"battery_pack east/site/site storage.state.soc":                    "0.6 ratio",
+		"battery_pack east/site/site storage.energy.charged":               "1080000000 joule",
+		"battery_pack east/site/site storage.energy.discharged":            "720000000 joule",
+		"meter east/site infrastructure.energy.export":                     "36000000 joule",
+		"meter east/site infrastructure.energy.import":                     "72000000 joule",
+		"load east/site infrastructure.load.energy_consumed":               "1800000000 joule",
+		"load east/site infrastructure.load.active_power":                  "0 watt",
+		"phase east/0/phase_a infrastructure.ac.voltage":                   "230.02 volt",
+		"phase east/0/phase_a infrastructure.ac.current":                   "4.1 ampere",
+		"meter east/0 infrastructure.energy.export":                        "",
+		"meter east/0 infrastructure.energy.import":                        "",
+		"meter east/site infrastructure.power.pcc":                         "",
+		"grid_connection east/site infrastructure.power.pcc":               "",
+		"pv_system endpoint-east pv.system.active_power":                   "2300 watt",
 	})
 	cut.requireBatteryAndMeterFreshness(t)
-	if got, want := couplingsOf(inverterRelations(t, snapshot)), map[string][]string{"east/3#1": {"east/3"}}; !reflect.DeepEqual(got, want) {
+	// The replies leave the maximum power words at zero: beside a running unit
+	// they are 0 W limits, so the DC interface of the system pack is coupled too.
+	if got, want := couplingsOf(inverterRelations(t, snapshot)), map[string][]string{"east/3#1": {"east/3", "dc"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("couplings %v, want %v", got, want)
 	}
 }

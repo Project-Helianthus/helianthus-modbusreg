@@ -173,7 +173,7 @@ OPERATIONS_DISPOSITION = "write_authority_declared_executor_owned_by_MM09"
 UNSUPPORTED = ["state_of_health", "cell_and_module_values", "charge_and_discharge_power_limits", "working_mode_or_schedule", "remote_dispatch", "acknowledgement", "readback", "retry", "control_routes"]
 SIGNS = {"unknown_no_value_without_a_graded_sign", "positive_while_charging_negative_while_discharging"}
 COUNTERS = {"reset_wrap_and_continuity_never_inferred"}
-DOC_TOKENS = ("gateway-allocated", "operator label", "no anchor key source", "unknown, not absent", "section 15", "en-1", "unknown, never zero", "no binary floating point", "rated storage capacity is mapped in joules", "outbound_allowed=false", "one atomic cutover", "never converted")
+DOC_TOKENS = ("gateway-allocated", "operator label", "no anchor key source", "unknown, not absent", "section 15", "en-1", "unknown, never zero", "no binary floating point", "rated storage capacity is mapped in joules", "outbound_allowed=false", "one atomic cutover", "never converted", "a zero word is a value when the running state word of the same storage unit")
 
 
 def fail(code):
@@ -629,9 +629,18 @@ def unanswered_reason(read):
     return None
 
 
-def read_reason(read):
-    """The reason a read of a registry battery group withholds its words: not answered, or answered with zero words only."""
-    return unanswered_reason(read) or (ZERO_REASON if all(word == 0 for word in read["words"]) else None)
+def unit_running(reads):
+    """Whether a read of the running-state word of storage unit 1, at offset 37000, is not zero."""
+    return any(read["outcome"] == "ANSWERED" and read["words"][0] != 0 for read in (reads.get(key) for key in ((37000, 30), (37000, 1))) if read)
+
+
+def read_reason(read, reads):
+    """The reason a read of a registry battery group withholds its words: not answered, or answered with zero words only.
+    The zero words of the unit 1 counters at offset 37066 are values when the running state of that unit says that a battery is there."""
+    reason = unanswered_reason(read)
+    if reason or any(read["words"]) or (read["offset"] == 37066 and unit_running(reads)):
+        return reason
+    return ZERO_REASON
 
 
 def field_words(rule, read):
@@ -673,7 +682,7 @@ def native_row(rule, reads, selected, fields, pack_count):
     reason = rule["disposition"]["reason"]
     read = reads.get((rule["read"]["offset"], rule["read"]["quantity"])) if rule.get("read") else None
     if rule["source"] == "registry_disposition":
-        reason = read_reason(read) or NATIVE_ONLY_REASON
+        reason = read_reason(read, reads) or NATIVE_ONLY_REASON
         return {"native_id": rule["native_id"], "outcome": "native_only" if reason == NATIVE_ONLY_REASON else "withheld", "reason": reason}, None
     if rule["native_id"] in DAY_COUNTERS:
         unread = unanswered_reason(read)

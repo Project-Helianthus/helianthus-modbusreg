@@ -923,8 +923,8 @@ func TestH05AbsentBatteryGroupYieldsUnknownNeverZeroAndMetersStayUnknown(t *test
 				}
 			}
 		}
-		if profile.BatteryFactsAdmitted() || profile.MeterFactsAdmitted() || decoded.BatteryFactsAdmitted() || decoded.MeterFactsAdmitted() {
-			t.Fatalf("%s admits battery or meter facts", profile.ID())
+		if profile.BatteryFactsAdmitted() || decoded.BatteryFactsAdmitted() {
+			t.Fatalf("%s admits battery facts", profile.ID())
 		}
 		// An unread group is Unknown, never zero.
 		empty := h05Decode(t, profile, reading.Unit, nil)

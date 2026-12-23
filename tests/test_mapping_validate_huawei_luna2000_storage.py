@@ -189,6 +189,10 @@ def test_completeness_check_catches_damage():
      {"battery_group_37000_30": "battery_group_not_read", "battery_single_read_37000_1": "zero_word_is_not_a_battery_value", "battery_group_37066_4": "battery_group_not_read", "battery_group_47000_1": "zero_word_is_not_a_battery_value"}),
     ([{"offset": 37066, "quantity": 4, "outcome": "ANSWERED", "words": [0, 0, 0, 0]}], {"battery_group_37066_4": "zero_word_is_not_a_battery_value"}),
     ([{"offset": 37066, "quantity": 4, "outcome": "ANSWERED", "words": [0, 0, 0, 1]}], {"battery_group_37066_4": "group_native_only_no_catalog_row"}),
+    ([{"offset": 37000, "quantity": 1, "outcome": "ANSWERED", "words": [1]}, {"offset": 37066, "quantity": 4, "outcome": "ANSWERED", "words": [0, 0, 0, 0]}],
+     {"battery_group_37066_4": "group_native_only_no_catalog_row"}),
+    ([{"offset": 37000, "quantity": 30, "outcome": "ANSWERED", "words": [0] * 30}, {"offset": 37066, "quantity": 4, "outcome": "ANSWERED", "words": [0, 0, 0, 0]}],
+     {"battery_group_37066_4": "zero_word_is_not_a_battery_value", "battery_group_37000_30": "zero_word_is_not_a_battery_value"}),
     ([{"offset": 37000, "quantity": 30, "outcome": "EXCEPTION", "exception_code": 3}], {"battery_group_37000_30": "battery_group_exception_no_negation"}),
     ([{"offset": 47000, "quantity": 1, "outcome": "FAILED"}, {"offset": 37000, "quantity": 1, "outcome": "NOT_READ"}], {"battery_group_47000_1": "battery_group_not_read", "battery_single_read_37000_1": "battery_group_not_read"}),
 ])
