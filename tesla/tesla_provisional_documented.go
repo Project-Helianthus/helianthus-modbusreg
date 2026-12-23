@@ -85,8 +85,9 @@ func provisionalRequestBody(layout [3]uint64, input ProvisionalCurrentLimitReque
 	return input, body, err
 }
 
-// The installation query is reserved to the setter, not a catalog operation
-// or a poll. TEDAPI Specification §§6.4.3, 6.6.2 and 7.8.
+// The installation query is reserved to the release and to the write of the
+// stored maximum current, not a catalog operation or a poll. TEDAPI
+// Specification §§6.4.3, 6.6.2 and 7.8.
 const teslaProvisionalInstallationQuery FC100Operation = "wc.get_config"
 
 var teslaInstallationQuerySpec = teslaFC100OperationSpec{6, 5, 6}
@@ -115,15 +116,24 @@ func validateTeslaProvisionalTerminal(record Gen3ReadRecord) error {
 	return nil
 }
 
+// queryInstallationSettings sends one t5 in the reservation of the caller.
+func (acquisition *Gen3ReadAcquisition) queryInstallationSettings(ctx context.Context) (Gen3ReadRecord, error) {
+	request, err := buildTeslaOperationRequest(teslaInstallationQuerySpec, nil)
+	if err != nil {
+		return Gen3ReadRecord{}, err
+	}
+	return acquisition.mutationExchange(ctx, teslaProvisionalInstallationQuery, request, modbus.DefaultPrivateFunctionResponsePolicy()), nil
+}
+
 // releaseAtInstallationCurrent reads the installation settings and sends their
 // current as the release, in the reservation of the caller. The current of the
 // t28 is not the configured current of this layout.
 func (acquisition *Gen3ReadAcquisition) releaseAtInstallationCurrent(ctx context.Context, result ProvisionalCurrentLimitResult) (ProvisionalCurrentLimitResult, error) {
-	request, err := buildTeslaOperationRequest(teslaInstallationQuerySpec, nil)
+	record, err := acquisition.queryInstallationSettings(ctx)
 	if err != nil {
 		return result.reject(err)
 	}
-	result.Prerequisite = acquisition.mutationExchange(ctx, teslaProvisionalInstallationQuery, request, modbus.DefaultPrivateFunctionResponsePolicy())
+	result.Prerequisite = record
 	var amps int32
 	var present bool
 	if result.Prerequisite.State == Gen3ReadEvidenceAck {

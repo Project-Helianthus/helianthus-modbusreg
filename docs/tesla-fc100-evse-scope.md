@@ -14,7 +14,7 @@ is not a firmware range or a qualification claim.
 | `wc.get_load_sharing_state` | 6 | 11 → 12 | Native current capability and limits |
 | `wc.get_provisional` | 6 | 27 → 28 | Provisional parameters and separate configured-current scalar |
 | `wc.set_provisional` | 6 | 25 → 25 (layouts of 26.34.0 and 26.42.0); 25 → 26 (layout of 24.44.3) | Provisional parameters; a separate 27 → 28 read establishes returned state |
-| `wc.configure_settings` | 6 | 7 → 8 | Current-only persistent configuration; t8 is returned settings |
+| `wc.configure_settings` | 6 | 7 → 8 | Write of the stored maximum current, after a 5 → 6 read of the settings; t8 is returned settings |
 
 ## Vitals
 
@@ -59,20 +59,26 @@ reports remaining time and zero current or zero request timeout removes the
 limit; the release of that layout is this removal form. The release of the
 26.42.0 layout reads the installation settings (6/5 → 6/6) under the same
 reservation and deadline and sends their maximum for 900 seconds. The query is
-private to the setter, not a public catalog operation. The effect of a current
-limit on 26.42.0 is not specified. The
+private to the release and to the write of the stored maximum current, not a
+public catalog operation. The effect of a current limit on 26.42.0 is not
+specified. The
 [read acquisition page](tesla-gen3-read-acquisition.md#readback-and-native-calls)
 states each release form.
 
-The TEDAPI Specification §§6.4.4, 6.6.2 and 7.8 defines the settings
-pair on RS-485 for 26.34.0 and 26.42.0. The specification does not say
-whether omitted settings are retained or cleared. The driver therefore
-requires independent qualification of the exact t7/t8 schema and current-only
-scope before it sends a t7. Its encoder writes only signed int32
-`settings.maxOutputCurrentAmps`. A correlated t8 can disagree with the
-request; the result reports both values and retains the native body including
-other settings members. Persistent, provisional, configured and effective
-current are distinct.
+The TEDAPI Specification §§6.4.3, 6.4.4, 6.6.2 and 7.8 defines the settings
+read (5 → 6) and the settings write (7 → 8) on RS-485 for 26.34.0 and 26.42.0,
+and neither for 24.44.3. The write of the stored maximum current is admitted on
+24.44.3 and every later version. It reads the present settings, replaces
+`maxOutputCurrentAmps` and sends the four members `maxOutputCurrentAmps`,
+`gmiMode`, `country` and `thirdPartyVehicleMode` once, a member with its default
+value included, because the effect of an omitted member is not specified. The
+request carries none of `loadSharingConfig`, `dryContact` and `midConfig`, and
+what happens to them is not specified. Whether a station accepts the write while
+settings are already stored is not specified either. The driver applies no bound
+to the current. A correlated t8 can disagree with the request; the result
+reports both values and retains the native body including other settings
+members. Persistent, provisional, configured and effective current are
+distinct.
 
 The [managed lifecycle](tesla-gen3-read-acquisition.md) exposes
 `SetProvisionalCurrentLimit` and `ConfigurePersistentCurrent` as native

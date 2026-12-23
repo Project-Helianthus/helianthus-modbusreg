@@ -48,9 +48,6 @@ func planCharger(config semdriver.Config, options *gen3Options) (semdriver.Insta
 	if options.Charger.SerialPath != "" {
 		return semdriver.InstancePlan{}, errors.New("the charger serial path belongs to the transport operand")
 	}
-	if options.Charger.PersistentSettingsQualified {
-		return semdriver.InstancePlan{}, errors.New("Gen3 persistent current requires owner qualification of omitted settings fields")
-	}
 	options.Charger.SerialPath = transport.SerialPath
 	var fenced atomic.Bool
 	if err := options.Charger.ValidateDeclaration(options.EVSE, options.Connector, options.Graph, options.activationDriver(&fenced)); err != nil {
@@ -184,8 +181,12 @@ type persistentCurrentInput struct {
 	Deadline             time.Time `json:"deadline"`
 }
 
+// persistentCurrentReply carries the frames of the settings read and of the
+// write with the native result.
 type persistentCurrentReply struct {
 	Native           tesla.PersistentSettingsResult `json:"native"`
+	ReadRequestADU   []byte                         `json:"read_request_adu,omitempty"`
+	ReadResponseADUs [][]byte                       `json:"read_response_adus,omitempty"`
 	RequestADU       []byte                         `json:"request_adu,omitempty"`
 	ResponseADUs     [][]byte                       `json:"response_adus,omitempty"`
 	PublicationError string                         `json:"publication_error,omitempty"`
@@ -223,7 +224,8 @@ func (i *gen3Instance) configurePersistentCurrent(ctx context.Context, charger *
 	if err != nil && !result.NoSend {
 		return nil, err
 	}
-	reply := persistentCurrentReply{Native: result, RequestADU: result.Receipt.RequestADU(), ResponseADUs: result.Receipt.ResponseADUs()}
+	reply := persistentCurrentReply{Native: result, RequestADU: result.Receipt.RequestADU(), ResponseADUs: result.Receipt.ResponseADUs(),
+		ReadRequestADU: result.Prerequisite.RequestADU(), ReadResponseADUs: result.Prerequisite.ResponseADUs()}
 	if result.Current && result.HasReturnedCurrent && !result.Duplicate && !result.NoSend {
 		if err := charger.IngestPersistent(ctx, result); err != nil {
 			reply.PublicationError = err.Error()

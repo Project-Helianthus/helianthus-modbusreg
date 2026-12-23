@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,28 +17,11 @@ import (
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
-func TestManagedChargerRejectsUnprovenPersistentQualification(t *testing.T) {
-	cfg := gen3CurrentTestConfig(t)
-	var opts factoryOptions
-	if err := json.Unmarshal(cfg.Options, &opts); err != nil {
-		t.Fatal(err)
-	}
-	opts.TeslaHSC.Charger.Version = "26.34.0"
-	opts.TeslaHSC.Charger.PersistentSettingsQualified = true
-	opts.TeslaHSC.Charger.PersistentIdentityCapacity = 3
-	opts.TeslaHSC.Charger.Windows[tesla.FC100OperationWCConfigureSettings] = tesla.Gen3ReadWindow{Freshness: time.Second, Retention: 2 * time.Second}
-	var err error
-	cfg.Options, err = json.Marshal(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := new(Factory).Plan(cfg); err == nil {
-		t.Fatal("configured firmware and window enabled unproven persistent settings")
-	}
-}
-
-func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
-	ctx := managedStepContext(t)
+// startPersistentCharger starts a managed charger of this version with the
+// persistent setting on a scripted station that answers through response.
+func startPersistentCharger(t *testing.T, ctx context.Context, version string,
+	response func(modbus.PrivateFunctionRequest) ([]byte, bool)) (*gen3Instance, *gen3CurrentReplay, *persistentMethodSession) {
+	t.Helper()
 	cfg := gen3CurrentTestConfig(t)
 	var opts factoryOptions
 	if err := json.Unmarshal(cfg.Options, &opts); err != nil {
@@ -44,9 +29,10 @@ func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
 	}
 	hsc := opts.TeslaHSC
 	hsc.Graph = reader.GraphConfig{}
-	hsc.Charger.Version = "26.34.0"
+	hsc.Charger.Version = version
 	hsc.Charger.PollInterval = 30 * time.Second
-	hsc.Charger.PersistentIdentityCapacity = 3
+	hsc.Charger.PersistentIdentityCapacity = 8
+	hsc.Charger.PersistentSettingsQualified = true
 	hsc.Charger.AcquisitionDeadline = managedHostTestTimeout
 	hsc.Charger.Windows[tesla.FC100OperationWCConfigureSettings] = tesla.Gen3ReadWindow{Freshness: time.Second, Retention: 2 * time.Second}
 	var err error
@@ -64,15 +50,11 @@ func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
 		t.Fatal(err)
 	}
 	charger := instance.(*gen3Instance)
-	// This fixture proves composition with owner qualification enabled; the
-	// production Plan rejects that qualifier until the owner establishes it.
-	charger.options.Charger.PersistentSettingsQualified = true
-	cases := readPersistentReplay(t)
 	var replay *gen3CurrentReplay
 	charger.open = func(cfg modbus.RTUProductionConfig) (tesla.Gen3ReadEndpoint, error) {
 		endpoint, err := openChargerCurrentReplay(cfg)
 		replay = endpoint.(*gen3CurrentReplay)
-		replay.response = persistentReplayResponse(t, cases)
+		replay.response = response
 		return replay, err
 	}
 	session := &persistentMethodSession{growattTestSession: growattTestSession{instance: "evse-east", members: map[string]semdriver.NativeReader{}}}
@@ -80,6 +62,18 @@ func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { instance.Stop(context.Background()) })
+	if session.method == nil {
+		t.Fatal("configured method was not registered")
+	}
+	return charger, replay, session
+}
+
+func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
+	ctx := managedStepContext(t)
+	script := readPersistentReplay(t)
+	cases := script.Cases
+	charger, replay, session := startPersistentCharger(t, ctx, "26.34.0", persistentReplayResponse(t, script.replies()))
+	instance := semdriver.Instance(charger)
 	active := charger.reader.Load()
 	initial := waitPersistentReplayAllocation(t, ctx, active)
 	if prior, ok := initial.Fact(reader.ElementConfiguredCurrent); ok {
@@ -89,16 +83,14 @@ func TestManagedChargerPublishesPersistentCurrentReadback(t *testing.T) {
 	if !ok || !native.Readback.HasConfiguredCurrent || native.Readback.ConfiguredCurrentAmps != 32 {
 		t.Fatalf("initial native 6/28 member 2 = %+v, want 32 A", native)
 	}
-	if session.method == nil {
-		t.Fatal("configured method was not registered")
-	}
 
 	deadline, _ := ctx.Deadline()
 	for _, tc := range cases {
 		input := persistentCurrentInput{MaxOutputCurrentAmps: &tc.Requested, OperationIdentity: tc.Identity, Deadline: deadline}
 		reply := invokePersistent(t, ctx, session.method, input)
 		if !reply.Native.Executed || !reply.Native.HasReturnedCurrent || reply.Native.Comparison != tc.Comparison ||
-			reply.Native.ReturnedMaxOutputCurrentAmps != tc.Returned || reply.PublicationError != "" || len(reply.RequestADU) == 0 || len(reply.ResponseADUs) != 2 {
+			reply.Native.ReturnedMaxOutputCurrentAmps != tc.Returned || reply.PublicationError != "" || len(reply.RequestADU) == 0 || len(reply.ResponseADUs) != 2 ||
+			len(reply.ReadRequestADU) == 0 || len(reply.ReadResponseADUs) != 2 {
 			t.Fatalf("%s result: %+v", tc.Identity, reply)
 		}
 		current, ok := active.View().Fact(reader.ElementConfiguredCurrent)
@@ -153,45 +145,116 @@ type persistentReplayCase struct {
 	TerminalHex string                       `json:"terminal_payload_hex"`
 }
 
-func readPersistentReplay(t *testing.T) []persistentReplayCase {
+type persistentReplayScript struct {
+	Read struct {
+		RequestHex  string `json:"request_payload_hex"`
+		TerminalHex string `json:"response_payload_hex"`
+	} `json:"read"`
+	Cases []persistentReplayCase `json:"cases"`
+}
+
+func (s persistentReplayScript) replies() map[string]string {
+	replies := map[string]string{s.Read.RequestHex: s.Read.TerminalHex}
+	for _, tc := range s.Cases {
+		replies[tc.RequestHex] = tc.TerminalHex
+	}
+	return replies
+}
+
+func readPersistentReplay(t *testing.T) persistentReplayScript {
 	t.Helper()
 	raw, err := os.ReadFile("replay/testdata/gen3-persistent-setting.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var script struct {
-		Cases []persistentReplayCase `json:"cases"`
-	}
+	var script persistentReplayScript
 	if err := json.Unmarshal(raw, &script); err != nil {
 		t.Fatal(err)
 	}
 	if len(script.Cases) != 2 {
 		t.Fatalf("want two persistent cases, got %d", len(script.Cases))
 	}
-	return script.Cases
+	return script
 }
 
-func persistentReplayResponse(t *testing.T, cases []persistentReplayCase) func(modbus.PrivateFunctionRequest) ([]byte, bool) {
+// persistentReplayResponse answers the scripted payloads; an empty reply is a
+// request that gets no answer.
+func persistentReplayResponse(t *testing.T, replies map[string]string) func(modbus.PrivateFunctionRequest) ([]byte, bool) {
 	t.Helper()
 	read, err := tesla.BuildTeslaFC100OperationRequest(tesla.HSCFC100OperationCompatibilityV1, tesla.FC100OperationWCGetProvisional, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	payloads := map[string][]byte{string(read.Payload()): provisionalReadbackPayload(12)}
-	for _, tc := range cases {
-		request, err := hex.DecodeString(tc.RequestHex)
+	for request, terminal := range replies {
+		decodedRequest, err := hex.DecodeString(request)
 		if err != nil {
 			t.Fatal(err)
 		}
-		terminal, err := hex.DecodeString(tc.TerminalHex)
+		decodedTerminal, err := hex.DecodeString(terminal)
 		if err != nil {
 			t.Fatal(err)
 		}
-		payloads[string(request)] = terminal
+		payloads[string(decodedRequest)] = decodedTerminal
 	}
 	return func(request modbus.PrivateFunctionRequest) ([]byte, bool) {
 		payload, ok := payloads[string(request.Payload())]
 		return bytes.Clone(payload), ok
+	}
+}
+
+// A settings read that gets no usable reply sends no write and reports why.
+func TestManagedChargerSendsNoWriteWithoutTheSettingsRead(t *testing.T) {
+	ctx := managedStepContext(t)
+	script := readPersistentReplay(t)
+	replies := script.replies()
+	// The reply of a station in factory state carries no settings.
+	replies[script.Read.RequestHex] = "0432023200"
+	var writes atomic.Uint64
+	written, answer := script.Cases[0].RequestHex, persistentReplayResponse(t, replies)
+	_, _, session := startPersistentCharger(t, ctx, "24.44.3", func(request modbus.PrivateFunctionRequest) ([]byte, bool) {
+		if hex.EncodeToString(request.Payload()) == written {
+			writes.Add(1)
+		}
+		return answer(request)
+	})
+	deadline, _ := ctx.Deadline()
+	input := persistentCurrentInput{MaxOutputCurrentAmps: &script.Cases[0].Requested, OperationIdentity: "unread", Deadline: deadline}
+	reply := invokePersistent(t, ctx, session.method, input)
+	if !reply.Native.NoSend || reply.Native.Executed || !strings.Contains(reply.Native.Reason, "no stored settings") ||
+		len(reply.RequestADU) != 0 || len(reply.ReadRequestADU) == 0 || writes.Load() != 0 {
+		t.Fatalf("write without settings = %+v", reply)
+	}
+}
+
+// A t28 acquired before the write and fed after its t8 does not replace the
+// current of that reply.
+func TestManagedChargerKeepsTheNewerSettingsReply(t *testing.T) {
+	ctx := managedStepContext(t)
+	script := readPersistentReplay(t)
+	// On 24.44.3 the t28 and the t8 both carry the configured current.
+	charger, _, session := startPersistentCharger(t, ctx, "24.44.3", persistentReplayResponse(t, script.replies()))
+	active := charger.reader.Load()
+	before, ok := waitPersistentReplayAllocation(t, ctx, active).Fact(reader.ElementConfiguredCurrent)
+	if !ok || before.Amps != 32 {
+		t.Fatalf("configured current before the write = %+v", before)
+	}
+	older, err := active.Acquisition().Acquire(ctx, tesla.FC100OperationWCGetProvisional)
+	if err != nil || older.State != tesla.Gen3ReadEvidenceAck {
+		t.Fatalf("older t28: %s, %v", older.State, err)
+	}
+	deadline, _ := ctx.Deadline()
+	tc := script.Cases[0]
+	reply := invokePersistent(t, ctx, session.method, persistentCurrentInput{MaxOutputCurrentAmps: &tc.Requested, OperationIdentity: "newer", Deadline: deadline})
+	if reply.Native.Comparison != tesla.CurrentLimitMatch {
+		t.Fatalf("write = %+v", reply)
+	}
+	if err := active.IngestPolled(ctx, older); err != nil {
+		t.Fatal(err)
+	}
+	current, ok := active.View().Fact(reader.ElementConfiguredCurrent)
+	if !ok || current.Amps != uint32(tc.Returned) {
+		t.Fatalf("configured current = %+v, want %d A", current, tc.Returned)
 	}
 }
 

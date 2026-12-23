@@ -203,7 +203,7 @@ func TestPersistentEntryFeedsTheReturnedSettingsAndTakesTheLaterReceipt(t *testi
 	if last, ok := reader.Feed().LastProvisional(); !ok || !last.Readback.HasConfiguredCurrent || last.Readback.ConfiguredCurrentAmps != 32 {
 		t.Fatalf("native field 2 was not retained: %+v", last)
 	}
-	c.endpoint.push(step{terminal: terminal(6, 8, []byte{0x0a, 0x02, 0x08, 0x12})})
+	c.endpoint.push(step{terminal: installation(32)}, step{terminal: terminal(6, 8, []byte{0x0a, 0x02, 0x08, 0x12})})
 	var result tesla.PersistentSettingsResult
 	waitFor(t, "t7/t8", func() bool {
 		var err error

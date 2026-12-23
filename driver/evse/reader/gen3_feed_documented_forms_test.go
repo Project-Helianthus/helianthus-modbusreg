@@ -40,7 +40,8 @@ func TestDocumentedReadbackKeepsInstallationCurrentFromSettings(t *testing.T) {
 			wantNone(t, r.View(), ElementConfiguredCurrent)
 			wantNone(t, r.View(), ElementAllocatedCurrent)
 
-			c.endpoint.push(step{terminal: terminal(6, 8, []byte{0x0a, 0x02, 0x08, 0x10}), wall: 1000})
+			c.endpoint.push(step{terminal: installation(32), wall: 1000},
+				step{terminal: terminal(6, 8, []byte{0x0a, 0x02, 0x08, 0x10}), wall: 1000})
 			settings, err := r.Acquisition().ConfigurePersistentCurrent(ctx, tesla.PersistentSettingsRequest{
 				MaxOutputCurrentAmps: 16, OperationIdentity: "settings", Deadline: time.Now().Add(5 * time.Second),
 			})

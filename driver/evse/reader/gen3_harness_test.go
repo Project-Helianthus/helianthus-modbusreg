@@ -34,6 +34,9 @@ func terminal(family, tag uint64, body []byte) []byte {
 	return append([]byte{byte(len(message))}, message...)
 }
 
+// installation is the t6 reply that a settings write reads before its t7.
+func installation(current byte) []byte { return terminal(6, 6, []byte{0x0a, 0x02, 0x08, current}) }
+
 // readbackBody encodes the readback body: field 1 holds limit (1), timeout (2) and
 // inhibit (3); field 2 holds the configured current.
 func readbackBody(s scalars) []byte {

@@ -10,7 +10,7 @@ import (
 	modbusreg "github.com/Project-Helianthus/helianthus-modbusreg"
 )
 
-// PersistentSettingsRequest carries only current on the wire. Identity
+// PersistentSettingsRequest states the stored maximum current to write. Identity
 // and Deadline bind the local attempt and are never encoded.
 type PersistentSettingsRequest struct {
 	MaxOutputCurrentAmps int32
@@ -21,13 +21,15 @@ type PersistentSettingsRequest struct {
 // PersistentSettingsResult reports returned settings, not an applied
 // current or an acknowledgement. A duplicate is always historical.
 type PersistentSettingsResult struct {
-	Deadline                                                  time.Time
-	Requested                                                 PersistentSettingsRequest
-	ReturnedMaxOutputCurrentAmps                              int32
-	HasReturnedCurrent                                        bool
-	Outcome                                                   Gen3ReadEvidenceState
-	Comparison                                                CurrentLimitComparison
-	Receipt                                                   Gen3ReadRecord
+	Deadline                     time.Time
+	Requested                    PersistentSettingsRequest
+	ReturnedMaxOutputCurrentAmps int32
+	HasReturnedCurrent           bool
+	Outcome                      Gen3ReadEvidenceState
+	Comparison                   CurrentLimitComparison
+	// Prerequisite is the t5/t6 read of the present settings and Receipt the
+	// t7/t8 write. The flags below describe the write.
+	Prerequisite, Receipt                                     Gen3ReadRecord
 	Executed, Duplicate, Current, NoSend, PossiblyTransmitted bool
 	Reason                                                    string
 }
@@ -38,11 +40,66 @@ type teslaPersistentAttempt struct {
 	finished time.Time
 }
 
-// EncodeTeslaPersistentSettingsBody encodes only WCSettings field 1
-// (TEDAPI Specification §§6.4.4 and 6.6.2). It does not qualify mutation scope.
+// EncodeTeslaPersistentSettingsBody is a settings body with the current alone,
+// as a reply can carry it: a member it omits has its default value
+// (TEDAPI Specification §§1.4 and 6.6.2). The write sends all four members.
 func EncodeTeslaPersistentSettingsBody(amps int32) []byte {
 	settings := appendTeslaFC100Varint([]byte{8}, uint64(int64(amps)))
 	return append([]byte{10, byte(len(settings))}, settings...)
+}
+
+// teslaStoredSettings is the four settings members of an installation
+// (TEDAPI Specification §§6.6.2 and 7.8).
+type teslaStoredSettings struct {
+	maxOutputCurrentAmps, gmiMode, thirdPartyVehicleMode int32
+	country                                              []byte
+}
+
+// writeBody is the t7 body. It carries all four members, also a member with its
+// default value, because the effect of an omitted member is not specified.
+func (settings teslaStoredSettings) writeBody() []byte {
+	integer := func(out []byte, key byte, value int32) []byte {
+		return appendTeslaFC100Varint(append(out, key), uint64(int64(value)))
+	}
+	inner := integer(nil, 0x08, settings.maxOutputCurrentAmps)
+	inner = integer(inner, 0x10, settings.gmiMode)
+	inner = appendTeslaFC100Varint(append(inner, 0x1a), uint64(len(settings.country)))
+	inner = append(inner, settings.country...)
+	inner = integer(inner, 0x20, settings.thirdPartyVehicleMode)
+	return append(appendTeslaFC100Varint([]byte{0x0a}, uint64(len(inner))), inner...)
+}
+
+func teslaSettingsInteger(value uint64) (int32, error) {
+	if value > math.MaxInt32 && value < uint64(math.MaxUint64)-math.MaxInt32 {
+		return 0, fmt.Errorf("Gen3 settings member is not an int32")
+	}
+	return int32(value), nil
+}
+
+// decodeTeslaStoredSettings reads the settings of a t6 body. A member absent
+// from the settings has its default value; a reply without settings, as in
+// factory state, gives nothing to keep (TEDAPI Specification §§1.4 and 6.4.3).
+func decodeTeslaStoredSettings(body []byte) (teslaStoredSettings, bool, error) {
+	var settings teslaStoredSettings
+	outer, err := decodeTeslaGen3CurrentLimitFields(body, map[uint64]uint8{1: 2})
+	if err != nil {
+		return settings, false, err
+	}
+	stored, present := outer[1]
+	if !present {
+		return settings, false, nil
+	}
+	members, err := decodeTeslaGen3CurrentLimitFields(stored.bytes, map[uint64]uint8{1: 0, 2: 0, 3: 2, 4: 0})
+	if err != nil {
+		return settings, false, err
+	}
+	for number, value := range map[uint64]*int32{1: &settings.maxOutputCurrentAmps, 2: &settings.gmiMode, 4: &settings.thirdPartyVehicleMode} {
+		if *value, err = teslaSettingsInteger(members[number].varint); err != nil {
+			return settings, false, err
+		}
+	}
+	settings.country = members[3].bytes
+	return settings, true, nil
 }
 
 func decodeTeslaPersistentSettingsBody(body []byte) (int32, bool, error) {
@@ -58,10 +115,11 @@ func decodeTeslaPersistentSettingsBody(body []byte) (int32, bool, error) {
 	if !present {
 		return 0, false, nil
 	}
-	if value.varint > math.MaxInt32 && value.varint < uint64(math.MaxUint64)-math.MaxInt32 {
-		return 0, false, fmt.Errorf("Gen3 settings current is not an int32")
+	amps, err := teslaSettingsInteger(value.varint)
+	if err != nil {
+		return 0, false, err
 	}
-	return int32(value.varint), true, nil
+	return amps, true, nil
 }
 
 func (result PersistentSettingsResult) reject(err error) (PersistentSettingsResult, error) {
@@ -70,24 +128,55 @@ func (result PersistentSettingsResult) reject(err error) (PersistentSettingsResu
 }
 
 // PersistentCurrentQualified reports whether the configured acquisition admits
-// the current-only operation. Each invocation also checks the active lifecycle,
-// deadline, and retained operation identities before sending.
+// the write of the stored maximum current. Each invocation also checks the
+// active lifecycle, deadline, and retained operation identities before sending.
 func (acquisition *Gen3ReadAcquisition) PersistentCurrentQualified() bool {
 	_, hasWindow := acquisition.windows[FC100OperationWCConfigureSettings]
 	return hasWindow && acquisition.config.PersistentIdentityCapacity > 0 && acquisition.config.Gen3.persistentCurrentQualified()
 }
 
-// The current-only t7 is not a current-limit operation, so the version rule of
-// the limit does not widen it: the specification states it for two versions.
+// The write is admitted under the version rule of the current limit: 24.44.3
+// and every later version, always behind a t6 reply that carries the settings.
 func (profile Gen3HSCProfile) persistentCurrentQualified() bool {
-	version, ok := teslaReadFirmware(profile.Version())
-	return ok && (version == teslaRemovalLayout || version == teslaInstallationLayout) &&
+	_, refusal := profile.currentLimitLayout()
+	return refusal == "" &&
 		profile.config.PersistentSettingsOperationVersion == HSCFC100OperationCompatibilityV1 &&
 		profile.config.PersistentCurrentOnlyQualified
 }
 
-// ConfigurePersistentCurrent sends a current-only t7 once and retains the
-// correlated t8, using the same reservation as polling and provisional limits.
+// storedSettings reads the present settings for the write, in the reservation
+// of the caller, and returns the record of that read with them.
+func (acquisition *Gen3ReadAcquisition) storedSettings(ctx context.Context) (teslaStoredSettings, Gen3ReadRecord, error) {
+	var settings teslaStoredSettings
+	record, err := acquisition.queryInstallationSettings(ctx)
+	if err != nil {
+		return settings, record, err
+	}
+	refuse := func(reason string) (teslaStoredSettings, Gen3ReadRecord, error) {
+		return settings, record, fmt.Errorf("%w: the settings read %s", modbusreg.ErrQualifiedFunctionNoSend, reason)
+	}
+	switch {
+	case record.HasApplicationStatus:
+		return refuse(fmt.Sprintf("was answered with status %d", record.ApplicationStatus))
+	case record.HasExceptionStatus:
+		return refuse(fmt.Sprintf("was answered with Modbus exception %d", record.ExceptionStatus))
+	case record.State != Gen3ReadEvidenceAck:
+		return refuse(fmt.Sprintf("failed: %s: %s", record.State, record.Cause))
+	}
+	settings, present, err := decodeTeslaStoredSettings(record.TerminalBody())
+	if err != nil {
+		return refuse("reply is invalid: " + err.Error())
+	}
+	if !present {
+		return refuse("returned no stored settings")
+	}
+	return settings, record, nil
+}
+
+// ConfigurePersistentCurrent writes the stored maximum current: it reads the
+// present settings (t5/t6), replaces the current, sends all four members once
+// (t7) and retains the correlated t8, in one reservation shared with polling and
+// provisional limits. Without the settings of t6 no t7 is sent.
 func (acquisition *Gen3ReadAcquisition) ConfigurePersistentCurrent(parent context.Context, input PersistentSettingsRequest) (PersistentSettingsResult, error) {
 	result := PersistentSettingsResult{Requested: input, Comparison: CurrentLimitUnknown}
 	noSend := func(reason string) (PersistentSettingsResult, error) {
@@ -132,9 +221,23 @@ func (acquisition *Gen3ReadAcquisition) ConfigurePersistentCurrent(parent contex
 	ctx, cancel := context.WithDeadline(parent, started.Add(remaining))
 	defer cancel()
 	result.Deadline, _ = ctx.Deadline()
-	request, err := BuildTeslaFC100OperationRequest(HSCFC100OperationCompatibilityV1, FC100OperationWCConfigureSettings, EncodeTeslaPersistentSettingsBody(input.MaxOutputCurrentAmps))
+	// An identity keeps its first result once anything went to the station.
+	retain := func(result PersistentSettingsResult) {
+		acquisition.persistentAttempts[input.OperationIdentity] = teslaPersistentAttempt{input, result, acquisition.config.Now()}
+	}
+	settings, read, err := acquisition.storedSettings(ctx)
+	result.Prerequisite = read
+	var request modbus.PrivateFunctionRequest
+	if err == nil {
+		settings.maxOutputCurrentAmps = input.MaxOutputCurrentAmps
+		request, err = BuildTeslaFC100OperationRequest(HSCFC100OperationCompatibilityV1, FC100OperationWCConfigureSettings, settings.writeBody())
+	}
 	if err != nil {
-		return result.reject(err)
+		result, err = result.reject(err)
+		if read.RequestID != 0 {
+			retain(result)
+		}
+		return result, err
 	}
 	result.Receipt = acquisition.mutationExchange(ctx, FC100OperationWCConfigureSettings, request, modbus.DefaultPrivateFunctionResponsePolicy())
 	result.Outcome, result.Reason = result.Receipt.State, result.Receipt.Cause
@@ -142,7 +245,6 @@ func (acquisition *Gen3ReadAcquisition) ConfigurePersistentCurrent(parent contex
 	result.Executed = result.PossiblyTransmitted
 	if result.Outcome == Gen3ReadEvidenceNoSend {
 		result.Outcome, result.NoSend = Gen3ReadEvidenceRejected, true
-		return result, nil
 	}
 	if result.Outcome == Gen3ReadEvidenceAck {
 		result.Current = true
@@ -154,7 +256,7 @@ func (acquisition *Gen3ReadAcquisition) ConfigurePersistentCurrent(parent contex
 			}
 		}
 	}
-	acquisition.persistentAttempts[input.OperationIdentity] = teslaPersistentAttempt{input, result, acquisition.config.Now()}
+	retain(result)
 	return result, nil
 }
 

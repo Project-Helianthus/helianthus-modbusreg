@@ -1,12 +1,16 @@
 {
-  "source": "TEDAPI 6.4.4 and 6.6.2 current-only settings schema",
+  "source": "TEDAPI 6.4.3, 6.4.4, 6.6.2 and 7.8 settings read and write",
+  "read": {
+    "request_payload_hex": "0432022a00",
+    "response_payload_hex": "08320632040a020820"
+  },
   "cases": [
     {
       "identity": "matching",
       "requested_amps": 20,
       "returned_amps": 20,
       "comparison": "match",
-      "request_payload_hex": "0832063a040a020814",
+      "request_payload_hex": "0e320c3a0a0a08081410001a002000",
       "terminal_payload_hex": "08320642040a020814"
     },
     {
@@ -14,8 +18,105 @@
       "requested_amps": 22,
       "returned_amps": 18,
       "comparison": "mismatch",
-      "request_payload_hex": "0832063a040a020816",
+      "request_payload_hex": "0e320c3a0a0a08081610001a002000",
       "terminal_payload_hex": "08320642040a020812"
+    }
+  ],
+  "sessions": [
+    {
+      "name": "gen3-managed-first-incarnation",
+      "endpoint": "tesla-hsc-public-a",
+      "version": "wc3_24_44_3",
+      "node": 16,
+      "evse": "evse-a",
+      "connector": "connector-a",
+      "poll": {
+        "request_payload_hex": "053203da0100",
+        "response_payload_hex": "10320ee2010b0a07080c10d80418001020"
+      },
+      "generations": [
+        {
+          "generation": 7,
+          "source_epoch": "epoch:tesla-wc3-a",
+          "commands": [
+            {
+              "kind": "stored_current",
+              "amps": 16,
+              "recorded_request_payload_hex": "0832063a040a020810",
+              "response_payload_hex": "08320642040a020810",
+              "response_adu_hex": "106408320642040a020810c9b4",
+              "request_payload_hex": "0e320c3a0a0a08081010001a002000"
+            },
+            {
+              "kind": "limit",
+              "amps": 12,
+              "seconds": 600,
+              "set": {
+                "request_payload_hex": "0e320cca01090a07080c10d8041800",
+                "request_adu_hex": "10640e320cca01090a07080c10d80418003206",
+                "response_payload_hex": "053203d20100",
+                "response_adu_hex": "1064053203d20100fcbd"
+              },
+              "readback": {
+                "request_payload_hex": "053203da0100",
+                "request_adu_hex": "1064053203da01007d7f",
+                "response_payload_hex": "10320ee2010b0a07080c10d80418001020",
+                "response_adu_hex": "106410320ee2010b0a07080c10d80418001020a332"
+              }
+            },
+            {
+              "kind": "stored_current",
+              "amps": 18,
+              "recorded_request_payload_hex": "0832063a040a020812",
+              "response_payload_hex": "08320642040a020812",
+              "response_adu_hex": "106408320642040a0208124875",
+              "request_payload_hex": "0e320c3a0a0a08081210001a002000"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "gen3-managed-generation-replacement",
+      "endpoint": "tesla-hsc-public-a",
+      "version": "wc3_24_44_3",
+      "node": 16,
+      "evse": "evse-a",
+      "connector": "connector-a",
+      "poll": {
+        "request_payload_hex": "053203da0100",
+        "response_payload_hex": "10320ee2010b0a07080c10d80418001020"
+      },
+      "generations": [
+        {
+          "generation": 7,
+          "source_epoch": "epoch:tesla-wc3-a",
+          "commands": [
+            {
+              "kind": "stored_current",
+              "amps": 16,
+              "recorded_request_payload_hex": "0832063a040a020810",
+              "response_payload_hex": "08320642040a020810",
+              "response_adu_hex": "106408320642040a020810c9b4",
+              "request_payload_hex": "0e320c3a0a0a08081010001a002000"
+            }
+          ]
+        },
+        {
+          "generation": 8,
+          "source_epoch": "epoch:tesla-wc3-b",
+          "commands": [
+            {
+              "kind": "stored_current",
+              "amps": 18,
+              "recorded_request_payload_hex": "0832063a040a020812",
+              "response_payload_hex": "08320642040a020812",
+              "response_adu_hex": "106408320642040a0208124875",
+              "request_payload_hex": "0e320c3a0a0a08081210001a002000"
+            }
+          ]
+        }
+      ]
     }
   ]
 }
