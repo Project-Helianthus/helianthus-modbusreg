@@ -473,7 +473,7 @@ func TestManagedSunSpecRTUHostPublication(t *testing.T) {
 	host, err := runtime.OpenHost(ctx, life.Installation{
 		Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(),
 		Instances: []life.InstanceConfig{{Driver: modbusKind, Instance: "solar-east", Enabled: true, Config: cfg}},
-	}, managedHostOptions(ctx, 32), sunSpecRTUHostFactory{Factory: new(Factory), endpoint: ep, started: started})
+	}, managedHostOptions(ctx, 38), sunSpecRTUHostFactory{Factory: new(Factory), endpoint: ep, started: started})
 	if err != nil {
 		t.Fatal(err)
 	}

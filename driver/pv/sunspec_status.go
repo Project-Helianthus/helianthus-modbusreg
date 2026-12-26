@@ -37,14 +37,15 @@ func (dev *device) inverterModel(d sunspec.CapabilityDecision, state map[string]
 	return dev.limits(d, state)
 }
 
-// status publishes the operating state, the derating and the fault of the
-// inverter from the state enum, the first event word and the model 122 active
+// status publishes the operating state, the derating, the fault and the state
+// sets of the inverter from the state enum, the first event word and the model 122 active
 // controls. A value no source states is not published, never zero.
 func (dev *device) status(d sunspec.CapabilityDecision, st, evt sunspec.CapabilityFact, state map[string]sunspec.CapabilityFact) error {
 	r := dev.r
 	stKnown, stFault, stThrottled := false, false, false
+	name := ""
 	if _, stateSymbol, ok := st.Value().Enum(); ok {
-		name := stripVendorPrefix(stateSymbol)
+		name = stripVendorPrefix(stateSymbol)
 		path := dev.path(d, "inverter.operating_state")
 		native := Native{Source: st.FieldID(), Unit: st.Unit()}
 		if n, _, ok := st.Value().Enum(); ok {
@@ -81,9 +82,10 @@ func (dev *device) status(d sunspec.CapabilityDecision, st, evt sunspec.Capabili
 			return err
 		}
 	}
-	evtKnown, evtFault := false, false
-	if bits, _, ok := evt.Value().Bitfield(); ok {
-		evtKnown, evtFault = true, bits&sunSpecFaultEvents != 0
+	bits, _, evtKnown := evt.Value().Bitfield()
+	evtFault := evtKnown && bits&sunSpecFaultEvents != 0
+	if err := dev.stateSets(d, name, stKnown, bits, evtKnown); err != nil {
+		return err
 	}
 	if stKnown || evtKnown {
 		token := "clear"
@@ -93,6 +95,44 @@ func (dev *device) status(d sunspec.CapabilityDecision, st, evt sunspec.Capabili
 		return r.emit(dev.inverter, faultEl, string(dev.inverter.ID), symbol(faultEl, token), source{path: dev.path(d, "inverter.fault"), native: Native{Source: "inverter.events.1"}})
 	}
 	return nil
+}
+
+// stateSets publishes the functional states of the operating state and event
+// word 1, and the failure states of event word 1. The operating state FAULT
+// names no cause and adds no failure state.
+func (dev *device) stateSets(d sunspec.CapabilityDecision, name string, stKnown bool, events uint64, evtKnown bool) error {
+	word := Native{Source: "inverter.events.1"}
+	if evtKnown {
+		word.Value = semreg.Decimal{Coefficient: strconv.FormatUint(events, 10)}
+	}
+	manual := events&manualShutdownEvent != 0
+	if stKnown || manual {
+		var states []string
+		if state, ok := sunSpecFunctionalStates[name]; ok {
+			states = append(states, state)
+		}
+		if manual {
+			states = append(states, manualShutdownState)
+		}
+		src := source{path: dev.path(d, "inverter.functional_states"), native: word}
+		if err := dev.r.emit(dev.inverter, functionalStatesEl, string(dev.inverter.ID), symbolSet(functionalStatesEl, states), src); err != nil {
+			return err
+		}
+	}
+	if !evtKnown {
+		return nil
+	}
+	if events&gridDisconnectEvent != 0 {
+		dev.r.withheld(dev.path(d, "inverter.events.1")+".bit_4", gridDisconnectReason)
+	}
+	var failures []string
+	for _, failure := range sunSpecFailureStates {
+		if events&failure.event != 0 {
+			failures = append(failures, failure.state)
+		}
+	}
+	src := source{path: dev.path(d, "inverter.failure_states"), native: word}
+	return dev.r.emit(dev.inverter, failureStatesEl, string(dev.inverter.ID), symbolSet(failureStatesEl, failures), src)
 }
 
 // limits publishes the model 123 active power limit when it is enabled: as a
@@ -134,20 +174,59 @@ func (dev *device) limits(d sunspec.CapabilityDecision, state map[string]sunspec
 	return dev.r.emit(dev.inverter, limitPower, string(dev.inverter.ID), q, source{path: dev.path(d, "der.control.active_power_limit.watts"), native: nativeOf(pct, v)})
 }
 
-// nameplate publishes the rating of the device on its inverter, from the first
-// model of the chain that states one.
+// nameplate publishes the active and the apparent power rating of the device on
+// its inverter, each from the first model of the chain that states it.
 func (dev *device) nameplate(ds []sunspec.CapabilityDecision) error {
+	stated := map[string]bool{}
 	for _, d := range ds {
 		if !d.Admitted() || d.ProfileID() != sunspec.DERStateCapabilityID {
 			continue
 		}
 		for _, f := range d.Facts() {
-			if f.FieldID() == ratingField {
-				return dev.feed(d, f, sunSpecRows[ratingField])
+			id := f.FieldID()
+			if id != ratingField && id != apparentRatingField || stated[id] {
+				continue
 			}
+			stated[id] = true
+			if err := dev.feed(d, f, sunSpecRows[id]); err != nil {
+				return err
+			}
+		}
+		if sourceModel(d) == 702 && !stated[apparentRatingField] {
+			found, err := dev.capacityApparentRating(d)
+			if err != nil {
+				return err
+			}
+			stated[apparentRatingField] = found
 		}
 	}
 	return nil
+}
+
+// capacityApparentRating publishes VAMaxRtg of a model 702 decision and reports
+// whether the model states it.
+func (dev *device) capacityApparentRating(d sunspec.CapabilityDecision) (bool, error) {
+	occurrence, _ := d.SourceOccurrence()
+	decoded, err := dev.r.decode(occurrence)
+	if err != nil {
+		return false, err
+	}
+	for _, f := range decoded.Facts() {
+		if f.PointName != capacityApparentPoint || f.Value.State() != sunspec.ValueValid {
+			continue
+		}
+		v, err := parseNumber(valueText(f.Value))
+		if err != nil {
+			return false, err
+		}
+		native, err := decimalOf(v)
+		if err != nil {
+			return false, err
+		}
+		src := source{path: dev.path(d, apparentRatingField), native: Native{Source: apparentRatingField, Unit: f.Unit, Value: native}}
+		return true, dev.r.publish(dev.inverter, sunSpecRows[apparentRatingField], string(dev.inverter.ID), v, src)
+	}
+	return false, nil
 }
 
 // derMeasurement publishes the models 701 and 714 values.

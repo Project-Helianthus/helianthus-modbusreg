@@ -27,6 +27,9 @@ func (r *run) subject(node driver.NodeRef, el element) roweval.Subject {
 	if el.pack == infraID {
 		return roweval.Subject{Role: string(el.dim), Service: infraDef("infrastructure.service.line_pair"), ServiceInstance: semreg.ServiceInstanceID("service." + string(node.ID) + "." + string(el.dim))}
 	}
+	if el.pack == equipmentID {
+		return roweval.Subject{Role: string(el.dim), Service: equipmentDef("equipment.service.unit"), ServiceInstance: semreg.ServiceInstanceID("service." + string(node.ID) + "." + string(el.dim))}
+	}
 	s := pvServices[el.dim]
 	instance := semreg.CapabilityInstanceID("capability." + string(node.ID) + "." + string(el.dim))
 	return roweval.Subject{Role: string(el.dim), Service: pvDef(s.service), Capability: pvDef(s.capability), CapabilityInstance: &instance,
@@ -42,6 +45,18 @@ func text(s string) semreg.Value { return semreg.Value{Kind: semreg.ValueText, T
 
 func symbol(el element, token string) semreg.Value {
 	return semreg.Value{Kind: semreg.ValueSymbol, Symbol: &semreg.Symbol{Namespace: el.id, Token: token, Known: true}}
+}
+
+// symbolSet is the set of the given states of an element, in canonical order.
+// No token is the empty set.
+func symbolSet(el element, tokens []string) semreg.Value {
+	tokens = slices.Clone(tokens)
+	slices.Sort(tokens)
+	symbols := make([]semreg.Symbol, 0, len(tokens))
+	for _, token := range tokens {
+		symbols = append(symbols, semreg.Symbol{Namespace: el.id, Token: token, Known: true})
+	}
+	return semreg.Value{Kind: semreg.ValueSymbols, Symbols: symbols}
 }
 
 // source says where a value came from: the path of its native reading, the

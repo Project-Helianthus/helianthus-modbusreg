@@ -273,7 +273,7 @@ func sunSpecFactKey(fact sem.FactCandidate, resources map[sem.ResourceID]sem.Res
 					key += "/" + *resource.Anchor.Slot
 				}
 			}
-		case "pv.dimension.inverter", "pv.dimension.system":
+		case "pv.dimension.inverter", "pv.dimension.system", "equipment.dimension.unit":
 		default:
 			if dimension.Value.Text != nil {
 				resource, ok := resources[sem.ResourceID(*dimension.Value.Text)]

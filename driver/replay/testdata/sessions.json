@@ -8771,6 +8771,144 @@
       {
         "field": "/withdrawals/0/facts/pv.status.fault",
         "new": true
+      },
+      {
+        "field": "/publications/0/facts/equipment.identification.product_name",
+        "new": {
+          "kind": "text",
+          "text": "Symo GEN24 10.0"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/0/facts/equipment.identification.serial_number",
+        "new": {
+          "kind": "text",
+          "text": "synthetic"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/0/facts/equipment.identification.software_revision",
+        "new": {
+          "kind": "text",
+          "text": "1.41.11-1"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/0/facts/equipment.identification.vendor_name",
+        "new": {
+          "kind": "text",
+          "text": "Fronius"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/0/facts/pv.status.failure_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": []
+        },
+        "rule": "the failure states come from event word 1; no member is the empty set"
+      },
+      {
+        "field": "/publications/0/facts/pv.status.functional_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": [
+            {
+              "known": true,
+              "namespace": "pv.status.functional_states",
+              "token": "functional_10"
+            }
+          ]
+        },
+        "rule": "the functional states come from the operating state and event word 1; no member is the empty set"
+      },
+      {
+        "field": "/publications/1/facts/equipment.identification.product_name",
+        "new": {
+          "kind": "text",
+          "text": "Symo GEN24 10.0"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/1/facts/equipment.identification.serial_number",
+        "new": {
+          "kind": "text",
+          "text": "synthetic"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/1/facts/equipment.identification.software_revision",
+        "new": {
+          "kind": "text",
+          "text": "1.41.11-1"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/1/facts/equipment.identification.vendor_name",
+        "new": {
+          "kind": "text",
+          "text": "Fronius"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/1/facts/pv.status.failure_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": []
+        },
+        "rule": "the failure states come from event word 1; no member is the empty set"
+      },
+      {
+        "field": "/publications/1/facts/pv.status.functional_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": [
+            {
+              "known": true,
+              "namespace": "pv.status.functional_states",
+              "token": "functional_10"
+            }
+          ]
+        },
+        "rule": "the functional states come from the operating state and event word 1; no member is the empty set"
+      },
+      {
+        "field": "/withdrawals/0/facts/equipment.identification.product_name",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/0/facts/equipment.identification.serial_number",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/0/facts/equipment.identification.software_revision",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/0/facts/equipment.identification.vendor_name",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/0/facts/pv.status.failure_states",
+        "new": true,
+        "rule": "the failure states come from event word 1; no member is the empty set"
+      },
+      {
+        "field": "/withdrawals/0/facts/pv.status.functional_states",
+        "new": true,
+        "rule": "the functional states come from the operating state and event word 1; no member is the empty set"
       }
     ],
     "open_comparisons": []
@@ -12782,6 +12920,366 @@
       {
         "field": "/withdrawals/2/facts/pv.status.fault",
         "new": true
+      },
+      {
+        "field": "/publications/0/facts/equipment.identification.product_name",
+        "new": {
+          "kind": "text",
+          "text": "Symo GEN24 10.0"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/0/facts/equipment.identification.serial_number",
+        "new": {
+          "kind": "text",
+          "text": "synthetic"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/0/facts/equipment.identification.software_revision",
+        "new": {
+          "kind": "text",
+          "text": "1.41.11-1"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/0/facts/equipment.identification.vendor_name",
+        "new": {
+          "kind": "text",
+          "text": "Fronius"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/0/facts/pv.status.failure_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": []
+        },
+        "rule": "the failure states come from event word 1; no member is the empty set"
+      },
+      {
+        "field": "/publications/0/facts/pv.status.functional_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": [
+            {
+              "known": true,
+              "namespace": "pv.status.functional_states",
+              "token": "functional_10"
+            }
+          ]
+        },
+        "rule": "the functional states come from the operating state and event word 1; no member is the empty set"
+      },
+      {
+        "field": "/publications/1/facts/equipment.identification.product_name",
+        "new": {
+          "kind": "text",
+          "text": "Symo GEN24 10.0"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/1/facts/equipment.identification.serial_number",
+        "new": {
+          "kind": "text",
+          "text": "synthetic"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/1/facts/equipment.identification.software_revision",
+        "new": {
+          "kind": "text",
+          "text": "1.41.11-1"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/1/facts/equipment.identification.vendor_name",
+        "new": {
+          "kind": "text",
+          "text": "Fronius"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/1/facts/pv.status.failure_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": []
+        },
+        "rule": "the failure states come from event word 1; no member is the empty set"
+      },
+      {
+        "field": "/publications/1/facts/pv.status.functional_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": [
+            {
+              "known": true,
+              "namespace": "pv.status.functional_states",
+              "token": "functional_10"
+            }
+          ]
+        },
+        "rule": "the functional states come from the operating state and event word 1; no member is the empty set"
+      },
+      {
+        "field": "/publications/2/facts/equipment.identification.product_name",
+        "new": {
+          "kind": "text",
+          "text": "Symo GEN24 10.0"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/2/facts/equipment.identification.serial_number",
+        "new": {
+          "kind": "text",
+          "text": "synthetic"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/2/facts/equipment.identification.software_revision",
+        "new": {
+          "kind": "text",
+          "text": "1.41.11-1"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/2/facts/equipment.identification.vendor_name",
+        "new": {
+          "kind": "text",
+          "text": "Fronius"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/2/facts/pv.status.failure_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": []
+        },
+        "rule": "the failure states come from event word 1; no member is the empty set"
+      },
+      {
+        "field": "/publications/2/facts/pv.status.functional_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": [
+            {
+              "known": true,
+              "namespace": "pv.status.functional_states",
+              "token": "functional_10"
+            }
+          ]
+        },
+        "rule": "the functional states come from the operating state and event word 1; no member is the empty set"
+      },
+      {
+        "field": "/publications/3/facts/equipment.identification.product_name",
+        "new": {
+          "kind": "text",
+          "text": "Symo GEN24 10.0"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/3/facts/equipment.identification.serial_number",
+        "new": {
+          "kind": "text",
+          "text": "synthetic"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/3/facts/equipment.identification.software_revision",
+        "new": {
+          "kind": "text",
+          "text": "1.41.11-1"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/3/facts/equipment.identification.vendor_name",
+        "new": {
+          "kind": "text",
+          "text": "Fronius"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/3/facts/pv.status.failure_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": []
+        },
+        "rule": "the failure states come from event word 1; no member is the empty set"
+      },
+      {
+        "field": "/publications/3/facts/pv.status.functional_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": [
+            {
+              "known": true,
+              "namespace": "pv.status.functional_states",
+              "token": "functional_10"
+            }
+          ]
+        },
+        "rule": "the functional states come from the operating state and event word 1; no member is the empty set"
+      },
+      {
+        "field": "/publications/4/facts/equipment.identification.product_name",
+        "new": {
+          "kind": "text",
+          "text": "Symo GEN24 10.0"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/4/facts/equipment.identification.serial_number",
+        "new": {
+          "kind": "text",
+          "text": "synthetic"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/4/facts/equipment.identification.software_revision",
+        "new": {
+          "kind": "text",
+          "text": "1.41.11-1"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/4/facts/equipment.identification.vendor_name",
+        "new": {
+          "kind": "text",
+          "text": "Fronius"
+        },
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/publications/4/facts/pv.status.failure_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": []
+        },
+        "rule": "the failure states come from event word 1; no member is the empty set"
+      },
+      {
+        "field": "/publications/4/facts/pv.status.functional_states",
+        "new": {
+          "kind": "symbols",
+          "symbols": [
+            {
+              "known": true,
+              "namespace": "pv.status.functional_states",
+              "token": "functional_10"
+            }
+          ]
+        },
+        "rule": "the functional states come from the operating state and event word 1; no member is the empty set"
+      },
+      {
+        "field": "/withdrawals/0/facts/equipment.identification.product_name",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/0/facts/equipment.identification.serial_number",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/0/facts/equipment.identification.software_revision",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/0/facts/equipment.identification.vendor_name",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/0/facts/pv.status.failure_states",
+        "new": true,
+        "rule": "the failure states come from event word 1; no member is the empty set"
+      },
+      {
+        "field": "/withdrawals/0/facts/pv.status.functional_states",
+        "new": true,
+        "rule": "the functional states come from the operating state and event word 1; no member is the empty set"
+      },
+      {
+        "field": "/withdrawals/1/facts/equipment.identification.product_name",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/1/facts/equipment.identification.serial_number",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/1/facts/equipment.identification.software_revision",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/1/facts/equipment.identification.vendor_name",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/1/facts/pv.status.failure_states",
+        "new": true,
+        "rule": "the failure states come from event word 1; no member is the empty set"
+      },
+      {
+        "field": "/withdrawals/1/facts/pv.status.functional_states",
+        "new": true,
+        "rule": "the functional states come from the operating state and event word 1; no member is the empty set"
+      },
+      {
+        "field": "/withdrawals/2/facts/equipment.identification.product_name",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/2/facts/equipment.identification.serial_number",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/2/facts/equipment.identification.software_revision",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/2/facts/equipment.identification.vendor_name",
+        "new": true,
+        "rule": "the Common model identifies the inverter"
+      },
+      {
+        "field": "/withdrawals/2/facts/pv.status.failure_states",
+        "new": true,
+        "rule": "the failure states come from event word 1; no member is the empty set"
+      },
+      {
+        "field": "/withdrawals/2/facts/pv.status.functional_states",
+        "new": true,
+        "rule": "the functional states come from the operating state and event word 1; no member is the empty set"
       }
     ],
     "open_comparisons": []

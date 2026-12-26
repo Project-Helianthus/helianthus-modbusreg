@@ -88,7 +88,7 @@ func TestManagedSunSpecRefreshesEveryPublishedObservationAfterSetting(t *testing
 	}
 	before := count.Load()
 	initial := observationRevisions(first.Snapshots[0])
-	if len(initial) != 59 {
+	if len(initial) != 65 {
 		t.Fatalf("initial observation set has %d candidates", len(initial))
 	}
 	assertManagedWattSetting(t, ctx, start.session, "storage.operation.set_charge_limit")

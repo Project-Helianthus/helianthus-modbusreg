@@ -14,6 +14,8 @@ const (
 	packVer   semreg.SemanticVersion = "1.0.0"
 	coreOwner semreg.DefinitionID    = "helianthus.semantic.kernel"
 
+	equipmentID semreg.DefinitionID = "helianthus.pack.equipment"
+
 	kindSystem    semreg.DefinitionID = "resource.pv_system"
 	kindInverter  semreg.DefinitionID = "resource.inverter"
 	kindPhase     semreg.DefinitionID = "resource.phase"
@@ -29,6 +31,8 @@ const (
 	dimString   semreg.DefinitionID = "pv.dimension.string"
 	dimLinePair semreg.DefinitionID = "infrastructure.dimension.line_pair"
 
+	dimEquipmentUnit semreg.DefinitionID = "equipment.dimension.unit"
+
 	unitWatt   semreg.DefinitionID = "unit.watt"
 	unitJoule  semreg.DefinitionID = "unit.joule"
 	unitRatio  semreg.DefinitionID = "unit.ratio"
@@ -43,6 +47,8 @@ const (
 var (
 	pvPack    = semreg.PackRef{ID: pvID, Version: packVer}
 	infraPack = semreg.PackRef{ID: infraID, Version: packVer}
+
+	equipmentPack = semreg.PackRef{ID: equipmentID, Version: packVer}
 )
 
 func pvDef(id semreg.DefinitionID) semreg.DefinitionRef {
@@ -51,6 +57,10 @@ func pvDef(id semreg.DefinitionID) semreg.DefinitionRef {
 
 func infraDef(id semreg.DefinitionID) semreg.DefinitionRef {
 	return semreg.DefinitionRef{Pack: infraPack, ID: id, Version: packVer}
+}
+
+func equipmentDef(id semreg.DefinitionID) semreg.DefinitionRef {
+	return semreg.DefinitionRef{Pack: equipmentPack, ID: id, Version: packVer}
 }
 
 func coreDef(id semreg.DefinitionID) semreg.DefinitionRef {
@@ -128,7 +138,7 @@ func (c Config) freshnessOf(el element) semreg.FreshnessPolicy {
 		return c.Freshness
 	case el.unit == unitJoule:
 		return c.FreshnessByKind.Accumulator
-	case el == operatingEl || el == deratingEl || el == faultEl:
+	case el == operatingEl || el == deratingEl || el == faultEl || el == functionalStatesEl || el == failureStatesEl:
 		return c.FreshnessByKind.Status
 	}
 	return c.FreshnessByKind.Telemetry

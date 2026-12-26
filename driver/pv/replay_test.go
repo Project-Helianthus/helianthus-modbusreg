@@ -93,8 +93,17 @@ func describe(t *testing.T, f Fact) string {
 	t.Helper()
 	k := f.Candidate.Key
 	v := f.Candidate.Value
-	if v.Symbol != nil {
+	switch {
+	case v.Symbol != nil:
 		return fmt.Sprint(k.FactID, "|", k.Dimensions[0].ID, "|", v.Symbol.Token)
+	case v.Text != nil:
+		return fmt.Sprint(k.FactID, "|", k.Dimensions[0].ID, "|", *v.Text)
+	case v.Symbols != nil:
+		var tokens []string
+		for _, s := range v.Symbols {
+			tokens = append(tokens, s.Token)
+		}
+		return fmt.Sprint(k.FactID, "|", k.Dimensions[0].ID, "|", tokens)
 	}
 	n, err := ratOf(v.Quantity.Number)
 	if err != nil {
@@ -111,6 +120,9 @@ func TestTheRecordedFactsAreTranscribed(t *testing.T) {
 		"pv.ac.aggregate_current": 1, "pv.ac.power_factor": 1, "pv.ac.aggregate_apparent_power": 1, "pv.ac.aggregate_reactive_power": 1,
 		"infrastructure.ac.voltage_line_line": 3, "pv.dc.aggregate_current": 1, "pv.dc.aggregate_voltage": 1, "pv.dc.aggregate_power": 1,
 		"pv.status.derating": 1, "pv.status.fault": 1, "pv.dc.current": 4, "pv.dc.voltage": 4, "pv.dc.power": 4,
+		"equipment.identification.vendor_name": 1, "equipment.identification.product_name": 1,
+		"equipment.identification.serial_number": 1, "equipment.identification.software_revision": 1,
+		"pv.status.functional_states": 1, "pv.status.failure_states": 1,
 	}
 	for _, tc := range []struct {
 		name  string

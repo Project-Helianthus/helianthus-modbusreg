@@ -48,13 +48,13 @@ func sunSpecPublication(t *testing.T, blocks ...[]uint16) Publication {
 	return publish(t, testConfig(), Input{SunSpec: []SunSpecUnit{{Unit: 1, Snapshot: chain(t, 1, blocks...)}}})
 }
 
-// otherFacts lists every published fact except the nameplate, without the
-// resource ids.
+// otherFacts lists every published fact except the two nameplate ratings,
+// without the resource ids.
 func otherFacts(t *testing.T, p Publication) []string {
 	t.Helper()
 	var out []string
 	for _, f := range p.Facts {
-		if f.Candidate.Key.FactID != nameplateElement {
+		if f.Candidate.Key.FactID != nameplateElement && f.Candidate.Key.FactID != apparentElement {
 			out = append(out, describe(t, f))
 		}
 	}
