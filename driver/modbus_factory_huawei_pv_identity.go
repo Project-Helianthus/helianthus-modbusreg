@@ -102,10 +102,15 @@ func (p huaweiPVChildPlan) updateBatch(batch *semreg.PublicationBatch) {
 		}
 	}
 	for _, candidate := range batch.FactUpserts {
-		if candidate.BindingID == nil {
+		binding := candidate.BindingID
+		if derivation := candidate.Derivation; binding == nil && derivation != nil {
+			// A computed value belongs to the child its inputs were read from.
+			binding = &derivation.Inputs[0].SourcePaths[0].BindingID
+		}
+		if binding == nil {
 			continue
 		}
-		if unit := bindings[*candidate.BindingID]; unit != 0 {
+		if unit := bindings[*binding]; unit != 0 {
 			child := p.child(unit)
 			child.facts[candidate.CandidateID] = true
 			p.committed[unit] = child

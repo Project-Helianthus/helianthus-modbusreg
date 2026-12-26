@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/internal/receipttime"
 	references "github.com/Project-Helianthus/helianthus-modbusreg/driverdata/certification"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -28,7 +29,7 @@ func (r *ChargerReader) batch(view View, at At) (semreg.PublicationBatch, map[se
 		Contract: semreg.ContractKernelV1,
 		BatchID:  semreg.BatchID(opaque("batch:tesla-wc3", append(p.scope(), strconv.FormatUint(r.seq+1, 10))...)),
 		AssetID:  p.Asset, SourceID: p.Source, SourceEpochID: p.Epoch, DriverGeneration: p.uint64(p.Generation),
-		Sequence: p.uint64(r.seq + 1), ExpectedSemanticRevision: p.uint64(r.semantic), ObservedAt: p.wall(at.Wall),
+		Sequence: p.uint64(r.seq + 1), ExpectedSemanticRevision: p.uint64(r.semantic), ObservedAt: receipttime.At(at.Wall),
 		SourceUpserts: []semreg.SourceDescriptor{}, SourceRetirements: []semreg.SourceEpochID{}, BindingUpserts: []semreg.NativeBinding{},
 		IdentityLinkUpserts: []semreg.IdentityLink{}, FactUpserts: []semreg.FactCandidate{}, FactWithdrawals: []semreg.CandidateID{},
 		ServiceUpserts: []semreg.ServiceInstance{}, ServiceWithdrawals: []semreg.ServiceInstanceID{},

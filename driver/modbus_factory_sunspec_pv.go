@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/certification"
+	"github.com/Project-Helianthus/helianthus-modbusreg/driver/internal/receipttime"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/limits"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/meter"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/pv"
@@ -97,7 +98,7 @@ func stageSunSpecPV(ctx context.Context, session *endpointPublicationSession, ow
 
 func tcpFactTemplate(stamp semreg.PublicationBatch, reading semreg.EvidenceRef, receipt storage.Receipt) semreg.FactCandidate {
 	binding := semreg.NativeBindingID("binding:sunspec:acquisition")
-	wall := semreg.TimePoint{ClockID: "wall.utc", UnixNanoseconds: semreg.Int64(strconv.FormatInt(receipt.Wall.UnixNano(), 10)), UncertaintyNS: "0"}
+	wall := receipttime.At(receipt.Wall)
 	mono := semreg.MonotonicPoint{ClockEpochID: semreg.ClockEpochID(receipt.ClockEpoch), Nanoseconds: semreg.Uint64(strconv.FormatInt(receipt.Mono.Nanoseconds(), 10))}
 	return semreg.FactCandidate{
 		Revision: stamp.Sequence, SourceEpochID: &stamp.SourceEpochID, DriverGeneration: &stamp.DriverGeneration, BindingID: &binding,
@@ -220,7 +221,7 @@ func tcpResource(namespace string, node tcpPublicationNode, origin semreg.Origin
 	switch node.Key.Kind {
 	case "resource.pv_system", "resource.pv_array", "resource.site", "resource.grid_connection", "resource.load":
 		anchor.Class = semreg.AnchorFunction
-	case "resource.phase", "resource.line_pair", "resource.dc_input":
+	case "resource.phase", "resource.line_pair", "resource.dc_input", "resource.pv_string":
 		anchor.Class, anchor.Parent = semreg.AnchorComponent, &node.Key.Anchor.Parent
 	}
 	bound := tcpBinding(namespace, *origin.SourceEpochID, generation, node.Ref.ID)
@@ -358,7 +359,7 @@ func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, 
 		switch key.Definition.ID {
 		case "pv.relation.inverter_array":
 			ended = bound[key.From] || withdrawn[key.From]
-		case "relation.storage_coupling", "pv.relation.inverter_input", "pv.relation.inverter_phase":
+		case "relation.storage_coupling", "pv.relation.inverter_input", "pv.relation.inverter_string", "pv.relation.inverter_phase":
 			ended = withdrawn[key.From]
 		case "pv.relation.system_inverter":
 			ended = withdrawn[key.To]

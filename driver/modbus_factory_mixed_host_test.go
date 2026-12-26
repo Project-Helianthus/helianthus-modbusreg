@@ -31,6 +31,8 @@ func TestManagedFactoryRunsMixedFamiliesOnOneHost(t *testing.T) {
 	emma := mixedReplayEMMA(t, emmaListener)
 	charger := chargerSettingReplayConfig(t)
 	growatt := growattTestConfig()
+	// The replay holds the windows of two observations; no polled cycle takes one.
+	growatt.Options = bytes.Replace(growatt.Options, []byte(`"unit_id":1`), []byte(`"unit_id":1,"pacing":{"cycle":3600000000000}`), 1)
 
 	sunImage := sunSpecStorageTestImage(t)
 	go func() {
@@ -329,7 +331,7 @@ func (f mixedReplayFactory) Construct(ctx context.Context, plan semdriver.Instan
 		if err != nil {
 			return nil, err
 		}
-		parsed.provider = provider
+		parsed.provider = hostTimedProvider{provider}
 	case *growattInstance:
 		parsed.open = func(cfg modbus.RTUProductionConfig) (growattEndpoint, error) {
 			f.battery.admission = cfg.Admission

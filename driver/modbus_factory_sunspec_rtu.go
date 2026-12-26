@@ -3,9 +3,6 @@ package driver
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io/fs"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -17,11 +14,9 @@ import (
 )
 
 type sunSpecRTUOptions struct {
-	UnitID byte      `json:"unit_id"`
-	PV     pvOptions `json:"pv"`
-	Pacing struct {
-		Cycle time.Duration `json:"cycle"`
-	} `json:"pacing"`
+	UnitID byte         `json:"unit_id"`
+	PV     pvOptions    `json:"pv"`
+	Pacing serialPacing `json:"pacing"`
 }
 
 type resolvedSunSpecRTU struct {
@@ -74,28 +69,18 @@ func planSunSpecRTU(config semdriver.Config, options sunSpecRTUOptions) (semdriv
 	return plan, resolvedSunSpecRTU{options: options, port: port, chain: chain}, nil
 }
 
-type sunSpecRTUEndpoint interface {
-	growattEndpoint
-	Recover(context.Context) error
-}
+type sunSpecRTUEndpoint interface{ growattEndpoint }
 
 type sunSpecRTUInstance struct {
 	instance semdriver.InstanceKey
 	config   resolvedSunSpecRTU
 	open     func(modbus.RTUProductionConfig) (sunSpecRTUEndpoint, error)
 
-	observeCancel atomic.Pointer[context.CancelFunc]
-	pending       atomic.Pointer[modbus.RTUReadAdmissionRequest]
-
-	mu           sync.Mutex
-	endpoint     sunSpecRTUEndpoint
-	poll         *tcpPoll
-	refresh      func(context.Context) error
-	fenced       atomic.Bool
-	cycle        uint64
-	needsRecover bool
-	closeErr     error
-	points       *retainedPoints
+	pending atomic.Pointer[modbus.RTUReadAdmissionRequest]
+	refresh func(context.Context) error
+	cycle   uint64
+	points  *retainedPoints
+	serialInstance
 }
 
 func newSunSpecRTUInstance(instance semdriver.InstanceKey, config resolvedSunSpecRTU) *sunSpecRTUInstance {
@@ -110,7 +95,7 @@ func newSunSpecRTUInstance(instance semdriver.InstanceKey, config resolvedSunSpe
 func (i *sunSpecRTUInstance) Start(ctx context.Context, session semdriver.Session) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if i.fenced.Load() || i.endpoint != nil {
+	if i.fenced.Load() || i.endpoint != nil || i.poll.Load() != nil {
 		return errors.New("the SunSpec RTU instance has started or been fenced")
 	}
 	identity, err := resourceIdentity(session, i.instance)
@@ -138,27 +123,15 @@ func (i *sunSpecRTUInstance) Start(ctx context.Context, session semdriver.Sessio
 	}
 	port := i.config.port
 	port.Admission = i
-	endpoint, err := i.open(port)
-	if err != nil {
-		var pathError *fs.PathError
-		if errors.As(err, &pathError) {
-			err = fmt.Errorf("%s SunSpec RTU endpoint: %w", pathError.Op, pathError.Err)
-		}
+	i.name, i.dial = "SunSpec RTU", func() (growattEndpoint, error) { return i.open(port) }
+	if err := i.openPort(); err != nil {
 		return serialOpenFailure(err)
 	}
-	i.endpoint = endpoint
 	window := pvWindow(&i.config.options.PV, familySunSpec)
 	i.points = newRetainedPoints(session, map[string]pointWindow{classInverter: window,
 		classBattery: bothKinds(withDefaultBatteryFreshness(semreg.FreshnessPolicy{})),
 		classMeter:   bothKinds(withDefaultMeterFreshness(familySunSpec, semreg.FreshnessPolicy{}))})
 	observe := func(ctx context.Context) error {
-		ctx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		i.observeCancel.Store(&cancel)
-		defer i.observeCancel.Store(nil)
-		if i.fenced.Load() {
-			return context.Canceled
-		}
 		snapshot, evidence, err := i.acquireSunSpecRTU(ctx)
 		if err != nil {
 			return deviceFailure(err)
@@ -175,36 +148,15 @@ func (i *sunSpecRTUInstance) Start(ctx context.Context, session semdriver.Sessio
 		return publishSunSpecRTU(ctx, publication, solar, i.config.options.UnitID, snapshot, evidence)
 	}
 	first := time.Now()
-	if err := observe(ctx); err != nil {
+	if err := i.run(ctx, observe); err != nil {
 		i.FenceWithdrawal()
-		i.closeErr = i.endpoint.Close()
-		i.endpoint = nil
-		return errors.Join(transportFailure(err), i.closeErr)
+		return errors.Join(transportFailure(err), i.closePort())
 	}
-	i.refresh = observe
-	i.poll = startTCPPoll(i.config.options.Pacing.Cycle, first, &i.fenced, nil, func(ctx context.Context) {
-		_ = i.refresh(ctx)
-	})
+	i.refresh = func(ctx context.Context) error {
+		i.mu.Lock()
+		defer i.mu.Unlock()
+		return i.run(ctx, observe)
+	}
+	i.every(i.config.options.Pacing.period(), first, observe)
 	return nil
-}
-
-func (i *sunSpecRTUInstance) FenceWithdrawal() {
-	i.fenced.Store(true)
-	if cancel := i.observeCancel.Load(); cancel != nil {
-		(*cancel)()
-	}
-}
-
-func (i *sunSpecRTUInstance) Stop(ctx context.Context) semdriver.CloseReport {
-	i.FenceWithdrawal()
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	if err := i.poll.stop(ctx); err != nil {
-		return semdriver.CloseReport{Err: err}
-	}
-	if i.endpoint != nil {
-		i.closeErr = i.endpoint.Close()
-		i.endpoint = nil
-	}
-	return semdriver.CloseReport{Confirmed: i.closeErr == nil, Err: i.closeErr}
 }

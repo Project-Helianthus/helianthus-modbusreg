@@ -153,11 +153,7 @@ func TestSetterCapabilityAgreesWithTheNativeQualificationOfTheBuild(t *testing.T
 			// its send.
 			live, _, c := run(t, cfg, func(e *scriptedEndpoint) { pushPolls(e, cfg.Operations, scalars{}) })
 			waitFor(t, "five reads", func() bool { return len(c.endpoint.sent()) == 5 })
-			var native error
-			waitFor(t, "the poll cycle to finish", func() bool {
-				_, native = live.Acquisition().SetProvisionalCurrentLimit(context.Background(), tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 6, LimitTimeoutSeconds: 900})
-				return !errors.Is(native, tesla.ErrTeslaGen3ReadAcquisitionBusy)
-			})
+			_, native := live.Acquisition().SetProvisionalCurrentLimit(context.Background(), tesla.ProvisionalCurrentLimitRequest{LimitCurrentMaxAmps: 6, LimitTimeoutSeconds: 900})
 			if errors.Is(native, modbusreg.ErrQualifiedFunctionNoSend) {
 				t.Fatalf("the native setter refused a writable version: %v", native)
 			}

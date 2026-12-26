@@ -154,6 +154,9 @@ func planGrowatt(config semdriver.Config, options growattOptions) (semdriver.Ins
 	if err := resolved.options.Freshness.Validate(); err != nil {
 		return semdriver.InstancePlan{}, resolvedGrowatt{}, err
 	}
+	if resolved.options.Pacing.Cycle < 0 {
+		return semdriver.InstancePlan{}, resolvedGrowatt{}, errors.New("the Growatt serial cycle cannot be negative")
+	}
 	plan := semdriver.InstancePlan{
 		Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance),
 		Transports: []semdriver.TransportClaim{{

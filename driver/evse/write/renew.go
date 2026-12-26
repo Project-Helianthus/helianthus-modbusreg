@@ -167,11 +167,20 @@ func (w *Writer) renewOnce(r *renewal, guard operation.GuardClaims, request tesl
 		w.disarm()
 		return false
 	}
-	result := w.send(w.runCtx, guard, request, 0, Result{}, confirmNone)
+	// A permission that ends while the tick waits for the line ends the wait:
+	// the limit is not sent and only the pause follows.
+	var until time.Time
+	if w.end != nil {
+		until = w.end.at
+	}
+	ctx, _, stop := w.waitUntil(w.runCtx, until, ReasonEndPassed)
+	defer stop()
+	result := w.send(ctx, guard, request, 0, Result{}, confirmNone)
 	switch {
 	case !result.LimitRequestSent():
-		// Nothing was handed to the peer, for example a read held the
-		// reservation: the limit is as it was and the next tick sends again.
+		// Nothing was handed to the peer, for example the lifecycle was
+		// restarted while the tick waited for the line: the limit is as it was
+		// and the next tick sends again, unless the permission has ended.
 		return true
 	case !result.Matches:
 		w.disarm()

@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -19,6 +20,7 @@ var pvServices = map[semreg.DefinitionID]service{
 	dimInverter: {"pv.service.inverter", "pv.capability.read.inverter"},
 	dimPhase:    {"pv.service.phase", "pv.capability.read.phase"},
 	dimInput:    {"pv.service.input", "pv.capability.read.input"},
+	dimString:   {"pv.service.string", "pv.capability.read.string"},
 }
 
 func (r *run) subject(node driver.NodeRef, el element) roweval.Subject {
@@ -50,7 +52,14 @@ type source struct {
 	retentionReason semreg.DefinitionID
 	// unstated marks a signed value whose source states no direction.
 	unstated bool
+	// inputs are the published candidates a computed value is derived from.
+	inputs []semreg.CandidateID
 }
+
+const (
+	stringPowerDerivation        semreg.DefinitionID    = "derivation.modbus.pv_string_power"
+	stringPowerDerivationVersion semreg.SemanticVersion = "1.0.0"
+)
 
 // emit publishes one fact. dimText names the subject of the dimension.
 func (r *run) emit(node driver.NodeRef, el element, dimText string, value semreg.Value, src source) error {
@@ -72,10 +81,38 @@ func (r *run) emit(node driver.NodeRef, el element, dimText string, value semreg
 		c.Quality.Reasons = append(c.Quality.Reasons, semreg.ReasonDirectionUnstated)
 		slices.Sort(c.Quality.Reasons)
 	}
+	origin := driver.OriginMeasured
+	if len(src.inputs) != 0 {
+		origin = driver.OriginDerived
+		if err := derive(&c, src.inputs, native); err != nil {
+			return err
+		}
+	}
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	r.out.Facts = append(r.out.Facts, Fact{Node: node, Subject: r.subject(node, el), Origin: driver.OriginMeasured, Path: src.path, Native: src.native, Candidate: c})
+	r.out.Facts = append(r.out.Facts, Fact{Node: node, Subject: r.subject(node, el), Origin: origin, Path: src.path, Native: src.native, Candidate: c})
+	return nil
+}
+
+// derive states that a candidate is computed from other candidates of the same
+// read. They come from one template, so they share its revision and path.
+func derive(c *semreg.FactCandidate, inputs []semreg.CandidateID, native semreg.EvidenceRef) error {
+	if c.BindingID == nil || c.SourceEpochID == nil || c.DriverGeneration == nil || c.Origin.SourceID == nil {
+		return fmt.Errorf("a derived value needs the source path of its inputs")
+	}
+	path := semreg.SourcePathRef{BindingID: *c.BindingID, SourceID: *c.Origin.SourceID, SourceEpochID: *c.SourceEpochID, DriverGeneration: *c.DriverGeneration}
+	d := &semreg.Derivation{Algorithm: stringPowerDerivation, Version: stringPowerDerivationVersion, Evidence: []semreg.EvidenceRef{native}}
+	for _, id := range inputs {
+		d.Inputs = append(d.Inputs, semreg.DerivationInput{CandidateID: id, CandidateRevision: c.Revision, SourcePaths: []semreg.SourcePathRef{path}})
+	}
+	slices.SortFunc(d.Inputs, func(a, b semreg.DerivationInput) int {
+		return strings.Compare(string(a.CandidateID), string(b.CandidateID))
+	})
+	c.Quality.Assertion = semreg.AssertionInferred
+	c.BindingID, c.SourceEpochID, c.DriverGeneration = nil, nil, nil
+	c.Origin = semreg.OriginRef{OriginID: semreg.OriginID("origin." + string(c.CandidateID)), Kind: semreg.OriginDerived, Evidence: c.Evidence}
+	c.Derivation = d
 	return nil
 }
 

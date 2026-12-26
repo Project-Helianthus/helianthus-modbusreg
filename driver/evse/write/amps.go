@@ -13,6 +13,7 @@ const (
 	ReasonNotWritable    = "the t25 setter is not available for this configuration"
 	ReasonNotReady       = "the endpoint lifecycle is not ready"
 	ReasonCancelled      = "the context ended before the send"
+	ReasonLineWait       = "the time ran out while the line was in use"
 	ReasonUnit           = "the value is not in amperes"
 	ReasonNegative       = "the value is negative"
 	ReasonNotWhole       = "the value is not a whole number of amperes"

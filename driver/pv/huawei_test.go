@@ -58,19 +58,31 @@ func TestADongleFamilyChildPublishesItsReadings(t *testing.T) {
 	requireQuantity(t, pub, "pv.energy.yield_day", sys, "unit.joule", "44424000")
 	requireQuantity(t, pub, "pv.energy.yield_month", sys, "unit.joule", "844416000")
 	requireQuantity(t, pub, "pv.energy.yield_year", sys, "unit.joule", "12444408000")
-	// a string with a zero pair is native evidence, not an input
-	inputs := map[string]string{}
+	// a string with a zero pair is native evidence, not a string of the graph
+	strings := map[string]string{}
 	for _, n := range pub.Nodes {
+		if n.Key.Kind == kindString {
+			if n.Key.Anchor.Parent != inv.ID {
+				t.Fatalf("string %s is not a component of its inverter", n.Key.Anchor.Slot)
+			}
+			strings[n.Key.Anchor.Slot] = string(n.Ref.ID)
+		}
 		if n.Key.Kind == kindInput {
-			inputs[n.Key.Anchor.Slot] = string(n.Ref.ID)
+			t.Fatalf("a string published a DC input: %+v", n.Key)
 		}
 	}
-	if len(inputs) != 2 || inputs["1"] == "" || inputs["3"] == "" {
-		t.Fatalf("inputs %v", inputs)
+	if len(strings) != 2 || strings["1"] == "" || strings["3"] == "" {
+		t.Fatalf("strings %v", strings)
 	}
-	requireQuantity(t, pub, "pv.dc.voltage", inputs["1"], "unit.volt", "350")
-	requireQuantity(t, pub, "pv.dc.current", inputs["1"], "unit.ampere", "12.5")
-	requireQuantity(t, pub, "pv.dc.voltage", inputs["3"], "unit.volt", "340")
+	requireQuantity(t, pub, "pv.string.voltage", strings["1"], "unit.volt", "350")
+	requireQuantity(t, pub, "pv.string.current", strings["1"], "unit.ampere", "12.5")
+	// 350.0 V x 12.50 A and 340.0 V x 11.00 A
+	requireQuantity(t, pub, "pv.string.power", strings["1"], "unit.watt", "4375")
+	requireQuantity(t, pub, "pv.string.voltage", strings["3"], "unit.volt", "340")
+	requireQuantity(t, pub, "pv.string.power", strings["3"], "unit.watt", "3740")
+	pub.absent(t, "pv.dc.voltage")
+	pub.absent(t, "pv.dc.current")
+	pub.absent(t, "pv.dc.power")
 	for _, n := range []string{"L1", "L2", "L3"} {
 		pub.node(t, kindPhase, n)
 	}
@@ -78,7 +90,7 @@ func TestADongleFamilyChildPublishesItsReadings(t *testing.T) {
 	for _, l := range pub.DongleLinks {
 		counts[string(l.Key.Type.ID)]++
 	}
-	for k, want := range map[string]int{"pv.relation.system_inverter": 1, "pv.relation.inverter_phase": 3, "pv.relation.inverter_input": 2, "relation.relays": 1} {
+	for k, want := range map[string]int{"pv.relation.system_inverter": 1, "pv.relation.inverter_phase": 3, "pv.relation.inverter_string": 2, "pv.relation.inverter_input": 0, "relation.relays": 1} {
 		if counts[k] != want {
 			t.Fatalf("%s: %d, want %d (%v)", k, counts[k], want, counts)
 		}
@@ -336,5 +348,160 @@ func TestTheLoggerRelaysUseThePlannedSlot(t *testing.T) {
 	again := publish(t, other, Input{Huawei: []huawei.ProviderCycle{dongleCycle(huawei.ProviderPathSmartLogger, child)}})
 	if again.node(t, kindEquipment, "logger-slot-2").ID == logger.ID {
 		t.Fatal("a different planned slot gave the same logger equipment")
+	}
+}
+
+// stringFacts are the two readings of one string of a read.
+func stringFacts(index int, cycle uint64, retained bool) []huawei.SUN2000Fact {
+	v := fact("huawei.sun2000.mc.pv_string_voltage", "V", "", 6205, -1)
+	a := fact("huawei.sun2000.mc.pv_string_current", "A", "", 512, -2)
+	v.Index, v.Cycle, v.Retained = index, cycle, retained
+	a.Index, a.Cycle, a.Retained = index, cycle, retained
+	return []huawei.SUN2000Fact{v, a}
+}
+
+func TestTheStringPowerIsDerivedFromItsTwoReadings(t *testing.T) {
+	for _, retained := range []bool{false, true} {
+		pub := childOf(t, stringFacts(2, 7, retained)...)
+		node := string(pub.node(t, kindString, "2").ID)
+		// 620.5 V x 5.12 A
+		requireQuantity(t, pub, "pv.string.power", node, "unit.watt", "3176.96")
+		voltage, _ := pub.find("pv.string.voltage", node)
+		current, _ := pub.find("pv.string.current", node)
+		power, _ := pub.find("pv.string.power", node)
+		derivation := power.Candidate.Derivation
+		if power.Origin != driver.OriginDerived || power.Candidate.Quality.Assertion != semreg.AssertionInferred || power.Candidate.BindingID != nil ||
+			derivation == nil || len(derivation.Inputs) != 2 {
+			t.Fatalf("power candidate %+v", power.Candidate)
+		}
+		inputs := []semreg.CandidateID{derivation.Inputs[0].CandidateID, derivation.Inputs[1].CandidateID}
+		if !slices.Contains(inputs, voltage.Candidate.CandidateID) || !slices.Contains(inputs, current.Candidate.CandidateID) {
+			t.Fatalf("power inputs %v", inputs)
+		}
+		if stale := power.Candidate.Quality.Freshness == semreg.FreshnessStale; stale != retained {
+			t.Fatalf("retained %t: power quality %+v", retained, power.Candidate.Quality)
+		}
+		if power.Subject.Service.ID != "pv.service.string" || power.Subject.Capability.ID != "pv.capability.read.string" {
+			t.Fatalf("power subject %+v", power.Subject)
+		}
+	}
+}
+
+func TestAStringWithoutBothWordsOfOneReadHasNoPower(t *testing.T) {
+	change := func(index int, edit func(*huawei.SUN2000Fact)) []huawei.SUN2000Fact {
+		facts := stringFacts(1, 7, false)
+		edit(&facts[index])
+		return facts
+	}
+	for _, tc := range []struct {
+		name             string
+		facts            []huawei.SUN2000Fact
+		strings, present int
+	}{
+		{"missing voltage", stringFacts(1, 7, false)[1:], 0, 0},
+		{"missing current", stringFacts(1, 7, false)[:1], 0, 0},
+		{"unknown current", change(1, func(f *huawei.SUN2000Fact) { f.Availability = huawei.FactUnknown }), 0, 0},
+		{"zero pair", []huawei.SUN2000Fact{change(0, func(f *huawei.SUN2000Fact) { f.Value.Coefficient = 0 })[0],
+			change(1, func(f *huawei.SUN2000Fact) { f.Value.Coefficient = 0 })[1]}, 0, 0},
+		{"rejected voltage", change(0, func(f *huawei.SUN2000Fact) { f.Unit = "kV" }), 1, 1},
+		{"rejected current", change(1, func(f *huawei.SUN2000Fact) { f.Unit = "mA" }), 1, 1},
+		{"another cycle", change(1, func(f *huawei.SUN2000Fact) { f.Cycle = 8 }), 1, 2},
+		{"one retained", change(1, func(f *huawei.SUN2000Fact) { f.Retained = true }), 1, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pub := childOf(t, tc.facts...)
+			pub.absent(t, "pv.string.power")
+			nodes := 0
+			for _, n := range pub.Nodes {
+				if n.Key.Kind == kindString {
+					nodes++
+				}
+			}
+			if values := len(pub.factsOf("pv.string.voltage")) + len(pub.factsOf("pv.string.current")); nodes != tc.strings || values != tc.present {
+				t.Fatalf("%d strings and %d readings, want %d and %d", nodes, values, tc.strings, tc.present)
+			}
+		})
+	}
+}
+
+// A string is named by its inverter and its native index.
+func TestEachInverterKeepsItsOwnStrings(t *testing.T) {
+	words := map[uint16][]uint16{32016: {3500, 1250}, 32018: {3400, 1100}}
+	cycle := dongleCycle(huawei.ProviderPathSmartLogger, dongleChild(t, 1, words), dongleChild(t, 2, words))
+	pub := publish(t, testConfig(), Input{Huawei: []huawei.ProviderCycle{cycle}})
+	seen := map[semreg.ResourceID]bool{}
+	for _, slot := range []string{"instance.synthetic/1#1", "instance.synthetic/2#1"} {
+		inverter := pub.node(t, kindInverter, slot)
+		linked := map[semreg.ResourceID]bool{}
+		for _, l := range pub.DongleLinks {
+			if l.Key.Type.ID == "pv.relation.inverter_string" && l.Key.From == inverter {
+				linked[l.Key.To.ID] = true
+			}
+		}
+		for _, n := range pub.Nodes {
+			if n.Key.Kind == kindString && n.Key.Anchor.Parent == inverter.ID {
+				if seen[n.Ref.ID] || !linked[n.Ref.ID] {
+					t.Fatalf("string %s of %s: shared or not linked", n.Key.Anchor.Slot, slot)
+				}
+				seen[n.Ref.ID] = true
+			}
+		}
+		if len(linked) != 2 {
+			t.Fatalf("%s has %d linked strings", slot, len(linked))
+		}
+	}
+	if len(seen) != 4 || len(pub.factsOf("pv.string.power")) != 4 {
+		t.Fatalf("%d strings and %d powers", len(seen), len(pub.factsOf("pv.string.power")))
+	}
+}
+
+// The power of a string is formed from readings of one cycle. That is one read
+// only while every profile holds both words of a string in one read group.
+func TestEveryProfileReadsBothWordsOfAStringTogether(t *testing.T) {
+	const marked = 0x4000
+	words := func(plan []huawei.SUN2000ReadStep) []huawei.SUN2000GroupReading {
+		var groups []huawei.SUN2000GroupReading
+		for _, step := range plan {
+			values := make([]uint16, step.Quantity)
+			for i := range values {
+				values[i] = marked
+			}
+			groups = append(groups, huawei.SUN2000GroupReading{Offset: step.Offset, Quantity: step.Quantity, Words: values, Outcome: huawei.SUN2000GroupAnswered, Cycle: uint64(step.Offset)})
+		}
+		return groups
+	}
+	check := func(profile string, facts []huawei.SUN2000Fact) {
+		current := map[int]uint64{}
+		for _, f := range facts {
+			if nameOf(f.Key) == huaweiStringCurrent && f.Availability == huawei.FactValue {
+				current[f.Index] = f.Cycle
+			}
+		}
+		for _, f := range facts {
+			if group, ok := current[f.Index]; ok && nameOf(f.Key) == huaweiStringVoltage && f.Cycle != group {
+				t.Errorf("%s string %d: voltage from group %d, current from %d", profile, f.Index, f.Cycle, group)
+			}
+		}
+		if len(current) == 0 {
+			t.Logf("%s reads no string current", profile)
+		}
+	}
+	for _, profile := range huawei.SUN2000MonitoringProfiles() {
+		reading, err := profile.Decode(1, words(profile.Plan(1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(profile.ID(), reading.Facts())
+	}
+	catalog, err := huawei.CatalogMonitoringProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, profile := range catalog {
+		reading, err := profile.Decode(1, words(profile.Plan(1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(profile.ID(), reading.Facts())
 	}
 }

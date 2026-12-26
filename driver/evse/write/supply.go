@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/evse/reader"
+	"github.com/Project-Helianthus/helianthus-modbusreg/tesla"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/operation"
@@ -54,11 +55,13 @@ type SupplyRequest struct {
 // kept across a restart of the host; the native timeout of 900 seconds then ends
 // the limit.
 func (w *Writer) ApplySupply(ctx context.Context, guard operation.GuardClaims, request SupplyRequest) Result {
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	if ctx == nil {
 		return refused(ReasonCancelled)
 	}
+	if reason := w.lockFor(ctx); reason != "" {
+		return refused(reason)
+	}
+	defer w.mu.Unlock()
 	if reason := w.admit(ctx, guard); reason != "" {
 		return refused(reason)
 	}
@@ -66,6 +69,7 @@ func (w *Writer) ApplySupply(ctx context.Context, guard operation.GuardClaims, r
 		if request.Current != nil || request.Minimum != nil || !request.Until.IsZero() {
 			return refused(ReasonDisabledParameter)
 		}
+		ctx = tesla.WithTeslaLineWaitEnd(ctx, w.runCtx)
 		return w.held(guard, pauseRequest(), w.send(ctx, guard, pauseRequest(), 0, Result{}, confirmSupply), driverLifetime)
 	}
 	if !request.Until.IsZero() && !request.Until.After(w.clock.Now()) {
@@ -74,6 +78,10 @@ func (w *Writer) ApplySupply(ctx context.Context, guard operation.GuardClaims, r
 	if request.Minimum != nil && request.Minimum.Unit != UnitAmpere {
 		return refused(ReasonMinimumUnit)
 	}
+	// A permission whose end passes while the command waits for the line is not
+	// sent.
+	ctx, _, stop := w.waitUntil(ctx, request.Until, ReasonEndPassed)
+	defer stop()
 	var result Result
 	if request.Current == nil {
 		result = w.releaseLocked(ctx, guard, request.Minimum, confirmSupply)
@@ -210,9 +218,9 @@ func (w *Writer) decodeSupply(d driver.Dispatch) (SupplyRequest, string) {
 	return request, ""
 }
 
-// utcTime reads a time on one of the UTC clocks.
+// utcTime reads a time on the UTC clock.
 func utcTime(value semreg.Value) (time.Time, bool) {
-	if value.Kind != semreg.ValueTime || value.Time == nil || (value.Time.ClockID != "clock.utc" && value.Time.ClockID != "wall.utc") {
+	if value.Kind != semreg.ValueTime || value.Time == nil || value.Time.ClockID != "clock.utc" {
 		return time.Time{}, false
 	}
 	ns, err := strconv.ParseInt(string(value.Time.UnixNanoseconds), 10, 64)

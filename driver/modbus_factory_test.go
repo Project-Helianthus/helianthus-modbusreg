@@ -114,6 +114,8 @@ func (r *recordedGrowattEndpoint) Read(_ context.Context, unit byte, req modbus.
 	return response, evidence, nil
 }
 
+func (*recordedGrowattEndpoint) Recover(context.Context) error { return nil }
+
 func (r *recordedGrowattEndpoint) Close() error {
 	r.closed = true
 	return nil
@@ -168,7 +170,7 @@ func (*growattTestSession) Prepare(mutate func(*semreg.PublicationBatch)) (semre
 	batch := semreg.PublicationBatch{
 		AssetID: "asset:growatt-a", SourceID: "source:growatt-a", SourceEpochID: "epoch:growatt-a",
 		DriverGeneration: "1", Sequence: "1", ExpectedSemanticRevision: "0",
-		ObservedAt: semreg.TimePoint{UnixNanoseconds: "1800000000004000000", ClockID: "wall.utc", UncertaintyNS: "0"},
+		ObservedAt: semreg.TimePoint{UnixNanoseconds: "1800000000004000000", ClockID: "clock.utc", UncertaintyNS: "0"},
 	}
 	if mutate != nil {
 		mutate(&batch)

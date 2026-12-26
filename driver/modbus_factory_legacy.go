@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -24,20 +26,30 @@ import (
 type legacyOptions struct {
 	Compatibility tesla.LegacyWallConnectorCompatibility `json:"compatibility"`
 	Binding       *legacyBindingOptions                  `json:"binding"`
-	Freshness     semreg.FreshnessPolicy                 `json:"freshness"`
+	Freshness     *semreg.FreshnessPolicy                `json:"freshness"`
 }
 
+// legacyBindingOptions names the station, the charger and its connector by
+// label and gives the two routing numbers of their heartbeats.
 type legacyBindingOptions struct {
-	EVSEID      semreg.ResourceID `json:"evse_id"`
-	ConnectorID semreg.ResourceID `json:"connector_id"`
-	PrimaryID   *uint16           `json:"primary_id"`
-	SecondaryID *uint16           `json:"secondary_id"`
+	Station     string  `json:"station"`
+	EVSE        string  `json:"evse"`
+	Connector   string  `json:"connector"`
+	PrimaryID   *uint16 `json:"primary_id"`
+	SecondaryID *uint16 `json:"secondary_id"`
+}
+
+// defaultLegacyFreshness is the policy of the heartbeat values when the options
+// hold none.
+func defaultLegacyFreshness() semreg.FreshnessPolicy {
+	return defaultPolicy("evse.telemetry.fast.v1", "60000000000", "300000000000")
 }
 
 type resolvedLegacy struct {
+	instance  semdriver.InstanceKey
 	path      string
 	profile   tesla.LegacyWallConnectorProfile
-	binding   *reader.LegacyBinding
+	binding   *legacyBindingOptions
 	freshness semreg.FreshnessPolicy
 }
 
@@ -52,21 +64,23 @@ func planLegacy(config semdriver.Config, options legacyOptions) (semdriver.Insta
 	if err != nil {
 		return semdriver.InstancePlan{}, resolvedLegacy{}, err
 	}
-	var binding *reader.LegacyBinding
+	freshness := defaultLegacyFreshness()
 	if input := options.Binding; input != nil {
-		if input.EVSEID.Validate() != nil || input.ConnectorID.Validate() != nil || input.EVSEID == input.ConnectorID ||
+		if input.Station == "" || input.EVSE == "" || input.Connector == "" ||
 			input.PrimaryID == nil || input.SecondaryID == nil || *input.PrimaryID == *input.SecondaryID {
-			return semdriver.InstancePlan{}, resolvedLegacy{}, errors.New("legacy Wall Connector binding requires distinct EVSE and connector resources and both routing IDs")
+			return semdriver.InstancePlan{}, resolvedLegacy{}, errors.New("legacy Wall Connector binding requires station, evse and connector labels and two distinct routing IDs")
 		}
-		if err := options.Freshness.Validate(); err != nil {
-			return semdriver.InstancePlan{}, resolvedLegacy{}, err
+		if options.Freshness != nil {
+			if err := options.Freshness.Validate(); err != nil {
+				return semdriver.InstancePlan{}, resolvedLegacy{}, err
+			}
+			freshness = *options.Freshness
 		}
-		binding = &reader.LegacyBinding{EVSE: input.EVSEID, Connector: input.ConnectorID, PrimaryID: *input.PrimaryID, SecondaryID: *input.SecondaryID}
 	}
 	plan := semdriver.InstancePlan{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Transports: []semdriver.TransportClaim{{
 		Provider: "helianthus-modbus", ConfigKey: transport.SerialPath, AccessDomain: "serial", Share: semdriver.ShareExclusive,
 	}}, RetryPolicy: startRetry(0, 0)}
-	return plan, resolvedLegacy{path: transport.SerialPath, profile: profile, binding: binding, freshness: options.Freshness}, plan.Validate()
+	return plan, resolvedLegacy{instance: plan.Instance, path: transport.SerialPath, profile: profile, binding: options.Binding, freshness: freshness}, plan.Validate()
 }
 
 type legacyInstance struct {
@@ -104,9 +118,18 @@ func (i *legacyInstance) Start(ctx context.Context, session semdriver.Session) e
 	if err != nil {
 		return err
 	}
-	cfg := reader.LegacyConfig{SerialPath: i.config.path, Source: stamp.SourceID, Profile: i.config.profile, Binding: i.config.binding}
-	if cfg.Binding != nil && cfg.Profile.Compatibility() != tesla.LegacyWallConnectorUnknown {
-		publisher := legacyPublisher{session: session, freshness: i.config.freshness, started: time.Now(),
+	cfg := reader.LegacyConfig{SerialPath: i.config.path, Source: stamp.SourceID, Profile: i.config.profile}
+	if binding := i.config.binding; binding != nil && cfg.Profile.Compatibility() != tesla.LegacyWallConnectorUnknown {
+		identity, err := resourceIdentity(session, i.config.instance)
+		if err != nil {
+			return err
+		}
+		graph, err := reader.NewLegacyGraph(stamp.AssetID, binding.Station, binding.EVSE, binding.Connector, identity)
+		if err != nil {
+			return err
+		}
+		cfg.Binding = &reader.LegacyBinding{EVSE: graph.EVSE, Connector: graph.Connector, PrimaryID: *binding.PrimaryID, SecondaryID: *binding.SecondaryID}
+		publisher := legacyPublisher{session: session, graph: graph, freshness: i.config.freshness, started: time.Now(),
 			clock: fmt.Sprintf("clock:tesla-legacy:%x", sha256.Sum256([]byte(stamp.SourceEpochID)))}
 		cfg.OnObservation = func(ctx context.Context, obs reader.LegacyObservation) {
 			if i.fenced.Load() || obs.Disposition != reader.LegacyAttributed || obs.Secondary == nil {
@@ -213,26 +236,24 @@ func (i *legacyInstance) Stop(ctx context.Context) semdriver.CloseReport {
 	return semdriver.CloseReport{Confirmed: true}
 }
 
+// legacyPublisher creates the graph with its first publication. registered
+// reports that the graph and the binding are committed, and revisions holds the
+// committed revision of each value.
 type legacyPublisher struct {
 	session    semdriver.Session
+	graph      reader.LegacyGraph
 	freshness  semreg.FreshnessPolicy
 	started    time.Time
 	clock      string
 	registered bool
 	charging   semreg.CandidateID
+	revisions  map[semreg.CandidateID]uint64
 }
 
 func (p *legacyPublisher) publish(ctx context.Context, obs reader.LegacyObservation) error {
 	stamp, err := p.session.Prepare(nil)
 	if err != nil {
 		return err
-	}
-	cut, err := p.session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
-	if err != nil {
-		return err
-	}
-	if !hasLegacyConnector(cut, stamp.AssetID, obs.EVSE, obs.Connector) {
-		return errors.New("legacy Wall Connector binding does not resolve a current connector of the configured EVSE")
 	}
 	evidence := sunSpecEvidence("evidence.tesla.legacy.fde0", string(obs.Wire))
 	evidence.Contract = "modbus.tesla.legacy/v1"
@@ -250,9 +271,22 @@ func (p *legacyPublisher) publish(ctx context.Context, obs reader.LegacyObservat
 	if err != nil {
 		return err
 	}
+	// A value takes the next revision of its own: a heartbeat does not carry
+	// every value.
+	revisions := maps.Clone(p.revisions)
+	if revisions == nil {
+		revisions = map[semreg.CandidateID]uint64{}
+	}
+	for index := range candidates {
+		id := candidates[index].CandidateID
+		revisions[id]++
+		candidates[index].Revision = semreg.Uint64(strconv.FormatUint(revisions[id], 10))
+	}
 	batch, err := p.session.Prepare(func(batch *semreg.PublicationBatch) {
 		if !p.registered {
 			batch.SourceUpserts = append(batch.SourceUpserts, source)
+			batch.ResourceUpserts = append(batch.ResourceUpserts, p.graph.Resources...)
+			batch.RelationUpserts = append(batch.RelationUpserts, p.graph.Relations...)
 			batch.BindingUpserts = append(batch.BindingUpserts, semreg.NativeBinding{
 				BindingID: binding, AssetID: stamp.AssetID, SourceID: stamp.SourceID, SourceEpochID: stamp.SourceEpochID,
 				DriverGeneration: stamp.DriverGeneration, NativeResource: evidence, State: semreg.BindingCurrent, Revision: stamp.Sequence,
@@ -281,6 +315,7 @@ func (p *legacyPublisher) publish(ctx context.Context, obs reader.LegacyObservat
 		return err
 	}
 	p.registered = true
+	p.revisions = revisions
 	if withdraw || charging != "" {
 		p.charging = charging
 	}
@@ -319,24 +354,4 @@ func (p *legacyPublisher) evaluate(obs reader.LegacyObservation, template semreg
 	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].CandidateID < candidates[j].CandidateID })
 	return candidates, charging, withdraw, nil
-}
-
-func hasLegacyConnector(cut semdriver.SemanticCut, asset semreg.AssetID, evse, connector semreg.ResourceID) bool {
-	for _, snapshot := range cut.Snapshots {
-		if snapshot.AssetID != asset {
-			continue
-		}
-		var foundEVSE, foundConnector bool
-		for _, resource := range snapshot.Resources {
-			if resource.State != semreg.ResourceCurrent {
-				continue
-			}
-			foundEVSE = foundEVSE || resource.ResourceID == evse && resource.Kind == "resource.evse"
-			foundConnector = foundConnector || resource.ResourceID == connector && resource.Kind == "resource.connector" && resource.Anchor.Parent != nil && *resource.Anchor.Parent == evse
-		}
-		if foundEVSE && foundConnector {
-			return true
-		}
-	}
-	return false
 }
