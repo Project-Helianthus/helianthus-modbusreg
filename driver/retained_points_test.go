@@ -16,6 +16,8 @@ import (
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
+	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
+	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/tree"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -477,6 +479,76 @@ func (r *pointRegistry) read(t *testing.T, key string) semdriver.NativeObservati
 	return observation
 }
 
+func TestRetainedPointsOfSunSpecDCPortClasses(t *testing.T) {
+	points, registry := testPoints(t)
+	common := make([]uint16, 68)
+	common[0], common[1] = 1, 66
+	words := make([]uint16, 20+25*3)
+	words[0], words[1], words[4], words[6] = 714, uint16(len(words)-2), 3, 900
+	// Each port supplies a type, a voltage, power and a temperature.
+	words[20], words[31], words[32], words[41] = 0, 400, 600, 25
+	words[45], words[56], words[57], words[66] = 1, 52, 300, 30
+	words[70], words[81] = 0xffff, 70
+	spec := sunspec.ChainPlanSpec{
+		SchemaRevision: sunspec.ModelsRevisionV2,
+		DecoderKeys: []sunspec.DecoderKey{
+			{ModelID: 1, ModelLength: 66, SchemaRevision: sunspec.ModelsRevisionV2},
+			{ModelID: 714, ModelLength: words[1], SchemaRevision: sunspec.ModelsRevisionV2},
+		},
+	}
+	snapshot := sunspecfixture.WalkWords(t, spec, nil, common, words)
+	if err := points.holdSunSpec(snapshot, 1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"inverter/m714.DCW/":  "900",
+		"inverter/m714.DCV/1": "400", "inverter/m714.DCW/1": "600", "inverter/m714.Tmp/1": "298.15",
+		"battery/m714.DCV/2": "52", "battery/m714.DCW/2": "300", "battery/m714.Tmp/2": "303.15",
+	} {
+		if got := string(registry.read(t, key).Encoded); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+	for _, key := range []string{"inverter/m714.DCV/2", "inverter/m714.DCV/3", "battery/m714.DCV/3"} {
+		if _, ok := registry.readers[key]; ok {
+			t.Errorf("unexpected point %s", key)
+		}
+	}
+}
+
+func TestRetainedPointsAgeHuaweiRatingsFromTheirReadCycle(t *testing.T) {
+	points, registry := testPoints(t)
+	now := time.Now()
+	firstReceipt := now.Add(-2 * time.Minute)
+	rating := huawei.SUN2000Fact{Key: "profile.rated_power", Unit: "kW", Cycle: 1,
+		Availability: huawei.FactValue, Value: huawei.Decimal{Coefficient: 8000, Exponent: -3}}
+	poll := func(number uint64, at time.Time) {
+		t.Helper()
+		cycle := huawei.ProviderCycle{Cycle: number, CompletedAt: at,
+			Children: []huawei.ProviderChildObservation{{UnitID: 1, Ratings: []huawei.SUN2000Fact{rating}}}}
+		if err := points.holdHuawei(cycle, []uint8{1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	poll(1, firstReceipt)
+	// The provider can return an admission rating with Retained false when
+	// a later cycle answers a monitoring group.
+	poll(2, now)
+	got := registry.read(t, "inverter/rated_power/")
+	want := semreg.Int64(strconv.FormatInt(firstReceipt.UnixNano(), 10))
+	if got.ReceivedAt == nil || got.ReceivedAt.UnixNanoseconds != want || got.Freshness != semreg.FreshnessStale || len(got.Encoded) != 0 {
+		t.Errorf("rating after a monitoring poll = %+v, want stale rating received at %s", got, want)
+	}
+	rating.Cycle = 3
+	rating.Value.Coefficient = 9000
+	poll(3, now)
+	got = registry.read(t, "inverter/rated_power/")
+	want = semreg.Int64(strconv.FormatInt(now.UnixNano(), 10))
+	if got.ReceivedAt == nil || got.ReceivedAt.UnixNanoseconds != want || got.Freshness != semreg.FreshnessFresh || string(got.Encoded) != "9000" {
+		t.Errorf("reread rating = %+v, want fresh 9000 W received at %s", got, want)
+	}
+}
+
 // Each field of the identity of a point separates it from another: the device
 // class, the name and the index. A helper that left one out of the node
 // identity would declare the same node twice.
@@ -552,10 +624,10 @@ func huaweiTestCycle(number uint64, at time.Time, meter huawei.ProviderGroupEvid
 			{Key: "gateway-self.30368", Offset: 30368, Type: "U16", Unit: "%", Exponent: -2, Unsigned: 5000, Availability: huawei.FactValue},
 		}}},
 		Children: []huawei.ProviderChildObservation{{UnitID: 4, Ratings: []huawei.SUN2000Fact{
-			{Key: "profile.pv_string_voltage", Index: 2, Unit: "V", Availability: huawei.FactValue, Value: huawei.Decimal{Coefficient: 300}},
-			{Key: "profile.storage.38459", Unit: "℃", Availability: huawei.FactValue, Value: huawei.Decimal{Coefficient: 215, Exponent: -1}},
-			{Key: "profile.register_32095", Unit: "kW", Availability: huawei.FactValue},
-			{Key: "profile.storage.37000", Availability: huawei.FactValue},
+			{Key: "profile.pv_string_voltage", Index: 2, Unit: "V", Availability: huawei.FactValue, Value: huawei.Decimal{Coefficient: 300}, Cycle: number},
+			{Key: "profile.storage.38459", Unit: "℃", Availability: huawei.FactValue, Value: huawei.Decimal{Coefficient: 215, Exponent: -1}, Cycle: number},
+			{Key: "profile.register_32095", Unit: "kW", Availability: huawei.FactValue, Cycle: number},
+			{Key: "profile.storage.37000", Availability: huawei.FactValue, Cycle: number},
 		}}},
 	}
 }

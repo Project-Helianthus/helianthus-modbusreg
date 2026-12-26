@@ -395,6 +395,10 @@ func (p *retainedPoints) holdSunSpec(snapshot sunspec.ChainSnapshot, place int, 
 }
 
 func (p *retainedPoints) holdSunSpecModel(class, prefix string, model uint16, facts []sunspec.Fact, received time.Time) error {
+	var portClasses map[uint16]string
+	if model == 714 {
+		portClasses = sunSpecDCPortClasses(facts)
+	}
 	for _, fact := range facts {
 		switch fact.Value.PointType() {
 		case sunspec.TypeInt16, sunspec.TypeInt32, sunspec.TypeUint16, sunspec.TypeUint32, sunspec.TypeUint64,
@@ -417,6 +421,12 @@ func (p *retainedPoints) holdSunSpecModel(class, prefix string, model uint16, fa
 		key := pointKey{class: class, name: prefix + fact.PointName}
 		if fact.Repeated {
 			key.channel = strconv.Itoa(int(fact.RepeatIndex))
+			if model == 714 {
+				key.class = portClasses[fact.RepeatIndex]
+				if key.class == "" {
+					continue
+				}
+			}
 		}
 		var err error
 		switch fact.Value.State() {
@@ -432,6 +442,27 @@ func (p *retainedPoints) holdSunSpecModel(class, prefix string, model uint16, fa
 		}
 	}
 	return nil
+}
+
+// sunSpecDCPortClasses uses the model 714 PrtTyp of each repeated port.
+func sunSpecDCPortClasses(facts []sunspec.Fact) map[uint16]string {
+	classes := make(map[uint16]string)
+	for _, fact := range facts {
+		if !fact.Repeated || fact.PointName != "PrtTyp" {
+			continue
+		}
+		kind, _, ok := fact.Value.Enum()
+		if !ok {
+			continue
+		}
+		switch kind {
+		case 0: // PV
+			classes[fact.RepeatIndex] = classInverter
+		case 1: // Storage
+			classes[fact.RepeatIndex] = classBattery
+		}
+	}
+	return classes
 }
 
 // huaweiInverterPoints is the table of the inverter readings. An indexed name is
@@ -558,7 +589,15 @@ func (p *retainedPoints) holdHuawei(cycle huawei.ProviderCycle, units []uint8) e
 		if place == 0 {
 			continue
 		}
-		for _, fact := range append(child.Reading.Facts(), child.Ratings...) {
+		facts := child.Reading.Facts()
+		for _, rating := range child.Ratings {
+			// A monitoring group can answer while the admission rating is
+			// carried over with Retained false.
+			if rating.Cycle == cycle.Cycle {
+				facts = append(facts, rating)
+			}
+		}
+		for _, fact := range facts {
 			if reading, ok := huaweiChildReading(fact, huaweiPlace(place)); ok {
 				reading.received = cycle.CompletedAt
 				readings = append(readings, reading)

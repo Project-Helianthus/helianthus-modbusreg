@@ -45,6 +45,14 @@ when the configured order of units, or the order of models in a chain, changes.
 The built-in meter of a Huawei EMMA belongs to the EMMA itself, which the unit
 list does not hold: its points add no place.
 
+For SunSpec model 714, `PrtTyp` assigns each PV port to the inverter class and
+each storage port to the battery class. Ports without either type have no
+retained points. The fixed readings belong to the inverter class.
+
+Huawei admission ratings keep the receipt of the cycle that read them.
+Subsequent monitoring polls leave their age to increase until a new rating
+read.
+
 ## Left out
 
 - Texts, identifiers, states, modes and bit words.
