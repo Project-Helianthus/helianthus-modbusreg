@@ -389,6 +389,59 @@ func TestRetainedPointsOfAHuaweiEndpoint(t *testing.T) {
 	}
 }
 
+// The pacing of the S-Dongle path makes a cycle last minutes, longer than the
+// default freshness window. A value of the cycle that just completed is served.
+func TestRetainedPointsOfAPacedDongleCycleAreFreshByDefault(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	config := dongleReplayConfig(mixedReplayTransport(t, listener))
+	replay := dongleChildReplay(t)
+	served := make(chan net.Conn, 1)
+	failed := make(chan error, 1)
+	go func() {
+		peer, err := listener.Accept()
+		if err != nil {
+			failed <- err
+			return
+		}
+		if err := serveHuaweiExchanges(peer, replay); err != nil {
+			failed <- err
+			return
+		}
+		served <- peer
+	}()
+	// The clock passes the real pacing gaps and starts in the past, so that the
+	// cycle completes at about the present.
+	began := time.Now().Add(-5 * time.Minute)
+	now := began
+	provider, err := huawei.NewSDongleReadOnlyProvider(huawei.ProviderConfig{
+		Source: "dongle-east", AllowedUnits: []uint8{1},
+		Clock: func() time.Time { return now },
+		Wait:  func(ctx context.Context, gap time.Duration) error { now = now.Add(gap); return ctx.Err() },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := openNativeTestHost(t, t.TempDir(), config, func(instance semdriver.Instance) {
+		instance.(*huaweiInstance).provider = provider
+	})
+	select {
+	case peer := <-served:
+		defer func() { _ = peer.Close() }()
+	case err := <-failed:
+		t.Fatal(err)
+	}
+	assertPoints(t, readPoints(t, host), 0, time.Since(began), map[string]wantPoint{
+		"inverter/plant_ac_power":         {"500", "unit.watt"},
+		"meter/plant_grid_exchange_power": {"300", "unit.watt"},
+		"battery/plant_battery_power":     {"400", "unit.watt"},
+		"meter/active_power":              {"0", "unit.watt"},
+	})
+}
+
 // An EMMA reads its built-in meter at its own unit, which no configured list
 // holds. Its points take no place among the configured units.
 func TestRetainedPointsOfTheBuiltInMeterOfAnEMMA(t *testing.T) {

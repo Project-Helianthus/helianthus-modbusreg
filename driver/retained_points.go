@@ -599,7 +599,6 @@ func (p *retainedPoints) holdHuawei(cycle huawei.ProviderCycle, units []uint8) e
 		}
 		for _, fact := range facts {
 			if reading, ok := huaweiChildReading(fact, huaweiPlace(place)); ok {
-				reading.received = cycle.CompletedAt
 				readings = append(readings, reading)
 			}
 		}
@@ -608,6 +607,10 @@ func (p *retainedPoints) holdHuawei(cycle huawei.ProviderCycle, units []uint8) e
 	readings = append(readings, huaweiPlantReadings(cycle)...)
 	readings = append(readings, huaweiSiteReadings(cycle)...)
 	for _, reading := range readings {
+		// Every value is received when its cycle completes, as in the semantic
+		// publication: a paced cycle outlasts the freshness window, so the time
+		// of the group read would hold its first values as stale.
+		reading.received = cycle.CompletedAt
 		if err := p.holdHuaweiReading(reading); err != nil {
 			return err
 		}
@@ -647,13 +650,9 @@ func huaweiChildReading(fact huawei.SUN2000Fact, place string) (huaweiReading, b
 
 // huaweiGroupReading places a value of one register group. A refused group is
 // never read again, and a group without an answer keeps its earlier sample.
-func huaweiGroupReading(cycle huawei.ProviderCycle, group huawei.ProviderGroupEvidence, reading huaweiReading) huaweiReading {
+func huaweiGroupReading(group huawei.ProviderGroupEvidence, reading huaweiReading) huaweiReading {
 	reading.retained = group.Retained || group.Outcome != huawei.SUN2000GroupAnswered && !group.Refused
 	reading.known = reading.known && !group.Refused
-	reading.received = group.ReadAt
-	if reading.received.IsZero() {
-		reading.received = cycle.CompletedAt
-	}
 	return reading
 }
 
@@ -673,7 +672,7 @@ func huaweiMeterReadings(cycle huawei.ProviderCycle, units []uint8) []huaweiRead
 			if !huaweiMeterPoints[fact.Key] {
 				continue
 			}
-			readings = append(readings, huaweiGroupReading(cycle, group.ProviderGroupEvidence, huaweiReading{
+			readings = append(readings, huaweiGroupReading(group.ProviderGroupEvidence, huaweiReading{
 				key: pointKey{class: classMeter, name: huaweiPlace(place) + fact.Key}, unit: fact.Unit,
 				decimal: fact.Value, known: fact.Availability == huawei.FactValue,
 			}))
@@ -690,7 +689,7 @@ func huaweiPlantReadings(cycle huawei.ProviderCycle) []huaweiReading {
 			if class == "" {
 				continue
 			}
-			readings = append(readings, huaweiGroupReading(cycle, group.ProviderGroupEvidence, huaweiReading{
+			readings = append(readings, huaweiGroupReading(group.ProviderGroupEvidence, huaweiReading{
 				key: pointKey{class: class, name: fact.Key}, unit: fact.Unit,
 				decimal: fact.Value, known: fact.Availability == huawei.FactValue,
 			}))
@@ -712,7 +711,7 @@ func huaweiSiteReadings(cycle huawei.ProviderCycle) []huaweiReading {
 				coefficient = int64(fact.Unsigned) //nolint:gosec // A site counter stays far below the int64 range.
 			}
 			known := fact.Availability == huawei.FactValue && (!strings.HasPrefix(fact.Type, "U") || coefficient >= 0)
-			readings = append(readings, huaweiGroupReading(cycle, group.ProviderGroupEvidence, huaweiReading{
+			readings = append(readings, huaweiGroupReading(group.ProviderGroupEvidence, huaweiReading{
 				key: pointKey{class: point.class, name: point.name}, unit: fact.Unit,
 				decimal: huawei.Decimal{Coefficient: coefficient, Exponent: fact.Exponent}, known: known,
 			}))

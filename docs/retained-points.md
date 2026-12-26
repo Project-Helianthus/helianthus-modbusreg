@@ -17,7 +17,12 @@ from the last poll; reading it sends no request.
 One node holds one member. An observation carries the value and its time of
 receipt. It is fresh for as long as the endpoint's freshness policy for the
 device class states; an inverter energy counter takes the accumulator policy.
-After that it is stale: it has an age and no value. A point that the device
+After that it is stale: it has an age and no value.
+
+The time of receipt of a Huawei value is the completion of the read cycle that
+read it, as for the endpoint's semantic publication. A paced cycle can last
+minutes, so the age does not count the time between the read of a register group
+and the end of its cycle. A point that the device
 marks as not implemented, or for which it states no value, has no observation.
 A value that cannot be decoded is stale without a value.
 
