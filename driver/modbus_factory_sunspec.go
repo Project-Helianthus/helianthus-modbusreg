@@ -37,6 +37,7 @@ type sunSpecInstance struct {
 	calls         nativeCalls
 	cycle         uint64
 	observations  sunSpecObservations
+	points        *retainedPoints
 }
 
 type endpointPublicationSession struct {
@@ -116,6 +117,7 @@ func (i *sunSpecInstance) Start(ctx context.Context, session semdriver.Session) 
 	if err != nil {
 		return err
 	}
+	i.points = newRetainedPoints(session, tcpPointWindows(i.config.options))
 	if i.config.options.Pacing != nil && i.config.options.Pacing.Cycle > 0 {
 		session = newRetainedNativeSession(session)
 	}
@@ -282,6 +284,9 @@ func (i *sunSpecInstance) publishSunSpec(ctx context.Context, session *endpointP
 	decoded, err := i.decodedSunSpecSnapshot(snapshot)
 	if err != nil {
 		return err
+	}
+	if err := i.points.holdSunSpec(decoded, slices.Index(i.config.options.Units, unit)+1, receipt.Wall); err != nil {
+		return fmt.Errorf("hold SunSpec points: %w", err)
 	}
 	// An inverter of the 700 series alone has its PV values in that series only.
 	// Beside a 100 series model, admitted or not, model 701 would state a

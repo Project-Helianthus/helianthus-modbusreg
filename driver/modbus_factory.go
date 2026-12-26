@@ -166,6 +166,7 @@ type growattInstance struct {
 	config   resolvedGrowatt
 	open     func(modbus.RTUProductionConfig) (growattEndpoint, error)
 
+	points *retainedPoints
 	serialInstance
 }
 
@@ -194,6 +195,7 @@ func (i *growattInstance) Start(ctx context.Context, session semdriver.Session) 
 	if err := i.openPort(); err != nil {
 		return serialOpenFailure(err)
 	}
+	i.points = newRetainedPoints(session, map[string]pointWindow{classBattery: bothKinds(i.config.options.Freshness)})
 	native := newRetainedNativeSession(session).Native()
 	read := func(ctx context.Context) error {
 		_, err := i.observe(ctx, native, publisher)
@@ -326,6 +328,9 @@ func (i *growattInstance) observe(ctx context.Context, registry semdriver.Native
 		return growattObservationResult{}, err
 	}
 	if err := registerStorageMembers(registry, growattStorageKind, publisher); err != nil {
+		return growattObservationResult{}, err
+	}
+	if err := i.points.holdGrowatt(status.Status, observation.Diagnostic, status.Receipt.Wall); err != nil {
 		return growattObservationResult{}, err
 	}
 	return growattObservationResult{NativeStatus: status, UnitID: unit, Profile: profile, Qualified: qualified}, nil

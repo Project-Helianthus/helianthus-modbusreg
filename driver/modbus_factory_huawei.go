@@ -43,6 +43,7 @@ type huaweiInstance struct {
 	closeErr      error
 	calls         nativeCalls
 	status        huaweiStatusRecord
+	points        *retainedPoints
 }
 
 // sharedHuaweiSession is a provider session on a connection that native
@@ -121,6 +122,7 @@ func (i *huaweiInstance) Start(ctx context.Context, session semdriver.Session) e
 	if err := i.provider.Start(sharedHuaweiSession{read}); err != nil {
 		return errors.Join(transportFailure(err), i.close(ctx))
 	}
+	i.points = newRetainedPoints(session, tcpPointWindows(i.config.options))
 	if pacing := i.config.options.Pacing; pacing != nil && pacing.Cycle > 0 {
 		session = newRetainedNativeSession(session)
 		if publishers.session != nil {
@@ -224,6 +226,9 @@ func (i *huaweiInstance) refreshHuawei(ctx context.Context, read *huaweiProvider
 func (i *huaweiInstance) commitHuawei(ctx context.Context, native semdriver.NativeRegistry, out huaweiPublishers, cycle huawei.ProviderCycle, read *huaweiProviderSession) error {
 	i.latest.Store(&cycle)
 	err := registerHuaweiCycle(native, cycle)
+	if err == nil {
+		err = i.points.holdHuawei(cycle, i.config.options.Units)
+	}
 	if err == nil {
 		err = i.publishCycle(ctx, out, cycle, read.evidence)
 	}
