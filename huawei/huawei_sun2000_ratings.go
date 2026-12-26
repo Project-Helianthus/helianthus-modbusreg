@@ -10,6 +10,11 @@ const (
 	huaweiRatingQuantity       = 2
 )
 
+var huaweiChildRatingRegisters = [...]struct {
+	name   string
+	offset uint16
+}{{"active_limit", huaweiMaxActivePowerOffset}, {"rated_power", huaweiRatedPowerOffset}}
+
 // readChildRatings reads the rating registers of an admitted child whose
 // monitoring plan does not hold them. It runs with the child's admission, never
 // in a later cycle with the guard held, and it changes nothing else about the
@@ -22,10 +27,7 @@ func (r *huaweiCycleRun) readChildRatings(child *huaweiChildState) {
 		// A catalogue plan reads the rating registers with its other groups.
 		return
 	}
-	for _, register := range []struct {
-		name   string
-		offset uint16
-	}{{"active_limit", huaweiMaxActivePowerOffset}, {"rated_power", huaweiRatedPowerOffset}} {
+	for _, register := range huaweiChildRatingRegisters {
 		refusal := huaweiRefusalKey(profile.ID(), register.offset, huaweiRatingQuantity)
 		if child.refused[refusal] {
 			continue

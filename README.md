@@ -267,6 +267,10 @@ A `meter` block without `freshness` takes `pv.telemetry.fast.v1`, 30 s and
 retained 300 s. A `protocol_ii` selection without `freshness` takes the same
 policy for every value.
 
+For a managed S-Dongle or SmartLogger, compose the factory's
+[`StartupRequirement`](docs/huawei-readonly-providers.md#managed-host-startup)
+with the host's startup budget before opening the host.
+
 ## Managed SunSpec RTU
 
 On Linux, use `options.sunspec_rtu` with the managed serial `transport`.

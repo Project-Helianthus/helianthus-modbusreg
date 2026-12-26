@@ -121,6 +121,13 @@ func (p ProviderPacing) clone() ProviderPacing {
 	return p
 }
 
+func (p ProviderPacing) spacing(failed int) time.Duration {
+	if failed > 0 && failed <= len(p.Backoff) {
+		return max(p.Gap, p.Backoff[failed-1])
+	}
+	return p.Gap
+}
+
 // ProviderPacingFor returns the pacing envelope of a path with a provider.
 func ProviderPacingFor(path ProviderPath) (ProviderPacing, bool) {
 	switch path {

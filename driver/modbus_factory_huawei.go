@@ -69,21 +69,35 @@ type huaweiPublishers struct {
 }
 
 func newHuaweiInstance(plan semdriver.InstancePlan, config resolvedTCP) (*huaweiInstance, error) {
-	opts := huawei.ProviderConfig{Source: config.options.Label, AllowedUnits: config.options.Units, Wait: waitProviderCadence}
-	var provider huaweiReadProvider
-	var err error
-	switch config.options.Family {
-	case "huawei.smartlogger":
-		provider, err = huawei.NewSmartLoggerReadOnlyProvider(opts)
-	case "huawei.sdongle":
-		provider, err = huawei.NewSDongleReadOnlyProvider(opts)
-	case familyEMMA:
-		provider, err = huawei.NewEMMAReadOnlyProvider(opts)
-	}
+	provider, err := newHuaweiReadProvider(config)
 	if err != nil {
 		return nil, err
 	}
 	return &huaweiInstance{config: config, plan: plan, provider: provider}, nil
+}
+
+func newHuaweiReadProvider(config resolvedTCP) (huaweiReadProvider, error) {
+	if config.options.Family != familyEMMA {
+		return newPacedHuaweiReadProvider(config)
+	}
+	opts := huawei.ProviderConfig{Source: config.options.Label, AllowedUnits: config.options.Units, Wait: waitProviderCadence}
+	return huawei.NewEMMAReadOnlyProvider(opts)
+}
+
+type pacedHuaweiReadProvider interface {
+	huaweiReadProvider
+	StartupReadBudget(settle, transportGap time.Duration) (time.Duration, error)
+}
+
+func newPacedHuaweiReadProvider(config resolvedTCP) (pacedHuaweiReadProvider, error) {
+	opts := huawei.ProviderConfig{Source: config.options.Label, AllowedUnits: config.options.Units, Wait: waitProviderCadence}
+	switch config.options.Family {
+	case familySmartLogger:
+		return huawei.NewSmartLoggerReadOnlyProvider(opts)
+	case familySDongle:
+		return huawei.NewSDongleReadOnlyProvider(opts)
+	}
+	return nil, errors.New("unrecognized Huawei provider family")
 }
 
 func waitProviderCadence(ctx context.Context, duration time.Duration) error {

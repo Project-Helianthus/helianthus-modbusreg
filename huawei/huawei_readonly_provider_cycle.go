@@ -398,10 +398,7 @@ func (r *huaweiCycleRun) exchange(record ProviderExchange, send func(context.Con
 			r.err = ErrHuaweiProviderFenced
 			return huaweiReadResult{status: huaweiReadStopped}
 		}
-		spacing := pacing.Gap
-		if failed > 0 && failed-1 < len(pacing.Backoff) && pacing.Backoff[failed-1] > spacing {
-			spacing = pacing.Backoff[failed-1]
-		}
+		spacing := pacing.spacing(failed)
 		if r.link.sent {
 			required := r.link.lastEnd.Add(spacing)
 			if !r.budgetEnd.IsZero() && !required.Before(r.budgetEnd) {
@@ -666,25 +663,27 @@ func (r *huaweiCycleRun) childAdmissionRead(child *huaweiChildState, result huaw
 	return false
 }
 
+var huaweiChildIdentityRegisters = [...]struct{ offset, quantity uint16 }{
+	{huaweiSUN2000IdentifierOffset, 1},
+	{huaweiSUN2000SoftwareOffset, huaweiSUN2000TextQuantity},
+	{huaweiSUN2000FirmwareOffset, huaweiSUN2000TextQuantity},
+}
+
 // readChildIdentityWords reads the model identifier, the software text and the
 // firmware text at the child's routed unit, one request at a time under the
 // path's pacing. It reports false when a read did not answer; the child's
 // observation is then already added, or the cycle was stopped.
 func (r *huaweiCycleRun) readChildIdentityWords(child *huaweiChildState) (SUN2000RoutedIdentity, bool) {
-	identifier, result := r.readHolding(child.unit, huaweiSUN2000IdentifierOffset, 1)
-	if !r.childAdmissionRead(child, result) {
-		return SUN2000RoutedIdentity{}, false
-	}
-	software, result := r.readHolding(child.unit, huaweiSUN2000SoftwareOffset, huaweiSUN2000TextQuantity)
-	if !r.childAdmissionRead(child, result) {
-		return SUN2000RoutedIdentity{}, false
-	}
-	firmware, result := r.readHolding(child.unit, huaweiSUN2000FirmwareOffset, huaweiSUN2000TextQuantity)
-	if !r.childAdmissionRead(child, result) {
-		return SUN2000RoutedIdentity{}, false
+	var parts [len(huaweiChildIdentityRegisters)][]uint16
+	for index, register := range huaweiChildIdentityRegisters {
+		words, result := r.readHolding(child.unit, register.offset, register.quantity)
+		if !r.childAdmissionRead(child, result) {
+			return SUN2000RoutedIdentity{}, false
+		}
+		parts[index] = words
 	}
 	return SUN2000RoutedIdentity{
-		IdentifierWords: identifier, SoftwareBlock: huaweiWordsToBytes(software), FirmwareBlock: huaweiWordsToBytes(firmware),
+		IdentifierWords: parts[0], SoftwareBlock: huaweiWordsToBytes(parts[1]), FirmwareBlock: huaweiWordsToBytes(parts[2]),
 	}, true
 }
 

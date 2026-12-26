@@ -54,9 +54,25 @@ func (f *Factory) Plan(config semdriver.Config) ([]semdriver.InstancePlan, error
 }
 
 func (f *Factory) plan(config semdriver.Config) ([]semdriver.InstancePlan, error) {
+	record, err := resolveFactoryPlan(config)
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.planned == nil {
+		f.planned = make(map[semdriver.InstanceKey]factoryPlan)
+	}
+	f.planned[record.plan.Instance] = record
+	plan := record.plan
+	plan.Transports = append([]semdriver.TransportClaim(nil), plan.Transports...)
+	return []semdriver.InstancePlan{plan}, nil
+}
+
+func resolveFactoryPlan(config semdriver.Config) (factoryPlan, error) {
 	var options factoryOptions
 	if err := decodeOperand(config.Options, &options); err != nil {
-		return nil, err
+		return factoryPlan{}, err
 	}
 	var record factoryPlan
 	var err error
@@ -67,10 +83,10 @@ func (f *Factory) plan(config semdriver.Config) ([]semdriver.InstancePlan, error
 		}
 	}
 	if selection > 1 {
-		return nil, errors.New("select one configured Modbus family")
+		return factoryPlan{}, errors.New("select one configured Modbus family")
 	}
 	if err := validateHeldFreshness(config.Options); err != nil {
-		return nil, err
+		return factoryPlan{}, err
 	}
 	switch {
 	case options.SunSpecRTU != nil:
@@ -98,18 +114,10 @@ func (f *Factory) plan(config semdriver.Config) ([]semdriver.InstancePlan, error
 		record.tcp = &resolved
 	}
 	if err != nil {
-		return nil, err
+		return factoryPlan{}, err
 	}
 	record.enabled = config.Enabled
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.planned == nil {
-		f.planned = make(map[semdriver.InstanceKey]factoryPlan)
-	}
-	f.planned[record.plan.Instance] = record
-	plan := record.plan
-	plan.Transports = append([]semdriver.TransportClaim(nil), plan.Transports...)
-	return []semdriver.InstancePlan{plan}, nil
+	return record, nil
 }
 
 // Construct creates an instance from an enabled plan without opening an endpoint.
