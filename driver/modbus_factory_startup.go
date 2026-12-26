@@ -36,13 +36,13 @@ func (*Factory) StartupRequirement(config semdriver.Config, cleanup time.Duratio
 
 func huaweiStartupRequirement(config resolvedTCP, cleanup time.Duration) (time.Duration, error) {
 	if cleanup <= 0 {
-		return 0, errors.New("Huawei startup requires a positive cleanup allowance")
+		return 0, errors.New("positive cleanup allowance required for Huawei startup")
 	}
 	var settle, gap time.Duration
 	if p := config.options.Pacing; p != nil {
 		settle, gap = p.Settle, p.Gap
 		if settle < 0 || gap < 0 || p.Cycle < 0 || p.BackoffFloor < 0 || p.BackoffCeiling < 0 {
-			return 0, errors.New("Huawei startup pacing cannot be negative")
+			return 0, errors.New("negative pacing duration for Huawei startup")
 		}
 	}
 	transport, err := config.endpointConfig()
@@ -68,7 +68,7 @@ func huaweiStartupRequirement(config resolvedTCP, cleanup time.Duration) (time.D
 		budget += duration
 		return true
 	}
-	overflow := errors.New("Huawei startup requirement overflows time.Duration")
+	overflow := errors.New("computed Huawei startup requirement overflows time.Duration")
 	if !add(config.tcp.DialTimeout) || !add(cleanup) {
 		return 0, overflow
 	}

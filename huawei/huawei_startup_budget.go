@@ -57,7 +57,7 @@ func (p *huaweiProviderCore) startupReadBudget(settle, transportGap time.Duratio
 		budget += time.Duration(count) * duration
 		return true
 	}
-	overflow := errors.New("Huawei startup read budget overflows time.Duration")
+	overflow := errors.New("computed Huawei startup read budget overflows time.Duration")
 	if !add(1, settle) || !add(1, bracket) || !add(reads-1, gap) || !add(reads*pacing.MaxAttempts, pacing.AttemptDeadline) {
 		return 0, overflow
 	}
