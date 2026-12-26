@@ -70,7 +70,7 @@ clock and `ProviderWait`, its cadence.
 
 | Call | Effect |
 | --- | --- |
-| construct | refuses unless the gate admits the path; refuses a missing wait, a source label that is not short printable text, and an allowlist with unit 0, a unit above 247 or a repeated unit; the S-Dongle allowlist must be exactly the observed child unit |
+| construct | refuses unless the gate admits the path; refuses a missing wait, a source label that is not short printable text, and an allowlist with unit 0, a unit above 247 or a repeated unit; the S-Dongle allowlist must name at least one route and exclude the gateway unit |
 | `Start` | binds the first connection generation |
 | `Refresh` | runs one cycle; refuses without a request a concurrent refresh, a refresh before `NextRefreshAt` and a refresh without a session |
 | `Stop` | closes the connection and fences a running cycle; retained readings stay as history |
@@ -81,6 +81,36 @@ clock and `ProviderWait`, its cadence.
 No lock is held while the session is called. A stop, a reconnect or a close
 makes a running cycle send nothing further and commit nothing. A cancelled
 cycle and a cycle stopped by a pacing violation commit no reading either.
+
+## Managed host startup
+
+`(*driver.Factory).StartupRequirement(config, cleanup)` returns a conservative
+budget for one start attempt of an enabled S-Dongle or SmartLogger. Supply the
+same `semdriver.Config` used for planning and a positive `time.Duration`
+allowance for local publication and cleanup. The call validates the
+configuration for this calculation without opening a connection or registering
+a plan. Other managed families and disabled instances return zero.
+
+Before calling `runtime.OpenHost`, take the maximum of the existing
+`runtime.HostOptions.StartupBudget` and the requirements for the configured
+Modbus instances in that host. For one instance the composition is:
+
+```go
+required, err := factory.StartupRequirement(config, cleanup)
+if err != nil {
+    return err
+}
+hostOptions.StartupBudget = max(hostOptions.StartupBudget, required)
+```
+
+The estimate includes the dial timeout, transport settling and spacing,
+provider pacing and per-read retries, the first identity bracket and all
+eligible plant and child reads, and any initial setting reads enabled by an
+explicit PV block. SmartLogger inventory and its closing counter share the
+provider's bracket deadline. S-Dongle budgets the extra first attempt and the
+closing search guard. Refusals, absent groups and shorter replies can finish
+earlier. The host still controls cancellation and persistent retries. Its own
+cleanup behavior and the provider's request deadlines stay in force.
 
 ## The cycle
 

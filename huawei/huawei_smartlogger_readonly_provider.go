@@ -107,6 +107,24 @@ func (p *SmartLoggerReadOnlyProvider) Pacing() ProviderPacing {
 	return p.core.pacing.clone()
 }
 
+// StartupReadBudget bounds the first acquisition on a newly bound session.
+func (p *SmartLoggerReadOnlyProvider) StartupReadBudget(settle, transportGap time.Duration) (time.Duration, error) {
+	if p == nil {
+		return 0, ErrHuaweiProviderConfig
+	}
+	inverterReads, err := p.core.startupInverterReads()
+	if err != nil {
+		return 0, err
+	}
+	limits := NewSmartLoggerObservedQualificationCard().Limits()
+	routes := min(len(p.core.allowed), int(limits.MaxChildren))
+	// The inventory and closing counter share the bracket deadline. Outside
+	// it are the opening counter, optional basic reply, plant and child reads.
+	reads := 2 + len(huaweiSmartLoggerPlant.groups) + routes*max(1+inverterReads, len(huaweiLoggerMeter))
+	bracket := time.Duration(limits.DeadlineMilliseconds) * time.Millisecond
+	return p.core.startupReadBudget(settle, transportGap, reads, bracket)
+}
+
 // Enablement returns the gate decision the provider was constructed under.
 func (p *SmartLoggerReadOnlyProvider) Enablement() ProviderEnablement {
 	enablement := p.core.enablement

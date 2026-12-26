@@ -111,6 +111,25 @@ func (p *SDongleReadOnlyProvider) NextRefreshAt() time.Time { return p.core.next
 // Pacing returns the pacing envelope of the S-Dongle path.
 func (p *SDongleReadOnlyProvider) Pacing() ProviderPacing { return p.core.pacing.clone() }
 
+// StartupReadBudget bounds the first acquisition on a newly bound session.
+func (p *SDongleReadOnlyProvider) StartupReadBudget(settle, transportGap time.Duration) (time.Duration, error) {
+	if p == nil {
+		return 0, ErrHuaweiProviderConfig
+	}
+	inverterReads, err := p.core.startupInverterReads()
+	if err != nil {
+		return 0, err
+	}
+	card := NewSDongleObservedQualificationCard()
+	// The qualification steps include the shared opening and closing guards
+	// and one route capture. The provider also reads the gateway software.
+	const routeCaptureReads = 3 // Routed model, basic identification and inventory.
+	gatewayReads := len(card.Steps()) - routeCaptureReads + 1
+	reads := gatewayReads + len(huaweiSDonglePlant.groups) +
+		len(p.core.allowed)*(routeCaptureReads+inverterReads+len(huaweiSDongleMeter))
+	return p.core.startupReadBudget(settle, transportGap, reads, 0)
+}
+
 // Enablement returns the gate decision the provider was constructed under.
 func (p *SDongleReadOnlyProvider) Enablement() ProviderEnablement {
 	enablement := p.core.enablement

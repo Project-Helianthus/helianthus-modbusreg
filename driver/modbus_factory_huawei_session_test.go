@@ -26,6 +26,69 @@ type huaweiExchange struct {
 	response []byte
 }
 
+func TestHuaweiStartupSessionFailureAndCleanup(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		beforeReply []error
+		wantFailure error
+		closeErr    error
+	}{
+		{"early timeout then reply", []error{context.DeadlineExceeded}, nil, nil},
+		{"three unanswered requests", []error{context.DeadlineExceeded, context.DeadlineExceeded, context.DeadlineExceeded}, context.DeadlineExceeded, nil},
+		{"peer close", []error{io.EOF}, io.EOF, nil},
+		{"unconfirmed close", []error{io.EOF}, io.EOF, errors.New("synthetic close failure")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Exercise the startup session's failure tracking and the instance's
+			// cleanup verdict without opening a connection.
+			ctx, end := context.WithCancel(context.Background())
+			defer end()
+			read := huaweiProviderSession{end: end, silentLimit: huaweiSilentRequestLimit}
+			for index, err := range tc.beforeReply {
+				read.noteFailure(err)
+				if index < len(tc.beforeReply)-1 && ctx.Err() != nil {
+					t.Fatal("startup cancelled before the final exchange")
+				}
+			}
+			if tc.wantFailure == nil {
+				read.answered = true
+			}
+			if !errors.Is(read.firstCycleFailure(), tc.wantFailure) || (ctx.Err() != nil) != (tc.wantFailure != nil) {
+				t.Fatalf("failure = %v, context = %v", read.firstCycleFailure(), ctx.Err())
+			}
+			address := net.JoinHostPort(net.IPv4(192, 0, 2, 1).String(), "502")
+			resolved := resolvedTCP{tcp: tcpOperand{Endpoint: "tcp://" + address, DialTimeout: time.Second}}
+			config, err := resolved.endpointConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			endpoint, err := modbus.NewTCPEndpoint(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			provider := &startupCloseProvider{err: tc.closeErr}
+			instance := huaweiInstance{access: &tcpRegisterAccess{endpoint: endpoint}, provider: provider}
+			for range 2 {
+				report := instance.Stop(ctx)
+				if report.Confirmed != (tc.closeErr == nil) || !errors.Is(report.Err, tc.closeErr) || provider.calls != 1 {
+					t.Fatalf("stop = %+v after %d closes", report, provider.calls)
+				}
+			}
+		})
+	}
+}
+
+type startupCloseProvider struct {
+	huaweiReadProvider
+	err   error
+	calls int
+}
+
+func (p *startupCloseProvider) Close() error {
+	p.calls++
+	return p.err
+}
+
 func TestHuaweiCyclePublishesOnOneSourceWithScopedDerivedInputs(t *testing.T) {
 	ctx := context.Background()
 	started := time.Unix(1_800_000_000, 0)
