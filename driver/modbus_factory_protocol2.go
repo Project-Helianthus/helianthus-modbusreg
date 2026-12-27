@@ -96,6 +96,21 @@ func (o protocolIIOptions) identityObservation() (growatt.ProtocolIIIdentityObse
 	return growatt.DecodeGrowattProtocolIIIdentity(input)
 }
 
+// statedProtocolIIIdentity returns the identity of every protocol_ii field in
+// the options. A null clears the decoded block with the evidence in it, but
+// leaves a block that is no pointer as it is.
+func statedProtocolIIIdentity(options json.RawMessage) (protocolIIIdentityJSON, error) {
+	var held struct {
+		ProtocolII struct {
+			Identity protocolIIIdentityJSON `json:"identity"`
+		} `json:"protocol_ii"`
+	}
+	if err := json.Unmarshal(options, &held); err != nil {
+		return nil, errors.New("invalid Modbus configuration object")
+	}
+	return held.ProtocolII.Identity, nil
+}
+
 // refuseRepeatedFields reads one JSON value. encoding/json keeps the later of
 // two fields with one name and matches names without case, so a contrary
 // statement before a matching one would be lost.
@@ -156,6 +171,11 @@ type resolvedProtocolII struct {
 }
 
 func planProtocolII(config semdriver.Config, options protocolIIOptions) (semdriver.InstancePlan, resolvedProtocolII, error) {
+	identity, err := statedProtocolIIIdentity(config.Options)
+	if err != nil {
+		return semdriver.InstancePlan{}, resolvedProtocolII{}, err
+	}
+	options.Identity = identity
 	// The one member cannot carry the three PV policies of a SunSpec endpoint,
 	// so an absent one takes their telemetry policy.
 	if options.Freshness == (semreg.FreshnessPolicy{}) {

@@ -319,6 +319,9 @@ func assertProtocolIIReads(t *testing.T, port *serialReplay, reads, opens int) {
 func TestProtocolIIIdentityEvidenceDecidesAdmissionOfItsInstanceOnly(t *testing.T) {
 	t.Parallel()
 	other := editedProtocolIIIdentity(t, `"unit_id":17`, `"unit_id":18`)
+	contrary := editedProtocolIIIdentity(t, `"family":"MID"`, `"family":"MAX"`)
+	// The options after the identity of a first protocol_ii field.
+	const cleared = `},"protocol_ii":null,"protocol_ii":{"family":"MID","unit_id":17,"pacing":{"cycle":1000000}`
 	for _, test := range []struct {
 		name, identity    string
 		admitted, matched bool
@@ -336,6 +339,9 @@ func TestProtocolIIIdentityEvidenceDecidesAdmissionOfItsInstanceOnly(t *testing.
 		{"contrary family, then the configured one", editedProtocolIIIdentity(t, `"family":"MID"`, `"family":"MAX","family":"MID"`), false, false, `"family" is stated twice`},
 		{"other unit, then the configured one", editedProtocolIIIdentity(t, `"unit_id":17`, `"unit_id":18,"unit_id":17`), false, false, `"unit_id" is stated twice`},
 		{"contrary observation, then a matching one", editedProtocolIIIdentity(t, `"family":"MID"`, `"family":"MAX"`) + `,"identity":` + protocolIITestIdentity, false, false, "trailing data"},
+		{"contrary, then null and options without identity", contrary + cleared, false, false, ""},
+		{"contrary, then null and a matching one", contrary + cleared + `,"identity":` + protocolIITestIdentity, false, false, "trailing data"},
+		{"other unit, then null and options without identity", other + cleared, true, false, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
