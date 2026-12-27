@@ -3,6 +3,7 @@ package driver
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -141,22 +142,60 @@ func TestTCPReadKeepsTheDeadlineOfItsCaller(t *testing.T) {
 }
 
 // The wait for the pacing of the connection counts against the time of a
-// register read, so the read still ends inside it and names the conflict.
+// register read, so the read still ends inside it and names the conflict. A
+// matching reply counts for as long as the time of the call lasts.
 func TestReadConnectedNamesAConflictAfterThePacing(t *testing.T) {
-	peer := startAdmissionPeer(t, map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500)})
-	peer.set(1, fromUnitTwo)
-	access, resolved := openAdmissionAccess(t, peer)
-	access.pacing = &tcpPacing{Settle: 800 * time.Millisecond}
-	access.dialedAt = time.Now()
-	request, err := modbus.NewReadRegistersRequest(modbus.FunctionReadHoldingRegisters, sunSpecBase, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(managedStepContext(t), 2*time.Second)
-	defer cancel()
-	_, err = access.readConnected(ctx, 1, request, resolved.tcp.DialTimeout)
-	var conflict *unitConflictError
-	if !errors.As(err, &conflict) || ctx.Err() != nil {
-		t.Fatalf("read ended with %v, want the conflict inside the time of the call", err)
+	const settle, late = 800 * time.Millisecond, 375 * time.Millisecond
+	for _, tc := range []struct {
+		name     string
+		script   admissionScript
+		call     time.Duration
+		conflict bool
+	}{
+		{"other unit", fromUnitTwo, 2 * time.Second, true},
+		{"other unit in a short rest of the call", fromUnitTwo, settle + 500*time.Millisecond, true},
+		{"late matching reply", func(correct []byte) ([][]byte, bool) {
+			time.Sleep(late)
+			return [][]byte{correct}, false
+		}, settle + 500*time.Millisecond, false},
+		{"other unit until a late matching reply", sendFrames(func(correct []byte) [][]byte {
+			var frames [][]byte
+			for range int(late / admissionPause) {
+				frames = append(frames, readdressed(correct, 0, 2, byte(modbus.FunctionReadHoldingRegisters)))
+			}
+			return append(frames, correct)
+		}), settle + 500*time.Millisecond, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			peer := startAdmissionPeer(t, map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500)})
+			peer.set(1, tc.script)
+			access, resolved := openAdmissionAccess(t, peer)
+			access.pacing = &tcpPacing{Settle: settle}
+			access.dialedAt = time.Now()
+			request, err := modbus.NewReadRegistersRequest(modbus.FunctionReadHoldingRegisters, sunSpecBase, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(managedStepContext(t), tc.call)
+			defer cancel()
+			view, err := access.readConnected(ctx, 1, request, resolved.tcp.DialTimeout)
+			if !tc.conflict {
+				if err != nil || !slices.Equal(view.Record().Words, []uint16{0x5375, 0x6e53}) {
+					t.Fatalf("read ended with %v, want the matching reply", err)
+				}
+				return
+			}
+			var conflict *unitConflictError
+			if !errors.As(err, &conflict) || ctx.Err() != nil {
+				t.Fatalf("read ended with %v, want the conflict inside the time of the call", err)
+			}
+			if waiting := access.endpoint.Snapshot().Resources.WaitingResponses; waiting != 0 {
+				t.Fatalf("%d requests stay in flight", waiting)
+			}
+			peer.set(1, nil)
+			if _, err := access.readConnected(managedStepContext(t), 1, request, resolved.tcp.DialTimeout); err != nil {
+				t.Fatalf("the next register read: %v", err)
+			}
+		})
 	}
 }

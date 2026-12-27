@@ -123,18 +123,19 @@ func (a *tcpRegisterAccess) ReadHolding(ctx context.Context, unit byte, offset, 
 	return view.Record().Words, nil
 }
 
-// read runs one request. A timeout of zero is the time that ctx leaves once the
-// request may be sent.
+// read runs one request. A timeout of zero gives the read all the time of ctx,
+// so the matching reply counts until ctx ends, also after a wait for the pacing.
 func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.ReadRegistersRequest, cycle uint64, timeout time.Duration) (modbusreg.LogicalViewSnapshot, error) {
+	whole := timeout == 0
+	if whole {
+		timeout = modbussession.SessionTimeout(ctx)
+	}
 	if err := a.acquire(ctx); err != nil {
 		return modbusreg.LogicalViewSnapshot{}, err
 	}
 	defer a.release()
 	if a.isFenced() {
 		return modbusreg.LogicalViewSnapshot{}, errors.New("the Modbus TCP instance is fenced")
-	}
-	if timeout == 0 {
-		timeout = modbussession.SessionTimeout(ctx)
 	}
 	a.logicalID++
 	if cycle == 0 {
@@ -157,11 +158,26 @@ func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.Read
 	if _, err := a.endpoint.Write(ctx, dispatch); err != nil {
 		return modbusreg.LogicalViewSnapshot{}, err
 	}
-	batch, err := a.awaitReply(ctx, handle, unit, req.Function())
+	var conflictEnd time.Time
+	if whole {
+		conflictEnd = conflictDeadline(ctx)
+	}
+	batch, err := a.awaitReply(ctx, handle, unit, req.Function(), conflictEnd)
 	if err != nil {
 		return modbusreg.LogicalViewSnapshot{}, err
 	}
 	return tcpLogicalView(batch, a.logicalID, req.Quantity())
+}
+
+// conflictDeadline is the time shortly before the end of ctx at which a read that
+// has all the time of ctx stops waiting behind a reply of another unit, so that
+// its caller still learns of the conflict. It is zero for a ctx without an end.
+func conflictDeadline(ctx context.Context) time.Time {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return time.Time{}
+	}
+	return deadline.Add(-min(replyGrace, time.Until(deadline)/10))
 }
 
 // awaitReply waits for the reply to the one request in flight. The transport
@@ -170,14 +186,16 @@ func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.Read
 // answered this request for another unit states why, unless ctx ended before the
 // wait did: the matching reply could still have come. An error beside the view is
 // that of another frame, such as a malformed late reply to an earlier request.
-func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPRequestHandle, unit byte, function modbus.FunctionCode) (modbus.TCPReadBatch, error) {
+// A conflictEnd that is not zero ends the wait once such a conflict was seen.
+func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPRequestHandle, unit byte, function modbus.FunctionCode, conflictEnd time.Time) (modbus.TCPReadBatch, error) {
 	var conflict *unitConflictError
+	var end time.Time
 	for {
-		batch, err := a.readUntilDeadline(ctx, handle)
+		batch, err := a.readUntilDeadline(ctx, handle, end)
 		for _, response := range batch.Responses {
 			frame := response.DiagnosticProvenance()
 			if conflict == nil && answersForAnotherUnit(frame, a.connection.ConnectionID(), a.connection.Generation(), unit, function) {
-				conflict = &unitConflictError{frame: frame}
+				conflict, end = &unitConflictError{frame: frame}, conflictEnd
 			}
 		}
 		if len(batch.Views) != 0 {
@@ -225,11 +243,14 @@ func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPReq
 // readUntilDeadline examines the next frames within the deadline of the request.
 // Past it, the transport would abandon the request and keep reading for the late
 // reply until its longer response deadline. An ended context lets it abandon the
-// request and return at once.
-func (a *tcpRegisterAccess) readUntilDeadline(ctx context.Context, handle modbus.TCPRequestHandle) (modbus.TCPReadBatch, error) {
+// request and return at once. An end that is not zero can end the wait earlier.
+func (a *tcpRegisterAccess) readUntilDeadline(ctx context.Context, handle modbus.TCPRequestHandle, end time.Time) (modbus.TCPReadBatch, error) {
 	remaining := handle.DeadlineOffset() - a.clock.Now()
 	if remaining > 0 {
 		remaining += replyGrace
+	}
+	if !end.IsZero() {
+		remaining = min(remaining, time.Until(end))
 	}
 	ctx, cancel := context.WithTimeout(ctx, remaining)
 	defer cancel()

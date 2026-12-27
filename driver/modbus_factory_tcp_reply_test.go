@@ -270,7 +270,7 @@ func TestTCPReadLeavesNoRequestInFlight(t *testing.T) {
 	}
 	ended, cancel := context.WithCancel(step)
 	cancel()
-	if _, err := access.awaitReply(ended, handle, 1, request.Function()); !errors.Is(err, context.Canceled) {
+	if _, err := access.awaitReply(ended, handle, 1, request.Function(), time.Time{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("wait = %v, want the cancellation", err)
 	}
 	if waiting := access.endpoint.Snapshot().Resources.WaitingResponses; waiting != 0 {
