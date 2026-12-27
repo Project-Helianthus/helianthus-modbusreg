@@ -194,6 +194,25 @@ endpoint. A device whose SunSpec layout is not qualified has no profile
 observation, and a current limit whose payloads were never received, or do not
 agree, states that reason in place of a value.
 
+`Factory.NativeReply` returns the declared reply of a native contract: its
+owner, method, schema and version, and each field with its JSON path, its type
+and whether it can be absent. The fields of an array element are declared as
+`children.unit`, whether or not a reply has an element. The reply of the Huawei
+`read-instance-status` is declared, and the Portal page of a Huawei instance
+names only fields of that declaration. The call needs no planned or started
+instance, invokes no method and sends nothing. A host admits a page diagnostic
+of kind `field` when the declaration has its member:
+
+```go
+reply, declared := factory.NativeReply(
+	semdriver.DriverKind(contract.Owner), semdriver.SchemaRef(contract.Contract), contract.Version)
+if !declared {
+	return false
+}
+_, found := reply.Member(memberID)
+return found && kind == "field"
+```
+
 Photovoltaic publications include the system, inverter and phase services that
 their facts name, each with its read capability. Battery publications include
 the read capability of each storage service they publish. While the identity of
