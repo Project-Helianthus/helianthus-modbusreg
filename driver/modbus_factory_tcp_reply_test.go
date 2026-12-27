@@ -287,7 +287,7 @@ func TestTCPReadLeavesNoRequestInFlight(t *testing.T) {
 
 // A malformed late reply to an abandoned request is an error of that request.
 // The matching reply of the read in flight counts, whether both arrive together
-// or one after the other.
+// or one after the other, and so does its Modbus exception.
 func TestTCPReadSurvivesAMalformedReplyToAnEarlierRequest(t *testing.T) {
 	malformed := func(correct []byte) []byte {
 		frame := readdressed(correct, -1, 1, byte(modbus.FunctionReadHoldingRegisters))
@@ -298,12 +298,19 @@ func TestTCPReadSurvivesAMalformedReplyToAnEarlierRequest(t *testing.T) {
 		name     string
 		frames   func(correct []byte) [][]byte
 		answered bool
+		cause    string
 	}{
 		{"together with the matching reply", func(correct []byte) [][]byte {
 			return [][]byte{slices.Concat(malformed(correct), correct)}
-		}, true},
-		{"then the matching reply", func(correct []byte) [][]byte { return [][]byte{malformed(correct), correct} }, true},
-		{"alone", func(correct []byte) [][]byte { return [][]byte{malformed(correct)} }, false},
+		}, true, ""},
+		{"then the matching reply", func(correct []byte) [][]byte { return [][]byte{malformed(correct), correct} }, true, ""},
+		{"together with an exception", func(correct []byte) [][]byte {
+			return [][]byte{slices.Concat(malformed(correct), exceptionFrame(correct, 1))}
+		}, false, "the device answered with Modbus exception 2"},
+		{"then an exception", func(correct []byte) [][]byte {
+			return [][]byte{malformed(correct), exceptionFrame(correct, 1)}
+		}, false, "the device answered with Modbus exception 2"},
+		{"alone", func(correct []byte) [][]byte { return [][]byte{malformed(correct)} }, false, causeNoAnswer},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -323,8 +330,11 @@ func TestTCPReadSurvivesAMalformedReplyToAnEarlierRequest(t *testing.T) {
 				return
 			}
 			var conflict *unitConflictError
-			if errors.As(err, &conflict) || !isTimeout(err) {
-				t.Fatalf("read ended with %v, want a timeout", err)
+			if errors.As(err, &conflict) || isTimeout(err) != (tc.cause == causeNoAnswer) {
+				t.Fatalf("read ended with %v, want %q", err, tc.cause)
+			}
+			if _, cause, ok := exchangeFailure(err); !ok || cause != tc.cause {
+				t.Fatalf("%v has the cause %q, want %q", err, cause, tc.cause)
 			}
 		})
 	}

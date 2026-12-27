@@ -193,6 +193,10 @@ func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPReq
 			// A request left in flight would make a later frame ambiguous.
 			_ = a.endpoint.Cancel(handle)
 		}
+		if exception := exceptionReply(err); exception != nil && !errors.Is(err, context.Canceled) {
+			// A malformed late reply in the same batch is not the answer.
+			return modbus.TCPReadBatch{}, exception
+		}
 		if conflict != nil && endedWithoutReply(err) {
 			conflict.err = err
 			return modbus.TCPReadBatch{}, conflict
@@ -217,6 +221,25 @@ func (a *tcpRegisterAccess) readUntilDeadline(ctx context.Context, handle modbus
 
 func isMalformedReply(response modbus.WireResponse) bool {
 	return response.Outcome() == modbus.WireMalformedResponse
+}
+
+// exceptionReply returns the Modbus exception among the joined errors of a batch.
+// The transport reports one only for the request in flight: a late exception to
+// an abandoned request is no error.
+func exceptionReply(err error) *modbus.ProtocolError {
+	var protocol *modbus.ProtocolError
+	if errors.As(err, &protocol) && protocol.Kind == modbus.ErrorExceptionResponse {
+		return protocol
+	}
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		for _, member := range joined.Unwrap() {
+			if exception := exceptionReply(member); exception != nil {
+				return exception
+			}
+		}
+	}
+	return nil
 }
 
 // answersForAnotherUnit reports that a dropped frame carries the transaction of
