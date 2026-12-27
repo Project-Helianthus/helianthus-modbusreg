@@ -20,6 +20,10 @@ import (
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
+// sunSpecUnitConflict is the failed step of a unit whose reads were answered
+// for another unit.
+const sunSpecUnitConflict = "unit_conflict"
+
 type sunSpecInstance struct {
 	instance semdriver.InstanceKey
 	config   resolvedTCP
@@ -278,6 +282,16 @@ func makeSunSpecStoragePublisher(session semdriver.Session, identity semdriver.R
 func (i *sunSpecInstance) acquireSunSpec(ctx context.Context, unit uint8) (sunspec.ChainSnapshot, error) {
 	i.cycle++
 	return i.access.sunSpecChain(ctx, unit, i.cycle)
+}
+
+// acquisitionFailure returns the unit status step and the start failure of an
+// acquisition. A reply of another unit has its own step and cause.
+func acquisitionFailure(err error) (string, error) {
+	var conflict *unitConflictError
+	if errors.As(err, &conflict) {
+		return sunSpecUnitConflict, retryableStart(err, semdriver.FailureOther, conflict.cause())
+	}
+	return huaweiRefreshFailed, deviceFailure(err)
 }
 
 func (i *sunSpecInstance) publishSunSpec(ctx context.Context, session *endpointPublicationSession, store *storage.Publisher, solar *pv.Publisher, meters *meter.Publisher, sourceEpoch string, unit uint8, snapshot sunspec.ChainSnapshot, receipt storage.Receipt) error {

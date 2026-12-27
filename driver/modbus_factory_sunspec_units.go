@@ -102,7 +102,7 @@ func (i *sunSpecInstance) observeSunSpec(ctx context.Context, session *endpointP
 func (i *sunSpecInstance) observeSunSpecUnit(ctx context.Context, session *endpointPublicationSession, store *storage.Publisher, solar *pv.Publisher, meters *meter.Publisher, sourceEpoch string, unit uint8) (string, error) {
 	snapshot, err := i.acquireSunSpec(ctx, unit)
 	if err != nil {
-		return huaweiRefreshFailed, deviceFailure(err)
+		return acquisitionFailure(err)
 	}
 	receipt := sunSpecReceipt(snapshot, sourceEpoch, time.Now(), i.access.connectedAt)
 	if i.writers[unit] == nil {

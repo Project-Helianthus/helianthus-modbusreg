@@ -200,6 +200,10 @@ func (a *tcpRegisterAccess) readConnected(ctx context.Context, unit byte, reques
 // withoutEndpoint states why a read failed. The text of a network error names
 // the address of the endpoint, so a fixed text stands in its place.
 func withoutEndpoint(ctx context.Context, err error) error {
+	var conflict *unitConflictError
+	if errors.As(err, &conflict) {
+		return fmt.Errorf("the register read was refused: %s", conflict)
+	}
 	if ended := ctx.Err(); ended != nil {
 		return fmt.Errorf("the register read ended without an answer: %w", ended)
 	}

@@ -3,6 +3,7 @@ package driver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -12,6 +13,7 @@ import (
 	modbusreg "github.com/Project-Helianthus/helianthus-modbusreg"
 	"github.com/Project-Helianthus/helianthus-modbusreg/driver/limits"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
+	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
 type tcpRegisterAccess struct {
@@ -145,12 +147,91 @@ func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.Read
 	if _, err := a.endpoint.Write(ctx, dispatch); err != nil {
 		return modbusreg.LogicalViewSnapshot{}, err
 	}
-	batch, err := a.endpoint.Read(ctx, a.connection)
+	batch, err := a.awaitReply(ctx, handle, unit, req.Function())
 	if err != nil {
 		return modbusreg.LogicalViewSnapshot{}, err
 	}
 	return tcpLogicalView(batch, a.logicalID, req.Quantity())
 }
+
+// awaitReply waits for the reply to the one request in flight. The transport
+// drops a frame that matches no request and keeps the request waiting, so a
+// matching reply behind such a frame still counts. Without one, a frame that
+// answered this request for another unit states why.
+func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPRequestHandle, unit byte, function modbus.FunctionCode) (modbus.TCPReadBatch, error) {
+	var conflict *unitConflictError
+	for {
+		batch, err := a.endpoint.Read(ctx, a.connection)
+		for _, response := range batch.Responses {
+			frame := response.DiagnosticProvenance()
+			if conflict == nil && answersForAnotherUnit(frame, a.connection.ConnectionID(), a.connection.Generation(), unit, function) {
+				conflict = &unitConflictError{frame: frame}
+			}
+		}
+		if err == nil && len(batch.Views) != 0 {
+			return batch, nil
+		}
+		waiting := a.endpoint.Snapshot().Resources.WaitingResponses != 0
+		if err == nil {
+			if waiting {
+				continue
+			}
+			// The wait ended while the transport examined the last frame.
+			err = context.DeadlineExceeded
+		}
+		if waiting {
+			// A request left in flight would make a later frame ambiguous.
+			_ = a.endpoint.Cancel(handle)
+		}
+		if conflict != nil && endedWithoutReply(err) {
+			conflict.err = err
+			return modbus.TCPReadBatch{}, conflict
+		}
+		return modbus.TCPReadBatch{}, err
+	}
+}
+
+// answersForAnotherUnit reports that a dropped frame carries the transaction of
+// the request in flight on this connection generation, answers its function and
+// names another unit. The transport owner states what the transaction was when
+// the frame arrived. A frame of any other request proves nothing.
+func answersForAnotherUnit(frame modbus.DiagnosticFrameProvenance, connection, generation uint64, unit byte, function modbus.FunctionCode) bool {
+	return frame.TransactionIDPresent && frame.TransactionDisposition == modbus.TransactionActive &&
+		frame.ConnectionID == connection &&
+		frame.ReceivedTransportGeneration == generation && frame.ActiveTransportGeneration == generation &&
+		frame.RequestedUnitID == unit && frame.RequestedFunction == function &&
+		frame.ReceivedFunction&^modbusExceptionBit == function && frame.UnitID != unit
+}
+
+const modbusExceptionBit modbus.FunctionCode = 0x80
+
+// endedWithoutReply reports that a wait timed out or lost its connection. A
+// canceled wait and a reply of the requested unit have their own reason.
+func endedWithoutReply(err error) bool {
+	class, _, ok := exchangeFailure(err)
+	return ok && !errors.Is(err, context.Canceled) &&
+		(class == semdriver.FailureTimeout || class == semdriver.FailureTransportClosed)
+}
+
+// unitConflictError is the end of a read that another unit answered. frame is
+// the transport's evidence of the dropped reply and err ended the wait for the
+// requested unit.
+type unitConflictError struct {
+	frame modbus.DiagnosticFrameProvenance
+	err   error
+}
+
+func (e *unitConflictError) cause() string {
+	return fmt.Sprintf("the device answered for unit %d instead of unit %d", e.frame.UnitID, e.frame.RequestedUnitID)
+}
+
+// Error leaves out the text of err, which can name the endpoint.
+func (e *unitConflictError) Error() string {
+	return fmt.Sprintf("%s (function %d, transaction %d, connection %d, generation %d)", e.cause(),
+		e.frame.RequestedFunction, e.frame.TransactionID, e.frame.ConnectionID, e.frame.ReceivedTransportGeneration)
+}
+
+func (e *unitConflictError) Unwrap() error { return e.err }
 
 type tcpReconnectWaiter struct{}
 

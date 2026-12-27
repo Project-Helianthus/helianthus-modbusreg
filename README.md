@@ -194,6 +194,16 @@ endpoint. A device whose SunSpec layout is not qualified has no profile
 observation, and a current limit whose payloads were never received, or do not
 agree, states that reason in place of a value.
 
+A SunSpec read over Modbus TCP that another unit answers is refused. The start
+then ends with class `OTHER` and a cause that names both units, such as
+`the device answered for unit 2 instead of unit 1`, and is retried like any
+other failed start. With two or more `units`, `read-instance-status` gives the
+unit the failure `unit_conflict`. The refusal needs a frame that the transport
+dropped on the transaction, function and connection generation of the read in
+flight. The driver still waits for the matching reply until the read ends, and
+a matching reply is used. A frame of any other request, a late reply or a
+missing one keeps its own reason.
+
 Photovoltaic publications include the system, inverter and phase services that
 their facts name, each with its read capability. Battery publications include
 the read capability of each storage service they publish. While the identity of
