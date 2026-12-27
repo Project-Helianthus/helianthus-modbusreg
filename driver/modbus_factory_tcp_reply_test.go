@@ -270,7 +270,7 @@ func TestTCPReadLeavesNoRequestInFlight(t *testing.T) {
 	}
 	ended, cancel := context.WithCancel(step)
 	cancel()
-	if _, err := access.awaitReply(ended, handle, 1, request.Function(), time.Time{}); !errors.Is(err, context.Canceled) {
+	if _, err := access.awaitReply(ended, handle, 1, request.Function()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("wait = %v, want the cancellation", err)
 	}
 	if waiting := access.endpoint.Snapshot().Resources.WaitingResponses; waiting != 0 {
@@ -358,9 +358,8 @@ func TestReadConnectedKeepsTheConflictOfAClosedConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(managedStepContext(t), registerReadTimeout)
-	defer cancel()
-	_, err = access.readConnected(ctx, 1, request, resolved.tcp.DialTimeout)
+	ctx := managedStepContext(t)
+	_, err = access.readConnected(ctx, 1, request, resolved.tcp.DialTimeout, time.Now().Add(registerReadTimeout))
 	var conflict *unitConflictError
 	if !errors.As(err, &conflict) || !strings.Contains(withoutEndpoint(ctx, err).Error(), causeUnitTwo) {
 		t.Fatalf("read ended with %v, want the conflict", err)
@@ -369,7 +368,7 @@ func TestReadConnectedKeepsTheConflictOfAClosedConnection(t *testing.T) {
 		t.Fatalf("the peer saw %d requests, want one", seen)
 	}
 	peer.set(1, nil)
-	if _, err := access.readConnected(managedStepContext(t), 1, request, resolved.tcp.DialTimeout); err != nil {
+	if _, err := access.readConnected(managedStepContext(t), 1, request, resolved.tcp.DialTimeout, time.Now().Add(registerReadTimeout)); err != nil {
 		t.Fatalf("the next register read: %v", err)
 	}
 }

@@ -20,9 +20,9 @@ import (
 // the connection; the context that bounds the wait closes it.
 const replyGrace = 100 * time.Millisecond
 
-// conflictReturn is the time a read keeps to return a conflict to its caller. A
-// matching reply counts until then, so it covers the return and no more.
-const conflictReturn = 10 * time.Millisecond
+// tcpTransactions is how many requests a connection has before the transport
+// gives one of them the transaction identifier of an earlier one.
+const tcpTransactions = 1 << 16
 
 type tcpRegisterAccess struct {
 	endpoint    *modbus.TCPEndpoint
@@ -40,6 +40,8 @@ type tcpRegisterAccess struct {
 	lastRequest   modbus.TCPRequestHandle
 	completedAt   time.Time
 	logicalID     uint64
+	// requests counts what may have taken a transaction on the connection.
+	requests uint64
 }
 
 var _ limits.Registers = (*tcpRegisterAccess)(nil)
@@ -78,6 +80,7 @@ func (a *tcpRegisterAccess) acquire(ctx context.Context) error {
 		<-a.run
 		return err
 	}
+	a.requests++
 	return nil
 }
 
@@ -127,17 +130,33 @@ func (a *tcpRegisterAccess) ReadHolding(ctx context.Context, unit byte, offset, 
 	return view.Record().Words, nil
 }
 
-// read runs one request. A timeout of zero gives the read all the time of ctx,
-// so the matching reply counts until ctx ends, also after a wait for the pacing.
+// read runs one request. The timeout begins after the wait for the pacing.
 func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.ReadRegistersRequest, cycle uint64, timeout time.Duration) (modbusreg.LogicalViewSnapshot, error) {
-	whole := timeout == 0
-	if whole {
-		timeout = modbussession.SessionTimeout(ctx)
-	}
 	if err := a.acquire(ctx); err != nil {
 		return modbusreg.LogicalViewSnapshot{}, err
 	}
 	defer a.release()
+	return a.readAcquired(ctx, unit, req, cycle, timeout)
+}
+
+// readUntil runs one request whose own deadline is end, the wait for the pacing
+// included. The matching reply counts until then. ctx is that of the caller and
+// ends the read with its own reason.
+func (a *tcpRegisterAccess) readUntil(ctx context.Context, unit byte, req modbus.ReadRegistersRequest, end time.Time) (modbusreg.LogicalViewSnapshot, error) {
+	waiting, cancel := context.WithDeadline(ctx, end)
+	defer cancel()
+	if err := a.acquire(waiting); err != nil {
+		return modbusreg.LogicalViewSnapshot{}, err
+	}
+	defer a.release()
+	timeout := time.Until(end)
+	if timeout <= 0 {
+		return modbusreg.LogicalViewSnapshot{}, context.DeadlineExceeded
+	}
+	return a.readAcquired(ctx, unit, req, 0, timeout)
+}
+
+func (a *tcpRegisterAccess) readAcquired(ctx context.Context, unit byte, req modbus.ReadRegistersRequest, cycle uint64, timeout time.Duration) (modbusreg.LogicalViewSnapshot, error) {
 	if a.isFenced() {
 		return modbusreg.LogicalViewSnapshot{}, errors.New("the Modbus TCP instance is fenced")
 	}
@@ -162,26 +181,11 @@ func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.Read
 	if _, err := a.endpoint.Write(ctx, dispatch); err != nil {
 		return modbusreg.LogicalViewSnapshot{}, err
 	}
-	var conflictEnd time.Time
-	if whole {
-		conflictEnd = conflictDeadline(ctx)
-	}
-	batch, err := a.awaitReply(ctx, handle, unit, req.Function(), conflictEnd)
+	batch, err := a.awaitReply(ctx, handle, unit, req.Function())
 	if err != nil {
 		return modbusreg.LogicalViewSnapshot{}, err
 	}
 	return tcpLogicalView(batch, a.logicalID, req.Quantity())
-}
-
-// conflictDeadline is the time just before the end of ctx at which a read that has
-// all the time of ctx stops waiting behind a reply of another unit, so that its
-// caller still learns of the conflict. It is zero for a ctx without an end.
-func conflictDeadline(ctx context.Context) time.Time {
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		return time.Time{}
-	}
-	return deadline.Add(-min(conflictReturn, time.Until(deadline)/10))
 }
 
 // awaitReply waits for the reply to the one request in flight. The transport
@@ -190,16 +194,14 @@ func conflictDeadline(ctx context.Context) time.Time {
 // answered this request for another unit states why, unless ctx ended before the
 // wait did: the matching reply could still have come. An error beside the view is
 // that of another frame, such as a malformed late reply to an earlier request.
-// A conflictEnd that is not zero ends the wait once such a conflict was seen.
-func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPRequestHandle, unit byte, function modbus.FunctionCode, conflictEnd time.Time) (modbus.TCPReadBatch, error) {
+func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPRequestHandle, unit byte, function modbus.FunctionCode) (modbus.TCPReadBatch, error) {
 	var conflict *unitConflictError
-	var end time.Time
 	for {
-		batch, err := a.readUntilDeadline(ctx, handle, end)
+		batch, err := a.readUntilDeadline(ctx, handle)
 		for _, response := range batch.Responses {
 			frame := response.DiagnosticProvenance()
-			if conflict == nil && answersForAnotherUnit(frame, a.connection.ConnectionID(), a.connection.Generation(), unit, function) {
-				conflict, end = &unitConflictError{frame: frame}, conflictEnd
+			if conflict == nil && a.firstTransactions() && answersForAnotherUnit(frame, a.connection.ConnectionID(), a.connection.Generation(), unit, function) {
+				conflict = &unitConflictError{frame: frame}
 			}
 		}
 		if len(batch.Views) != 0 {
@@ -247,14 +249,11 @@ func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPReq
 // readUntilDeadline examines the next frames within the deadline of the request.
 // Past it, the transport would abandon the request and keep reading for the late
 // reply until its longer response deadline. An ended context lets it abandon the
-// request and return at once. An end that is not zero can end the wait earlier.
-func (a *tcpRegisterAccess) readUntilDeadline(ctx context.Context, handle modbus.TCPRequestHandle, end time.Time) (modbus.TCPReadBatch, error) {
+// request and return at once.
+func (a *tcpRegisterAccess) readUntilDeadline(ctx context.Context, handle modbus.TCPRequestHandle) (modbus.TCPReadBatch, error) {
 	remaining := handle.DeadlineOffset() - a.clock.Now()
 	if remaining > 0 {
 		remaining += replyGrace
-	}
-	if !end.IsZero() {
-		remaining = min(remaining, time.Until(end))
 	}
 	ctx, cancel := context.WithTimeout(ctx, remaining)
 	defer cancel()
@@ -291,6 +290,12 @@ func exceptionReply(err error) *modbus.ProtocolError {
 	}
 	return nil
 }
+
+// firstTransactions reports that no request of this connection had the
+// transaction identifier of an earlier one. After that, a delayed duplicate of an
+// old reply can carry the transaction of the read in flight. The transport calls
+// both active and does not state the earlier use, so neither proves a conflict.
+func (a *tcpRegisterAccess) firstTransactions() bool { return a.requests <= tcpTransactions }
 
 // answersForAnotherUnit reports that a dropped frame carries the transaction of
 // the request in flight on this connection generation, answers its function and
@@ -375,7 +380,7 @@ func (a *tcpRegisterAccess) reconnect(ctx context.Context, dialTimeout time.Dura
 	if err != nil {
 		return err
 	}
-	a.connection, a.dialedAt = connection, time.Now()
+	a.connection, a.dialedAt, a.requests = connection, time.Now(), 0
 	a.lastRequest = modbus.TCPRequestHandle{}
 	return nil
 }

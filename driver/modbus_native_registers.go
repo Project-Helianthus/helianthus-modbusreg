@@ -170,11 +170,12 @@ func (a *tcpRegisterAccess) registerRead(calls *nativeCalls, registry semdriver.
 			return nil, err
 		}
 		return calls.run(ctx, func(ctx context.Context) ([]byte, error) {
-			ctx, cancel := context.WithTimeout(ctx, registerReadTimeout)
-			defer cancel()
-			view, err := a.readConnected(ctx, unit, request, dialTimeout)
+			end := time.Now().Add(registerReadTimeout)
+			view, err := a.readConnected(ctx, unit, request, dialTimeout, end)
 			if err != nil {
-				return nil, withoutEndpoint(ctx, err)
+				ended, cancel := context.WithDeadline(ctx, end)
+				defer cancel()
+				return nil, withoutEndpoint(ended, err)
 			}
 			return json.Marshal(newRegisterReadResult(view.Record()))
 		})
@@ -184,15 +185,19 @@ func (a *tcpRegisterAccess) registerRead(calls *nativeCalls, registry semdriver.
 // readConnected reads on the connection of the instance. The endpoint learns
 // of a closed idle connection from the read that fails on it, so a read that
 // loses the connection runs once more on the next one. A read that another unit
-// answered has its reason and is not repeated.
-func (a *tcpRegisterAccess) readConnected(ctx context.Context, unit byte, request modbus.ReadRegistersRequest, dialTimeout time.Duration) (modbusreg.LogicalViewSnapshot, error) {
+// answered has its reason and is not repeated. The call has until end, which is
+// apart from the deadline of its caller: a read that reaches end can still state
+// what answered it, and a caller that gives up gets its own reason.
+func (a *tcpRegisterAccess) readConnected(ctx context.Context, unit byte, request modbus.ReadRegistersRequest, dialTimeout time.Duration, end time.Time) (modbusreg.LogicalViewSnapshot, error) {
+	connecting, cancel := context.WithDeadline(ctx, end)
+	defer cancel()
 	for attempt := 0; ; attempt++ {
-		if err := a.reconnect(ctx, dialTimeout); err != nil {
+		if err := a.reconnect(connecting, dialTimeout); err != nil {
 			return modbusreg.LogicalViewSnapshot{}, err
 		}
-		view, err := a.read(ctx, unit, request, 0, 0)
+		view, err := a.readUntil(ctx, unit, request, end)
 		var conflict *unitConflictError
-		if err == nil || errors.As(err, &conflict) || attempt > 0 || ctx.Err() != nil || !a.endpoint.Snapshot().ReconnectRequired {
+		if err == nil || errors.As(err, &conflict) || attempt > 0 || connecting.Err() != nil || !a.endpoint.Snapshot().ReconnectRequired {
 			return view, err
 		}
 	}

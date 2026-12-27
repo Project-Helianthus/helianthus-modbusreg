@@ -142,7 +142,7 @@ func TestTCPReadKeepsTheDeadlineOfItsCaller(t *testing.T) {
 }
 
 // The wait for the pacing of the connection counts against the time of a
-// register read, so the read still ends inside it and names the conflict. A
+// register read, so the read ends with that time and names the conflict. A
 // matching reply counts for as long as the time of the call lasts.
 func TestReadConnectedNamesAConflictAfterThePacing(t *testing.T) {
 	const settle, late = 800 * time.Millisecond, 375 * time.Millisecond
@@ -176,9 +176,9 @@ func TestReadConnectedNamesAConflictAfterThePacing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(managedStepContext(t), tc.call)
-			defer cancel()
-			view, err := access.readConnected(ctx, 1, request, resolved.tcp.DialTimeout)
+			ctx := managedStepContext(t)
+			end := time.Now().Add(tc.call)
+			view, err := access.readConnected(ctx, 1, request, resolved.tcp.DialTimeout, end)
 			if !tc.conflict {
 				if err != nil || !slices.Equal(view.Record().Words, []uint16{0x5375, 0x6e53}) {
 					t.Fatalf("read ended with %v, want the matching reply", err)
@@ -187,13 +187,16 @@ func TestReadConnectedNamesAConflictAfterThePacing(t *testing.T) {
 			}
 			var conflict *unitConflictError
 			if !errors.As(err, &conflict) || ctx.Err() != nil {
-				t.Fatalf("read ended with %v, want the conflict inside the time of the call", err)
+				t.Fatalf("read ended with %v, want the conflict inside the time of the caller", err)
+			}
+			if time.Now().Before(end) {
+				t.Fatalf("the conflict ended the read %s early", time.Until(end))
 			}
 			if waiting := access.endpoint.Snapshot().Resources.WaitingResponses; waiting != 0 {
 				t.Fatalf("%d requests stay in flight", waiting)
 			}
 			peer.set(1, nil)
-			if _, err := access.readConnected(managedStepContext(t), 1, request, resolved.tcp.DialTimeout); err != nil {
+			if _, err := access.readConnected(managedStepContext(t), 1, request, resolved.tcp.DialTimeout, time.Now().Add(registerReadTimeout)); err != nil {
 				t.Fatalf("the next register read: %v", err)
 			}
 		})
@@ -216,10 +219,78 @@ func TestReadConnectedUsesAMatchingReplyNearTheEndOfTheCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(managedStepContext(t), settle+rest)
-	defer cancel()
-	view, err := access.readConnected(ctx, 1, request, resolved.tcp.DialTimeout)
+	view, err := access.readConnected(managedStepContext(t), 1, request, resolved.tcp.DialTimeout, time.Now().Add(settle+rest))
 	if err != nil || !slices.Equal(view.Record().Words, []uint16{0x5375, 0x6e53}) {
 		t.Fatalf("read ended with %v, want the matching reply", err)
+	}
+}
+
+// A reply of another unit does not shorten the read. The matching reply counts
+// in the last milliseconds before the deadline. A busy machine can deliver one
+// reply too late, so one of a few attempts has to arrive in time.
+func TestReadConnectedUsesAMatchingReplyAtTheDeadline(t *testing.T) {
+	const limit, before = 400 * time.Millisecond, 6 * time.Millisecond
+	request, err := modbus.NewReadRegistersRequest(modbus.FunctionReadHoldingRegisters, sunSpecBase, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		peer := startAdmissionPeer(t, map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500)})
+		peer.setPause(limit - before)
+		peer.set(1, sendFrames(func(correct []byte) [][]byte {
+			return [][]byte{readdressed(correct, 0, 2, byte(modbus.FunctionReadHoldingRegisters)), correct}
+		}))
+		access, resolved := openAdmissionAccess(t, peer)
+		view, err := access.readConnected(managedStepContext(t), 1, request, resolved.tcp.DialTimeout, time.Now().Add(limit))
+		if err != nil {
+			t.Logf("no matching reply in time: %v", err)
+			continue
+		}
+		if !slices.Equal(view.Record().Words, []uint16{0x5375, 0x6e53}) {
+			t.Fatalf("read %x, want the matching reply", view.Record().Words)
+		}
+		return
+	}
+	t.Fatal("no matching reply before the deadline was used")
+}
+
+// A caller that gives up during a register read gets its own reason, also behind
+// a reply of another unit. The read had time left for the matching reply.
+func TestReadConnectedKeepsTheEndOfItsCaller(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		open func(context.Context) (context.Context, context.CancelFunc)
+		want error
+	}{
+		{"canceled", func(ctx context.Context) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(ctx)
+			time.AfterFunc(300*time.Millisecond, cancel)
+			return ctx, cancel
+		}, context.Canceled},
+		{"deadline", func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return context.WithTimeout(ctx, 300*time.Millisecond)
+		}, context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			peer := startAdmissionPeer(t, map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500)})
+			peer.set(1, fromUnitTwo)
+			access, resolved := openAdmissionAccess(t, peer)
+			request, err := modbus.NewReadRegistersRequest(modbus.FunctionReadHoldingRegisters, sunSpecBase, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := tc.open(managedStepContext(t))
+			defer cancel()
+			end := time.Now().Add(20 * time.Second)
+			_, err = access.readConnected(ctx, 1, request, resolved.tcp.DialTimeout, end)
+			var conflict *unitConflictError
+			if !errors.Is(err, tc.want) || errors.As(err, &conflict) || !time.Now().Before(end) {
+				t.Fatalf("read ended with %v, want %v", err, tc.want)
+			}
+			if stated := withoutEndpoint(ctx, err); !errors.Is(stated, tc.want) || strings.Contains(stated.Error(), causeUnitTwo) {
+				t.Fatalf("register read states %v, want %v", stated, tc.want)
+			}
+		})
 	}
 }

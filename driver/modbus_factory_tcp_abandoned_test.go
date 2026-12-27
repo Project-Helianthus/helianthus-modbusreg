@@ -3,6 +3,7 @@ package driver
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -115,5 +116,74 @@ func TestHuaweiReadLeavesNoRequestForALaterConflict(t *testing.T) {
 				t.Fatalf("register read ended with %v, want a timeout", err)
 			}
 		})
+	}
+}
+
+// The transport numbers the requests of a connection with 16 bits. Once it gives
+// a completed number to a new read, it calls a delayed duplicate of the old reply
+// active, and does not state the earlier use. Such a frame proves no conflict. The
+// last read before that and a read on the next connection still name theirs.
+func TestTCPReadIgnoresADelayedDuplicateOfAReusedTransaction(t *testing.T) {
+	t.Parallel()
+	peer := startAdmissionPeer(t, map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500), 2: inverterImage(t, "synthetic-b", 1800)})
+	access, resolved := openAdmissionAccess(t, peer)
+	request, err := modbus.NewReadRegistersRequest(modbus.FunctionReadHoldingRegisters, sunSpecBase, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	var old []byte
+	peer.set(2, func(correct []byte) ([][]byte, bool) {
+		old = slices.Clone(correct)
+		return [][]byte{correct}, false
+	})
+	if _, err := access.read(ctx, 2, request, 0, 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	for sent := 1; sent < tcpTransactions-1; sent++ {
+		if _, err := access.read(ctx, 1, request, 0, 10*time.Second); err != nil {
+			t.Fatalf("read %d: %v", sent, err)
+		}
+	}
+	peer.set(1, fromUnitTwo)
+	var conflict *unitConflictError
+	if _, err := readAdmission(ctx, access, 300*time.Millisecond); !errors.As(err, &conflict) || conflict.frame.TransactionID != tcpTransactions-1 {
+		t.Fatalf("the last read with a new transaction ended with %v, want its conflict", err)
+	}
+
+	reused := make(chan bool, 1)
+	peer.set(1, func(correct []byte) ([][]byte, bool) {
+		reused <- slices.Equal(correct[:2], old[:2])
+		return [][]byte{old}, false
+	})
+	_, err = readAdmission(ctx, access, 300*time.Millisecond)
+	select {
+	case same := <-reused:
+		if !same {
+			t.Fatal("the read did not reuse the transaction of the first one")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the peer got no request: %v", err)
+	}
+	if errors.As(err, new(*unitConflictError)) || !isTimeout(err) {
+		t.Fatalf("read behind a delayed duplicate ended with %v, want a timeout", err)
+	}
+	peer.set(1, func(correct []byte) ([][]byte, bool) {
+		return [][]byte{readdressed(correct, 0, 2, byte(modbus.FunctionReadHoldingRegisters)), correct}, false
+	})
+	if words, err := readAdmission(ctx, access, 10*time.Second); err != nil || len(words) != 2 {
+		t.Fatalf("read %x, %v, want the matching reply", words, err)
+	}
+
+	if err := access.endpoint.CloseConnection(access.connection); err != nil {
+		t.Fatal(err)
+	}
+	if err := access.reconnect(ctx, resolved.tcp.DialTimeout); err != nil {
+		t.Fatal(err)
+	}
+	peer.set(1, fromUnitTwo)
+	if _, err := readAdmission(ctx, access, 300*time.Millisecond); !errors.As(err, &conflict) {
+		t.Fatalf("read on the next connection ended with %v, want its conflict", err)
 	}
 }
