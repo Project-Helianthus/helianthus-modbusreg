@@ -123,6 +123,8 @@ func (a *tcpRegisterAccess) ReadHolding(ctx context.Context, unit byte, offset, 
 	return view.Record().Words, nil
 }
 
+// read runs one request. A timeout of zero is the time that ctx leaves once the
+// request may be sent.
 func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.ReadRegistersRequest, cycle uint64, timeout time.Duration) (modbusreg.LogicalViewSnapshot, error) {
 	if err := a.acquire(ctx); err != nil {
 		return modbusreg.LogicalViewSnapshot{}, err
@@ -130,6 +132,9 @@ func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.Read
 	defer a.release()
 	if a.isFenced() {
 		return modbusreg.LogicalViewSnapshot{}, errors.New("the Modbus TCP instance is fenced")
+	}
+	if timeout == 0 {
+		timeout = modbussession.SessionTimeout(ctx)
 	}
 	a.logicalID++
 	if cycle == 0 {
@@ -162,7 +167,8 @@ func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.Read
 // awaitReply waits for the reply to the one request in flight. The transport
 // drops a frame that matches no request and keeps the request waiting, so a
 // matching reply behind such a frame still counts. Without one, a frame that
-// answered this request for another unit states why. An error beside the view is
+// answered this request for another unit states why, unless ctx ended before the
+// wait did: the matching reply could still have come. An error beside the view is
 // that of another frame, such as a malformed late reply to an earlier request.
 func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPRequestHandle, unit byte, function modbus.FunctionCode) (modbus.TCPReadBatch, error) {
 	var conflict *unitConflictError
@@ -189,6 +195,14 @@ func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPReq
 			// The wait ended while the transport examined the last frame.
 			err = context.DeadlineExceeded
 		}
+		if abandonedRequestsFull(err) {
+			// The transport reports only that it could not keep the request.
+			ended := ctx.Err()
+			if ended == nil {
+				ended = context.DeadlineExceeded
+			}
+			err = errors.Join(ended, err)
+		}
 		if waiting {
 			// A request left in flight would make a later frame ambiguous.
 			_ = a.endpoint.Cancel(handle)
@@ -197,7 +211,7 @@ func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPReq
 			// A malformed late reply in the same batch is not the answer.
 			return modbus.TCPReadBatch{}, exception
 		}
-		if conflict != nil && endedWithoutReply(err) {
+		if conflict != nil && ctx.Err() == nil && endedWithoutReply(err) {
 			conflict.err = err
 			return modbus.TCPReadBatch{}, conflict
 		}
@@ -217,6 +231,14 @@ func (a *tcpRegisterAccess) readUntilDeadline(ctx context.Context, handle modbus
 	ctx, cancel := context.WithTimeout(ctx, remaining)
 	defer cancel()
 	return a.endpoint.Read(ctx, a.connection)
+}
+
+// abandonedRequestsFull reports that a request passed its deadline while the
+// transport held as many abandoned requests as it can. It then closes the
+// connection, and its error need not name the deadline.
+func abandonedRequestsFull(err error) bool {
+	var protocol *modbus.ProtocolError
+	return errors.As(err, &protocol) && protocol.Kind == modbus.ErrorInvalidRange && protocol.Field == "tombstones"
 }
 
 func isMalformedReply(response modbus.WireResponse) bool {

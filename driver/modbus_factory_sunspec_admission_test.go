@@ -334,6 +334,32 @@ func TestSunSpecStartCanceledDuringAConflictClosesTheConnection(t *testing.T) {
 	peer.awaitClosed(t)
 }
 
+// A start whose own deadline passes during the wait for the requested unit times
+// out. It does not report a conflict, because the matching reply could still come.
+func TestSunSpecStartDeadlineDuringAConflictIsATimeout(t *testing.T) {
+	peer := startAdmissionPeer(t, map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500)})
+	peer.set(1, fromUnitTwo)
+	instance := constructDefault(t, new(Factory), admissionConfig(t, "solar-east", peer, `"units":[1],`, time.Hour))
+	ctx, cancel := context.WithTimeout(managedStepContext(t), time.Second)
+	defer cancel()
+	err := instance.Start(ctx, newAdmissionSession())
+	var conflict *unitConflictError
+	var failure *StartFailure
+	if errors.As(err, &conflict) || !errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &failure) {
+		t.Fatalf("start = %v, want the deadline of the caller", err)
+	}
+	if detail := failure.FailureDetail(); detail.Class != semdriver.FailureTimeout || detail.Cause != causeNoAnswer {
+		t.Fatalf("failure = %+v, want a timeout", detail)
+	}
+	if peer.seen() != 1 {
+		t.Fatalf("the peer saw %d requests, want one", peer.seen())
+	}
+	if report := instance.Stop(managedStepContext(t)); !report.Confirmed || report.Err != nil {
+		t.Fatalf("stop: %+v", report)
+	}
+	peer.awaitClosed(t)
+}
+
 // A unit whose replies start to come from another unit keeps its values and
 // states why. The other unit of the connection keeps publishing, and a register
 // read on request names the same conflict.

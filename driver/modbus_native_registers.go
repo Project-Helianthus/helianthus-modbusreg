@@ -13,7 +13,6 @@ import (
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
-	modbussession "github.com/Project-Helianthus/helianthus-modbus/session"
 	modbusreg "github.com/Project-Helianthus/helianthus-modbusreg"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
@@ -191,7 +190,7 @@ func (a *tcpRegisterAccess) readConnected(ctx context.Context, unit byte, reques
 		if err := a.reconnect(ctx, dialTimeout); err != nil {
 			return modbusreg.LogicalViewSnapshot{}, err
 		}
-		view, err := a.read(ctx, unit, request, 0, modbussession.SessionTimeout(ctx))
+		view, err := a.read(ctx, unit, request, 0, 0)
 		var conflict *unitConflictError
 		if err == nil || errors.As(err, &conflict) || attempt > 0 || ctx.Err() != nil || !a.endpoint.Snapshot().ReconnectRequired {
 			return view, err

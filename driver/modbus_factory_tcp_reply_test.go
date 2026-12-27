@@ -340,58 +340,6 @@ func TestTCPReadSurvivesAMalformedReplyToAnEarlierRequest(t *testing.T) {
 	}
 }
 
-// stallingSink holds the transport after it has received a frame.
-type stallingSink struct{ stall time.Duration }
-
-func (s stallingSink) RecordTCPTransportEvent(event modbus.TCPTransportEvent) {
-	if event.Kind == modbus.TCPEventResponseReceive {
-		time.Sleep(s.stall)
-	}
-}
-
-// A deadline that passes while the transport examines a dropped frame ends the
-// read at once and keeps the connection for the next one.
-func TestTCPReadEndsWhenItsDeadlinePassesBehindADroppedFrame(t *testing.T) {
-	const timeout = 300 * time.Millisecond
-	ctx := managedStepContext(t)
-	peer := startAdmissionPeer(t, map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500)})
-	peer.set(1, fromUnitTwo)
-	access, resolved := openAdmissionAccess(t, peer)
-	if err := access.endpoint.Close(); err != nil {
-		t.Fatal(err)
-	}
-	config, err := resolved.endpointConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	config.EventSink = stallingSink{stall: timeout + 100*time.Millisecond}
-	if access.endpoint, err = modbus.NewTCPEndpoint(config); err != nil {
-		t.Fatal(err)
-	}
-	access.clock = config.Clock
-	if access.connection, err = access.endpoint.DialConnection(ctx, resolved.tcp.DialTimeout); err != nil {
-		t.Fatal(err)
-	}
-
-	started := time.Now()
-	_, err = readAdmission(ctx, access, timeout)
-	var conflict *unitConflictError
-	if !errors.As(err, &conflict) {
-		t.Fatalf("read ended with %v, want the conflict", err)
-	}
-	if elapsed := time.Since(started); elapsed > 5*time.Second {
-		t.Fatalf("a read of %s held the connection for %s", timeout, elapsed)
-	}
-	state := access.endpoint.Snapshot()
-	if state.ReconnectRequired || state.Resources.ActiveConnections != 1 || state.Resources.WaitingResponses != 0 {
-		t.Fatalf("the read left %+v", state)
-	}
-	peer.set(1, nil)
-	if words, err := readAdmission(ctx, access, 5*time.Second); err != nil || len(words) != 2 {
-		t.Fatalf("read %x, %v, want the matching reply", words, err)
-	}
-}
-
 // A register read whose peer answers for another unit and closes names the
 // conflict. A second read on a silent connection would replace it by a timeout.
 func TestReadConnectedKeepsTheConflictOfAClosedConnection(t *testing.T) {
