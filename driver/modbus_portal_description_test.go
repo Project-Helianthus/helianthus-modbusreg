@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -115,6 +116,100 @@ func TestPortalContributionStatesThePageOfEachPlannedFamily(t *testing.T) {
 		if got, err := factory.PortalContribution(key); err == nil {
 			t.Errorf("key %q gave %s", key, got)
 		}
+	}
+}
+
+// admitPortalDiagnostics resolves the native contract of a page and each member it names, as a host does
+// before it admits the page. It returns what the declaration does not hold.
+func admitPortalDiagnostics(factory *Factory, description portalContribution) []string {
+	contract := description.Contributor.NativeContract
+	reply, declared := factory.NativeReply(semdriver.DriverKind(contract.Owner), semdriver.SchemaRef(contract.Contract), contract.Version)
+	if !declared {
+		return []string{"contract"}
+	}
+	var refused []string
+	for _, diagnostic := range description.Diagnostics {
+		if _, found := reply.Member(diagnostic.MemberID); !found || diagnostic.Kind != "field" {
+			refused = append(refused, diagnostic.MemberID)
+		}
+	}
+	return refused
+}
+
+// The factory plans and constructs an instance of each Huawei family against a listening peer. The peer
+// sees no connection while the page is admitted.
+func TestHuaweiPageIsAdmittedAgainstTheDeclaredReplyWithoutAConnection(t *testing.T) {
+	want := map[string]string{
+		"family": "string", "qualified": "boolean", "disposition": "string", "children.unit": "integer",
+		"children.family": "string", "children.evidence": "string", "children.reason": "string",
+		"children.refusal": "string", "children.resource": "string", "published_resources": "array", "loss": "array",
+	}
+	for _, family := range []string{familySmartLogger, familySDongle, familyEMMA} {
+		t.Run(family, func(t *testing.T) {
+			peer := startNativePeer(t, nil)
+			config := nativeHuaweiConfig(t, peer, time.Hour)
+			config.Options = bytes.Replace(config.Options, []byte(familySmartLogger), []byte(family), 1)
+			factory := new(Factory)
+			plans, err := factory.Plan(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := factory.Construct(context.Background(), plans[0]); err != nil {
+				t.Fatal(err)
+			}
+			description := decodePortalContribution(t, factory, "logger-east")
+			if refused := admitPortalDiagnostics(factory, description); len(refused) != 0 {
+				t.Fatalf("the declaration refuses %v", refused)
+			}
+			got := map[string]string{}
+			for _, diagnostic := range description.Diagnostics {
+				member, _ := huaweiStatusReply().Member(diagnostic.MemberID)
+				got[diagnostic.MemberID] = member.Type
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("the page names %v, want %v", got, want)
+			}
+			for index := range description.Diagnostics {
+				changed := decodePortalContribution(t, factory, "logger-east")
+				changed.Diagnostics[index].MemberID += "_absent"
+				if refused := admitPortalDiagnostics(factory, changed); len(refused) != 1 {
+					t.Errorf("an unknown member at %d gave %v", index, refused)
+				}
+			}
+			for _, change := range []func(*portalNativeContract){
+				func(c *portalNativeContract) { c.Owner = "other" },
+				func(c *portalNativeContract) { c.Contract = "modbus.sunspec.instance_status/v1" },
+				func(c *portalNativeContract) { c.Version = "2.0.0" },
+			} {
+				changed := decodePortalContribution(t, factory, "logger-east")
+				change(&changed.Contributor.NativeContract)
+				if refused := admitPortalDiagnostics(factory, changed); !slices.Equal(refused, []string{"contract"}) {
+					t.Errorf("the contract %+v gave %v", changed.Contributor.NativeContract, refused)
+				}
+			}
+			peer.mu.Lock()
+			defer peer.mu.Unlock()
+			if peer.connections != 0 || len(peer.requests) != 0 {
+				t.Fatalf("admission opened %d connections and sent %d requests", peer.connections, len(peer.requests))
+			}
+		})
+	}
+}
+
+// The page takes its contract and its members from the declaration: without one of them there is no page.
+func TestHuaweiPageNeedsEveryMemberItNamesDeclared(t *testing.T) {
+	for _, item := range portalHuaweiDiagnostics {
+		reply := huaweiStatusReply()
+		reply.Members = slices.DeleteFunc(reply.Members, func(member NativeReplyMember) bool { return member.Path == item.member })
+		if page, err := portalHuaweiContribution("logger-east", reply); err == nil {
+			t.Errorf("a reply without %s gave %s", item.member, page)
+		}
+	}
+	reply := huaweiStatusReply()
+	reply.Schema, reply.Version = "other/v1", "3.0.0"
+	page, err := portalHuaweiContribution("logger-east", reply)
+	if err != nil || !bytes.Contains(page, []byte(`"contract":"other/v1","version":"3.0.0"`)) {
+		t.Fatalf("the page does not state the declared contract: %v %s", err, page)
 	}
 }
 

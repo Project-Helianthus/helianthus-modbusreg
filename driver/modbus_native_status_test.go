@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -205,6 +206,213 @@ func TestReadInstanceStatusSendsNoRequest(t *testing.T) {
 	readHuaweiStatus(t, host)
 	if got := peer.count(); got != before {
 		t.Fatalf("the status sent %d requests", got-before)
+	}
+}
+
+// huaweiStatusReply states the reply contract by hand, apart from the type that produces the reply.
+func huaweiStatusReply() NativeReply {
+	return NativeReply{Owner: "modbusreg", Method: "read-instance-status", Schema: "modbus.huawei.instance_status/v1", Version: "1.0.0",
+		Members: []NativeReplyMember{
+			{Path: "family", Type: "string"},
+			{Path: "disposition", Type: "string"},
+			{Path: "qualified", Type: "boolean"},
+			{Path: "failure", Type: "string", Optional: true},
+			{Path: "cycle", Type: "integer"},
+			{Path: "completed_at", Type: "string"},
+			{Path: "children", Type: "array", Items: "object"},
+			{Path: "children.unit", Type: "integer"},
+			{Path: "children.family", Type: "string"},
+			{Path: "children.profile", Type: "string"},
+			{Path: "children.evidence", Type: "string"},
+			{Path: "children.reason", Type: "string"},
+			{Path: "children.resource", Type: "string", Optional: true},
+			{Path: "children.identity_link_state", Type: "string", Optional: true},
+			{Path: "children.binding_incarnations", Type: "integer", Optional: true},
+			{Path: "children.refusal", Type: "string", Optional: true},
+			{Path: "published_resources", Type: "array", Items: "string"},
+			{Path: "loss", Type: "array", Items: "string"},
+		}}
+}
+
+func jsonReplyType(value any) string {
+	switch typed := value.(type) {
+	case string:
+		return "string"
+	case bool:
+		return "boolean"
+	case float64:
+		if typed == float64(int64(typed)) {
+			return "integer"
+		}
+	case []any:
+		return "array"
+	case map[string]any:
+		return "object"
+	}
+	return fmt.Sprintf("%T", value)
+}
+
+// nativeReplyMismatches compares one object of a decoded reply with the declaration and adds each path it
+// holds to seen.
+func nativeReplyMismatches(reply NativeReply, prefix string, object map[string]any, seen map[string]bool) []string {
+	var wrong []string
+	for name, value := range object {
+		path := prefix + name
+		seen[path] = true
+		member, declared := reply.Member(path)
+		if !declared {
+			wrong = append(wrong, "undeclared "+path)
+			continue
+		}
+		if got := jsonReplyType(value); got != member.Type {
+			wrong = append(wrong, "type "+path)
+			continue
+		}
+		items, _ := value.([]any)
+		for _, item := range items {
+			if jsonReplyType(item) != member.Items {
+				wrong = append(wrong, "items "+path)
+			} else if element, ok := item.(map[string]any); ok {
+				wrong = append(wrong, nativeReplyMismatches(reply, path+".", element, seen)...)
+			}
+		}
+	}
+	for _, member := range reply.Members {
+		name, inside := strings.CutPrefix(member.Path, prefix)
+		if _, held := object[name]; inside && !strings.Contains(name, ".") && !held && !member.Optional {
+			wrong = append(wrong, "absent "+member.Path)
+		}
+	}
+	return wrong
+}
+
+func TestNativeReplyDeclaresTheHuaweiStatusBeforeAnyPlan(t *testing.T) {
+	want := huaweiStatusReply()
+	factory := new(Factory)
+	got, declared := factory.NativeReply(want.Owner, want.Schema, want.Version)
+	if !declared || !reflect.DeepEqual(got, want) {
+		t.Fatalf("declared %v\n got %+v\nwant %+v", declared, got, want)
+	}
+	for _, member := range want.Members {
+		if found, ok := got.Member(member.Path); !ok || found != member {
+			t.Errorf("member %s = %+v, %v", member.Path, found, ok)
+		}
+	}
+	for _, path := range []string{"", "absent", "unit", "children.", "children.absent", "children.unit.absent", "Family", "read-instance-status"} {
+		if found, ok := got.Member(path); ok {
+			t.Errorf("the unknown member %q is declared as %+v", path, found)
+		}
+	}
+	// Each case changes one part of the contract.
+	for _, tc := range []struct {
+		owner   semdriver.DriverKind
+		schema  semdriver.SchemaRef
+		version string
+	}{
+		{"other", want.Schema, want.Version},
+		{want.Owner, want.Schema, "2.0.0"},
+		{want.Owner, want.Schema, ""},
+		{want.Owner, "", want.Version},
+		{want.Owner, "modbus.sunspec.instance_status/v1", want.Version},
+		{want.Owner, "modbus.registers.read/v1", want.Version},
+		{want.Owner, "read-instance-status", want.Version},
+	} {
+		if reply, ok := factory.NativeReply(tc.owner, tc.schema, tc.version); ok {
+			t.Errorf("the contract %+v has the reply %+v", tc, reply)
+		}
+	}
+	// A caller that changes its copy changes no later answer.
+	got.Members[0].Path = "renamed"
+	if again, _ := factory.NativeReply(want.Owner, want.Schema, want.Version); !reflect.DeepEqual(again, want) {
+		t.Fatalf("a changed copy changed the declaration to %+v", again)
+	}
+}
+
+// The replies run from no child through a published, a refused and a returning child to a failed refresh,
+// so that every optional member is absent once and present once.
+func TestNativeReplyHoldsForEveryStateOfAStartedInstance(t *testing.T) {
+	peer, provider := startNativePeer(t, nil), newReadingHuaweiProvider(t)
+	healthy := provider.cycle.Children[0]
+	provider.cycle.Children = nil
+	host := openNativeTestHost(t, t.TempDir(), nativeHuaweiConfig(t, peer, 200*time.Millisecond), func(instance semdriver.Instance) {
+		instance.(*huaweiInstance).provider = provider
+	})
+	want := huaweiStatusReply()
+	owner, schema := portalMethod(t, host, string(want.Method))
+	factory := new(Factory)
+	seen := map[string]bool{}
+	var replies []map[string]any
+	check := func(ok func(huaweiInstanceStatus) bool) {
+		t.Helper()
+		awaitHuaweiStatus(t, host, ok)
+		declared, found := factory.NativeReply(owner, semdriver.SchemaRef(schema), want.Version)
+		if !found || !reflect.DeepEqual(declared, want) {
+			t.Fatalf("the registered method has the declaration %+v, %v", declared, found)
+		}
+		raw, failure := host.invoke(t, string(declared.Method), `{}`)
+		if failure != "" {
+			t.Fatal(failure)
+		}
+		var reply map[string]any
+		if err := json.Unmarshal(raw, &reply); err != nil {
+			t.Fatal(err)
+		}
+		if wrong := nativeReplyMismatches(declared, "", reply, seen); len(wrong) != 0 {
+			t.Fatalf("the reply %s differs from its declaration: %v", raw, wrong)
+		}
+		replies = append(replies, reply)
+	}
+	check(func(status huaweiInstanceStatus) bool { return len(status.Children) == 0 })
+	if seen["children.unit"] || seen["failure"] {
+		t.Fatalf("a reply without a child holds %v", seen)
+	}
+	// Unit 2 was never published, so it has no resource.
+	provider.set(func(p *readingHuaweiProvider) {
+		p.cycle.Children = []huawei.ProviderChildObservation{healthy, {UnitID: 2, Evidence: huawei.ProviderEvidenceWithheld, Reason: huawei.ProviderReasonIdentityMismatch}}
+		p.cycle.Loss = []huawei.ProviderLoss{{Kind: huawei.ProviderLossMeter}}
+	})
+	check(func(status huaweiInstanceStatus) bool {
+		return len(status.Children) == 2 && status.Children[0].IdentityLinkState == semreg.LinkQualified && status.Children[1].Resource == ""
+	})
+	provider.set(func(p *readingHuaweiProvider) {
+		p.cycle.Children = []huawei.ProviderChildObservation{{UnitID: 1, Evidence: huawei.ProviderEvidenceWithheld, Reason: huawei.ProviderReasonIdentityMismatch}}
+	})
+	check(func(status huaweiInstanceStatus) bool {
+		return len(status.Children) == 1 && status.Children[0].IdentityLinkState == semreg.LinkWithdrawn
+	})
+	provider.set(func(p *readingHuaweiProvider) {
+		p.cycle.Outcome, p.cycle.Children = huawei.ProviderCycleIncomplete, []huawei.ProviderChildObservation{healthy}
+	})
+	check(func(status huaweiInstanceStatus) bool {
+		return len(status.Children) == 1 && status.Children[0].Refusal != ""
+	})
+	provider.set(func(p *readingHuaweiProvider) { p.fail = true })
+	check(func(status huaweiInstanceStatus) bool { return status.Failure != "" })
+
+	// A declaration that differs in one member from these replies is reported.
+	mismatched := func(change func(*NativeReplyMember), index int) bool {
+		changed := huaweiStatusReply()
+		change(&changed.Members[index])
+		return slices.ContainsFunc(replies, func(reply map[string]any) bool {
+			return len(nativeReplyMismatches(changed, "", reply, map[string]bool{})) != 0
+		})
+	}
+	for index, member := range want.Members {
+		if !seen[member.Path] {
+			t.Errorf("no reply held the declared member %s", member.Path)
+		}
+		if !mismatched(func(m *NativeReplyMember) { m.Path += "_absent" }, index) {
+			t.Errorf("a declaration without %s passed", member.Path)
+		}
+		if !mismatched(func(m *NativeReplyMember) { m.Type = "number" }, index) {
+			t.Errorf("a declaration with another type of %s passed", member.Path)
+		}
+		if member.Items != "" && !mismatched(func(m *NativeReplyMember) { m.Items = "number" }, index) {
+			t.Errorf("a declaration with other items of %s passed", member.Path)
+		}
+		if member.Optional && !mismatched(func(m *NativeReplyMember) { m.Optional = false }, index) {
+			t.Errorf("a declaration that requires %s passed", member.Path)
+		}
 	}
 }
 

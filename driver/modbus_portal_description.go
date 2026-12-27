@@ -3,6 +3,7 @@ package driver
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -111,7 +112,8 @@ var (
 	portalChargerPanel  = portalPanel{"portal.evse", "evse", "evse.limit.configured_current", "evse.service.evse", "evse.capability.read.evse", "unit.ampere", portalEVSEPack}
 )
 
-// portalHuaweiDiagnostics lists the members of the read-instance-status reply that the page shows.
+// portalHuaweiDiagnostics lists the members of the read-instance-status reply that the page shows, with
+// their labels. The declaration of the reply decides which members exist.
 var portalHuaweiDiagnostics = []struct{ id, member, label string }{
 	{"gateway_family", "family", "Gateway identity class"},
 	{"gateway_qualified", "qualified", "Gateway identified"},
@@ -144,7 +146,7 @@ func (f *Factory) PortalContribution(key semdriver.InstanceKey) ([]byte, error) 
 	case record.gen3 != nil:
 		return portalChargerPanel.contribution(key)
 	case record.tcp != nil: // The other planned TCP families are the Huawei endpoints.
-		return portalHuaweiContribution(key)
+		return portalHuaweiContribution(key, huaweiStatusMethod.reply())
 	}
 	return nil, errors.New("this Modbus instance has no Portal description")
 }
@@ -179,17 +181,21 @@ func (p portalPanel) contribution(key semdriver.InstanceKey) ([]byte, error) {
 	return json.Marshal(description)
 }
 
-// portalHuaweiContribution carries diagnostics only. The native contract is the reply of
-// read-instance-status, whose members the diagnostics name.
-func portalHuaweiContribution(key semdriver.InstanceKey) ([]byte, error) {
-	description := newPortalContribution(key, portalHuaweiContributionID, "modbus.huawei.instance_status/v1",
+// portalHuaweiContribution carries diagnostics only. The native contract is the declared reply of
+// read-instance-status, whose members the diagnostics name. A member that is not declared returns an error.
+func portalHuaweiContribution(key semdriver.InstanceKey, reply NativeReply) ([]byte, error) {
+	description := newPortalContribution(key, portalHuaweiContributionID, string(reply.Schema),
 		portalHuaweiGroup, "Instance", portalPVPack)
+	description.Contributor.NativeContract.Version = reply.Version
 	view := portalView{
 		ID: portalHuaweiContributionID + ".routing", Group: portalHuaweiGroup,
 		Label:    portalLabel{Key: portalHuaweiContributionID + ".routing", Default: "Routing"},
 		Renderer: "evidence_table", Slot: "native_diagnostics", FieldIDs: []string{}, DiagnosticIDs: []string{},
 	}
 	for order, item := range portalHuaweiDiagnostics {
+		if _, declared := reply.Member(item.member); !declared {
+			return nil, fmt.Errorf("the reply %s declares no member %s", reply.Schema, item.member)
+		}
 		description.Diagnostics = append(description.Diagnostics, portalDiagnostic{
 			ID: item.id, Group: portalHuaweiGroup, Label: portalLabel{Key: portalHuaweiContributionID + "." + item.id, Default: item.label},
 			MemberID: item.member, Kind: "field", Order: int32(order),
