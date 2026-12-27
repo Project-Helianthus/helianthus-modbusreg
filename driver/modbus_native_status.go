@@ -88,6 +88,9 @@ type huaweiInstanceStatus struct {
 	Loss               []string            `json:"loss"`
 }
 
+// huaweiStatusMethod is the method that serves huaweiInstanceStatus.
+var huaweiStatusMethod = retainedMethod[huaweiInstanceStatus]{local: "read-instance-status", schema: "modbus.huawei.instance_status/v1", version: "1.0.0"}
+
 func newHuaweiInstanceStatus(family string, cycle huawei.ProviderCycle, children huaweiPVChildren, failure string) huaweiInstanceStatus {
 	status := huaweiInstanceStatus{
 		Family: family, Disposition: string(cycle.Outcome), Qualified: cycle.Gateway.State == huawei.ProviderGatewayIdentified,
@@ -165,12 +168,12 @@ func (i *huaweiInstance) registerNativeMethods(registry semdriver.NativeRegistry
 	if err := i.access.registerRead(&i.calls, registry, i.config.tcp.DialTimeout); err != nil {
 		return err
 	}
-	return registerRetainedStatus(registry, "read-instance-status", "modbus.huawei.instance_status/v1", func(ctx context.Context) (any, error) {
+	return huaweiStatusMethod.register(registry, func(ctx context.Context) (huaweiInstanceStatus, error) {
 		cycle, children, failure := i.status.load()
 		status := newHuaweiInstanceStatus(i.config.options.Family, cycle, children, failure)
 		published, err := publishedHuaweiResources(ctx, out, children)
 		if err != nil {
-			return nil, err
+			return huaweiInstanceStatus{}, err
 		}
 		status.PublishedResources = published
 		return status, nil
