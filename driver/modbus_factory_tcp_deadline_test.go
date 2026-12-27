@@ -23,6 +23,13 @@ func (s stallingSink) RecordTCPTransportEvent(event modbus.TCPTransportEvent) {
 // and keeps at most the given number of abandoned requests.
 func openStallingAccess(t *testing.T, peer *admissionPeer, stall time.Duration, abandoned int) (*tcpRegisterAccess, resolvedTCP) {
 	t.Helper()
+	return openObservedAccess(t, peer, stallingSink{stall: stall}, abandoned)
+}
+
+// openObservedAccess opens a connection whose transport reports to sink and
+// keeps at most the given number of abandoned requests.
+func openObservedAccess(t *testing.T, peer *admissionPeer, sink modbus.TCPTransportEventSink, abandoned int) (*tcpRegisterAccess, resolvedTCP) {
+	t.Helper()
 	access, resolved := openAdmissionAccess(t, peer)
 	if err := access.endpoint.Close(); err != nil {
 		t.Fatal(err)
@@ -31,7 +38,7 @@ func openStallingAccess(t *testing.T, peer *admissionPeer, stall time.Duration, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	config.EventSink = stallingSink{stall: stall}
+	config.EventSink = sink
 	config.PoolLimits.Connection.MaxTombstones = abandoned
 	if access.endpoint, err = modbus.NewTCPEndpoint(config); err != nil {
 		t.Fatal(err)

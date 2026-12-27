@@ -285,15 +285,19 @@ func TestTCPReadLeavesNoRequestInFlight(t *testing.T) {
 	}
 }
 
+// malformedEarlierReply answers the request before the one in flight with a byte
+// count that disagrees with the registers that follow.
+func malformedEarlierReply(correct []byte) []byte {
+	frame := readdressed(correct, -1, 1, byte(modbus.FunctionReadHoldingRegisters))
+	frame[8]--
+	return frame
+}
+
 // A malformed late reply to an abandoned request is an error of that request.
 // The matching reply of the read in flight counts, whether both arrive together
 // or one after the other, and so does its Modbus exception.
 func TestTCPReadSurvivesAMalformedReplyToAnEarlierRequest(t *testing.T) {
-	malformed := func(correct []byte) []byte {
-		frame := readdressed(correct, -1, 1, byte(modbus.FunctionReadHoldingRegisters))
-		frame[8]-- // The byte count disagrees with the registers that follow.
-		return frame
-	}
+	malformed := malformedEarlierReply
 	for _, tc := range []struct {
 		name     string
 		frames   func(correct []byte) [][]byte

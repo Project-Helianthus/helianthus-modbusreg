@@ -184,9 +184,12 @@ func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPReq
 			return batch, nil
 		}
 		waiting := a.endpoint.Snapshot().Resources.WaitingResponses != 0
-		if waiting && ctx.Err() == nil && slices.ContainsFunc(batch.Responses, isMalformedReply) {
+		if waiting && slices.ContainsFunc(batch.Responses, isMalformedReply) {
 			// The request still waits, so the malformed reply is not its own.
-			continue
+			if ctx.Err() == nil {
+				continue
+			}
+			err = ctx.Err()
 		}
 		if err == nil {
 			if waiting {
