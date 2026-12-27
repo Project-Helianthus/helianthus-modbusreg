@@ -20,42 +20,77 @@ import (
 )
 
 type protocolIIOptions struct {
-	Family    string                    `json:"family"`
-	UnitID    byte                      `json:"unit_id"`
-	Identity  *protocolIIIdentityOption `json:"identity"`
-	Freshness semreg.FreshnessPolicy    `json:"freshness"`
-	Pacing    serialPacing              `json:"pacing"`
+	Family string `json:"family"`
+	UnitID byte   `json:"unit_id"`
+	// Identity stays encoded until the start of the instance, which alone may
+	// refuse it.
+	Identity  json.RawMessage        `json:"identity"`
+	Freshness semreg.FreshnessPolicy `json:"freshness"`
+	Pacing    serialPacing           `json:"pacing"`
 }
 
 // protocolIIIdentityOption is an FC03 identity observation that the host
-// already holds. The driver sends no request for it.
+// already holds. The driver sends no request for it. An observed word is a
+// pointer, so that a missing one is not read as zero.
 type protocolIIIdentityOption struct {
 	UnitID   byte                   `json:"unit_id"`
 	Function modbusreg.FunctionCode `json:"function"`
 	Profile  struct {
 		Schema          string    `json:"schema"`
 		Family          string    `json:"family"`
-		DeviceType      uint16    `json:"device_type"`
-		ModelBuild      [2]uint16 `json:"model_build"`
-		ProtocolVersion uint16    `json:"protocol_version"`
+		DeviceType      *uint16   `json:"device_type"`
+		ModelBuild      []*uint16 `json:"model_build"`
+		ProtocolVersion *uint16   `json:"protocol_version"`
 	} `json:"profile"`
 	Slices []struct {
-		Offset uint16   `json:"offset"`
-		Words  []uint16 `json:"words"`
+		Offset uint16    `json:"offset"`
+		Words  []*uint16 `json:"words"`
 	} `json:"slices"`
 }
 
-// observation returns the zero observation, which is no evidence, when the
-// options hold no identity.
-func (o *protocolIIIdentityOption) observation() (growatt.ProtocolIIIdentityObservation, error) {
-	if o == nil {
+// identityObservation returns the zero observation, which is no evidence, when
+// the options hold no identity.
+func (o protocolIIOptions) identityObservation() (growatt.ProtocolIIIdentityObservation, error) {
+	if len(o.Identity) == 0 {
 		return growatt.ProtocolIIIdentityObservation{}, nil
 	}
-	input := growatt.ProtocolIIIdentityInput{UnitID: o.UnitID, Function: o.Function, Profile: growatt.ProtocolIIIdentityProfile(o.Profile)}
-	for _, slice := range o.Slices {
-		input.Slices = append(input.Slices, growatt.ProtocolIIIdentitySlice(slice))
+	var option *protocolIIIdentityOption
+	if err := decodeOperand(o.Identity, &option); err != nil {
+		return growatt.ProtocolIIIdentityObservation{}, fmt.Errorf("protocol_ii.identity: %w", err)
+	}
+	if option == nil {
+		return growatt.ProtocolIIIdentityObservation{}, nil
+	}
+	profile := option.Profile
+	if len(profile.ModelBuild) != 2 {
+		return growatt.ProtocolIIIdentityObservation{}, errors.New("protocol_ii.identity: model_build is not two words")
+	}
+	tuple, err := observedWords(append([]*uint16{profile.DeviceType, profile.ProtocolVersion}, profile.ModelBuild...))
+	if err != nil {
+		return growatt.ProtocolIIIdentityObservation{}, err
+	}
+	input := growatt.ProtocolIIIdentityInput{UnitID: option.UnitID, Function: option.Function, Profile: growatt.ProtocolIIIdentityProfile{
+		Schema: profile.Schema, Family: profile.Family, DeviceType: tuple[0], ProtocolVersion: tuple[1], ModelBuild: [2]uint16(tuple[2:]),
+	}}
+	for _, slice := range option.Slices {
+		words, err := observedWords(slice.Words)
+		if err != nil {
+			return growatt.ProtocolIIIdentityObservation{}, err
+		}
+		input.Slices = append(input.Slices, growatt.ProtocolIIIdentitySlice{Offset: slice.Offset, Words: words})
 	}
 	return growatt.DecodeGrowattProtocolIIIdentity(input)
+}
+
+func observedWords(words []*uint16) ([]uint16, error) {
+	out := make([]uint16, len(words))
+	for index, word := range words {
+		if word == nil {
+			return nil, errors.New("protocol_ii.identity: an observed word is missing")
+		}
+		out[index] = *word
+	}
+	return out, nil
 }
 
 // admit resolves the configured selection against identity.
@@ -113,7 +148,7 @@ func (i *protocolIIInstance) Start(ctx context.Context, session semdriver.Sessio
 	if err != nil {
 		return err
 	}
-	if i.identity, err = i.config.options.Identity.observation(); err != nil {
+	if i.identity, err = i.config.options.identityObservation(); err != nil {
 		return rejectedConfiguration(err)
 	}
 	if i.applicability, err = i.config.options.admit(i.identity); err != nil {

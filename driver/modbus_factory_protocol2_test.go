@@ -322,14 +322,17 @@ func TestProtocolIIIdentityEvidenceDecidesAdmissionOfItsInstanceOnly(t *testing.
 	for _, test := range []struct {
 		name, identity    string
 		admitted, matched bool
+		refusal           string // The cause when the evidence is no observation.
 	}{
-		{"absent", "", true, false},
-		{"null", "null", true, false},
-		{"matching", protocolIITestIdentity, true, true},
-		{"contrary MAX", editedProtocolIIIdentity(t, `"family":"MID"`, `"family":"MAX"`), false, false},
-		{"contrary MAC", editedProtocolIIIdentity(t, `"family":"MID"`, `"family":"MAC"`), false, false},
-		{"other unit, same family", other, true, false},
-		{"other unit, other family", strings.Replace(other, `"family":"MID"`, `"family":"MAX"`, 1), true, false},
+		{"absent", "", true, false, ""},
+		{"null", "null", true, false, ""},
+		{"matching", protocolIITestIdentity, true, true, ""},
+		{"contrary MAX", editedProtocolIIIdentity(t, `"family":"MID"`, `"family":"MAX"`), false, false, ""},
+		{"contrary MAC", editedProtocolIIIdentity(t, `"family":"MID"`, `"family":"MAC"`), false, false, ""},
+		{"other unit, same family", other, true, false, ""},
+		{"other unit, other family", strings.Replace(other, `"family":"MID"`, `"family":"MAX"`, 1), true, false, ""},
+		{"function as text", editedProtocolIIIdentity(t, `"function":3`, `"function":"3"`), false, false, "invalid Modbus configuration object"},
+		{"unknown field", editedProtocolIIIdentity(t, `"unit_id":17`, `"unit_id":17,"source":"host"`), false, false, "invalid Modbus configuration object"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -366,8 +369,12 @@ func TestProtocolIIIdentityEvidenceDecidesAdmissionOfItsInstanceOnly(t *testing.
 				status := awaitStartStatus(t, managedStepContext(t), host.Runtime, protocolIIHostConfig("east", "MID", ""), func(status life.Status) bool {
 					return status.ObservedState == life.ObservedFailed
 				})
-				if err := host.starts["east"].err; !errors.Is(err, growatt.ErrGrowattNoAdmissibleProfile) ||
-					status.Reason != life.ReasonConfigInvalid || status.NextAttempt != 0 {
+				err := host.starts["east"].err
+				refused := errors.Is(err, growatt.ErrGrowattNoAdmissibleProfile)
+				if test.refusal != "" {
+					refused = err != nil && strings.Contains(err.Error(), test.refusal)
+				}
+				if !refused || status.Reason != life.ReasonConfigInvalid || status.NextAttempt != 0 {
 					t.Fatalf("start = %v, status = %s, next attempt %d", err, status.Reason, status.NextAttempt)
 				}
 				if payload := host.member(t, "east", "registers"); payload != nil {
@@ -399,7 +406,11 @@ func TestProtocolIIRefusesAnIdentityThatIsNoObservation(t *testing.T) {
 		"device type":      {`"device_type":4660`, `"device_type":4661`},
 		"first build word": {`"model_build":[19777,22577]`, `"model_build":[19778,22577]`},
 		"last build word":  {`"model_build":[19777,22577]`, `"model_build":[19777,22578]`},
+		"third build word": {`"model_build":[19777,22577]`, `"model_build":[19777,22577,1]`},
+		"one build word":   {`"model_build":[19777,22577]`, `"model_build":[19777]`},
 		"protocol version": {`"protocol_version":292`, `"protocol_version":293`},
+		"null word":        {`18007,11569,0,`, `18007,11569,null,`},
+		"no slice words":   {`"offset":43,"words":[4660]`, `"offset":43`},
 		"slice offset":     {`"offset":43`, `"offset":44`},
 		"slice width":      {`"words":[4660]`, `"words":[4660,0]`},
 		"missing slice":    {`,{"offset":88,"words":[292]}`, ``},
@@ -408,29 +419,58 @@ func TestProtocolIIRefusesAnIdentityThatIsNoObservation(t *testing.T) {
 		"family and unit":  {protocolIITestIdentity, `{"unit_id":17,"profile":{"family":"MID"}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			config := protocolIIHostConfig("east", "MID", editedProtocolIIIdentity(t, edit[0], edit[1]))
-			factory := new(Factory)
-			plans, err := factory.Plan(config)
-			if err != nil {
-				t.Fatal(err)
-			}
-			instance, err := factory.Construct(context.Background(), plans[0])
-			if err != nil {
-				t.Fatal(err)
-			}
-			port := protocolIIPort("east", 325)
-			instance.(*protocolIIInstance).open = port.open
-			session := &growattTestSession{instance: "east", members: map[string]semdriver.NativeReader{}}
-			err = instance.Start(context.Background(), session)
-			assertStartErrorDecision(t, err, false)
-			if session.committed || len(session.members) != 0 {
-				t.Fatal("a refused identity published")
-			}
-			assertProtocolIIReads(t, port, 0, 0)
-			if report := instance.Stop(context.Background()); !report.Confirmed {
-				t.Fatalf("stop = %+v", report)
-			}
+			assertProtocolIIIdentityRefused(t, editedProtocolIIIdentity(t, edit[0], edit[1]))
 		})
+	}
+}
+
+// A missing word is refused also where the other statement of it is zero.
+func TestProtocolIIRefusesAMissingWordWhoseCounterpartIsZero(t *testing.T) {
+	zero := strings.NewReplacer(`4660`, `0`, `[19777,22577]`, `[19777,0]`, `292`, `0`).Replace(protocolIITestIdentity)
+	config := protocolIIOptions{Identity: json.RawMessage(zero)}
+	if _, err := config.identityObservation(); err != nil {
+		t.Fatalf("an observation with zero words is refused: %v", err)
+	}
+	for name, edit := range map[string][2]string{
+		"absent device type":      {`"device_type":0,`, ``},
+		"null device type":        {`"device_type":0`, `"device_type":null`},
+		"null build word":         {`"model_build":[19777,0]`, `"model_build":[19777,null]`},
+		"absent protocol version": {`,"protocol_version":0`, ``},
+		"null protocol version":   {`"protocol_version":0`, `"protocol_version":null`},
+		"null type slice word":    {`"offset":43,"words":[0]`, `"offset":43,"words":[null]`},
+		"null build slice word":   {`"words":[19777,0]`, `"words":[19777,null]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if strings.Count(zero, edit[0]) != 1 {
+				t.Fatalf("%q is not one part of the identity", edit[0])
+			}
+			assertProtocolIIIdentityRefused(t, strings.Replace(zero, edit[0], edit[1], 1))
+		})
+	}
+}
+
+func assertProtocolIIIdentityRefused(t *testing.T, identity string) {
+	t.Helper()
+	factory := new(Factory)
+	plans, err := factory.Plan(protocolIIHostConfig("east", "MID", identity))
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance, err := factory.Construct(context.Background(), plans[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := protocolIIPort("east", 325)
+	instance.(*protocolIIInstance).open = port.open
+	session := &growattTestSession{instance: "east", members: map[string]semdriver.NativeReader{}}
+	err = instance.Start(context.Background(), session)
+	assertStartErrorDecision(t, err, false)
+	if session.committed || len(session.members) != 0 {
+		t.Fatal("a refused identity published")
+	}
+	assertProtocolIIReads(t, port, 0, 0)
+	if report := instance.Stop(context.Background()); !report.Confirmed {
+		t.Fatalf("stop = %+v", report)
 	}
 }
 
