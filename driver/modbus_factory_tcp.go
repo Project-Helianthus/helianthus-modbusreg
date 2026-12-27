@@ -20,6 +20,10 @@ import (
 // the connection; the context that bounds the wait closes it.
 const replyGrace = 100 * time.Millisecond
 
+// conflictReturn is the time a read keeps to return a conflict to its caller. A
+// matching reply counts until then, so it covers the return and no more.
+const conflictReturn = 10 * time.Millisecond
+
 type tcpRegisterAccess struct {
 	endpoint    *modbus.TCPEndpoint
 	clock       modbus.TCPMonotonicClock
@@ -169,15 +173,15 @@ func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.Read
 	return tcpLogicalView(batch, a.logicalID, req.Quantity())
 }
 
-// conflictDeadline is the time shortly before the end of ctx at which a read that
-// has all the time of ctx stops waiting behind a reply of another unit, so that
-// its caller still learns of the conflict. It is zero for a ctx without an end.
+// conflictDeadline is the time just before the end of ctx at which a read that has
+// all the time of ctx stops waiting behind a reply of another unit, so that its
+// caller still learns of the conflict. It is zero for a ctx without an end.
 func conflictDeadline(ctx context.Context) time.Time {
 	deadline, ok := ctx.Deadline()
 	if !ok {
 		return time.Time{}
 	}
-	return deadline.Add(-min(replyGrace, time.Until(deadline)/10))
+	return deadline.Add(-min(conflictReturn, time.Until(deadline)/10))
 }
 
 // awaitReply waits for the reply to the one request in flight. The transport

@@ -37,13 +37,14 @@ type admissionPeer struct {
 	mu       sync.Mutex
 	images   map[byte][]uint16
 	scripts  map[byte]admissionScript
+	pause    time.Duration
 	requests int
 	open     map[net.Conn]bool
 }
 
 func startAdmissionPeer(t *testing.T, images map[byte][]uint16) *admissionPeer {
 	t.Helper()
-	peer := &admissionPeer{listener: mixedReplayListener(t), images: images,
+	peer := &admissionPeer{listener: mixedReplayListener(t), images: images, pause: admissionPause,
 		scripts: map[byte]admissionScript{}, open: map[net.Conn]bool{}}
 	go func() {
 		for {
@@ -83,7 +84,7 @@ func (p *admissionPeer) serve(conn net.Conn) {
 			address: binary.BigEndian.Uint16(header[8:10]), quantity: binary.BigEndian.Uint16(header[10:12])}
 		p.mu.Lock()
 		p.requests++
-		image, script := p.images[request.unit], p.scripts[request.unit]
+		image, script, pause := p.images[request.unit], p.scripts[request.unit], p.pause
 		p.mu.Unlock()
 		correct, ok := new(unitPeer).answer(conn, header, request, image)
 		if !ok {
@@ -95,7 +96,7 @@ func (p *admissionPeer) serve(conn net.Conn) {
 		}
 		for index, frame := range frames {
 			if index > 0 {
-				time.Sleep(admissionPause)
+				time.Sleep(pause)
 			}
 			if _, err := conn.Write(frame); err != nil {
 				return
@@ -111,6 +112,13 @@ func (p *admissionPeer) set(unit byte, script admissionScript) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.scripts[unit] = script
+}
+
+// setPause sets the time between two frames of a reply.
+func (p *admissionPeer) setPause(pause time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.pause = pause
 }
 
 func (p *admissionPeer) seen() int {

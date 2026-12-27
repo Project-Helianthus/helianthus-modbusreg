@@ -199,3 +199,27 @@ func TestReadConnectedNamesAConflictAfterThePacing(t *testing.T) {
 		})
 	}
 }
+
+// A matching reply shortly before the end of the call counts, also behind an
+// earlier reply of another unit.
+func TestReadConnectedUsesAMatchingReplyNearTheEndOfTheCall(t *testing.T) {
+	const settle, rest = 800 * time.Millisecond, time.Second
+	peer := startAdmissionPeer(t, map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500)})
+	peer.setPause(rest - 60*time.Millisecond)
+	peer.set(1, sendFrames(func(correct []byte) [][]byte {
+		return [][]byte{readdressed(correct, 0, 2, byte(modbus.FunctionReadHoldingRegisters)), correct}
+	}))
+	access, resolved := openAdmissionAccess(t, peer)
+	access.pacing = &tcpPacing{Settle: settle}
+	access.dialedAt = time.Now()
+	request, err := modbus.NewReadRegistersRequest(modbus.FunctionReadHoldingRegisters, sunSpecBase, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(managedStepContext(t), settle+rest)
+	defer cancel()
+	view, err := access.readConnected(ctx, 1, request, resolved.tcp.DialTimeout)
+	if err != nil || !slices.Equal(view.Record().Words, []uint16{0x5375, 0x6e53}) {
+		t.Fatalf("read ended with %v, want the matching reply", err)
+	}
+}
