@@ -1,11 +1,13 @@
 package driver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
@@ -24,9 +26,18 @@ type protocolIIOptions struct {
 	UnitID byte   `json:"unit_id"`
 	// Identity stays encoded until the start of the instance, which alone may
 	// refuse it.
-	Identity  json.RawMessage        `json:"identity"`
+	Identity  protocolIIIdentityJSON `json:"identity"`
 	Freshness semreg.FreshnessPolicy `json:"freshness"`
 	Pacing    serialPacing           `json:"pacing"`
+}
+
+// protocolIIIdentityJSON is the encoded identity. The options may state it
+// twice. It then holds both, which is no observation, and not the later alone.
+type protocolIIIdentityJSON []byte
+
+func (j *protocolIIIdentityJSON) UnmarshalJSON(input []byte) error {
+	*j = append(*j, input...)
+	return nil
 }
 
 // protocolIIIdentityOption is an FC03 identity observation that the host
@@ -55,7 +66,10 @@ func (o protocolIIOptions) identityObservation() (growatt.ProtocolIIIdentityObse
 		return growatt.ProtocolIIIdentityObservation{}, nil
 	}
 	var option *protocolIIIdentityOption
-	if err := decodeOperand(o.Identity, &option); err != nil {
+	if err := decodeOperand(json.RawMessage(o.Identity), &option); err != nil {
+		return growatt.ProtocolIIIdentityObservation{}, fmt.Errorf("protocol_ii.identity: %w", err)
+	}
+	if err := refuseRepeatedFields(json.NewDecoder(bytes.NewReader(o.Identity))); err != nil {
 		return growatt.ProtocolIIIdentityObservation{}, fmt.Errorf("protocol_ii.identity: %w", err)
 	}
 	if option == nil {
@@ -80,6 +94,39 @@ func (o protocolIIOptions) identityObservation() (growatt.ProtocolIIIdentityObse
 		input.Slices = append(input.Slices, growatt.ProtocolIIIdentitySlice{Offset: slice.Offset, Words: words})
 	}
 	return growatt.DecodeGrowattProtocolIIIdentity(input)
+}
+
+// refuseRepeatedFields reads one JSON value. encoding/json keeps the later of
+// two fields with one name and matches names without case, so a contrary
+// statement before a matching one would be lost.
+func refuseRepeatedFields(decoder *json.Decoder) error {
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	opening, nested := token.(json.Delim)
+	if !nested {
+		return nil
+	}
+	var names []string
+	for decoder.More() {
+		if opening == '{' {
+			field, err := decoder.Token()
+			if err != nil {
+				return err
+			}
+			name, _ := field.(string)
+			if slices.ContainsFunc(names, func(stated string) bool { return strings.EqualFold(stated, name) }) {
+				return fmt.Errorf("%q is stated twice", name)
+			}
+			names = append(names, name)
+		}
+		if err := refuseRepeatedFields(decoder); err != nil {
+			return err
+		}
+	}
+	_, err = decoder.Token()
+	return err
 }
 
 func observedWords(words []*uint16) ([]uint16, error) {

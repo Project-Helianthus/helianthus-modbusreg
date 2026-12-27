@@ -333,6 +333,9 @@ func TestProtocolIIIdentityEvidenceDecidesAdmissionOfItsInstanceOnly(t *testing.
 		{"other unit, other family", strings.Replace(other, `"family":"MID"`, `"family":"MAX"`, 1), true, false, ""},
 		{"function as text", editedProtocolIIIdentity(t, `"function":3`, `"function":"3"`), false, false, "invalid Modbus configuration object"},
 		{"unknown field", editedProtocolIIIdentity(t, `"unit_id":17`, `"unit_id":17,"source":"host"`), false, false, "invalid Modbus configuration object"},
+		{"contrary family, then the configured one", editedProtocolIIIdentity(t, `"family":"MID"`, `"family":"MAX","family":"MID"`), false, false, `"family" is stated twice`},
+		{"other unit, then the configured one", editedProtocolIIIdentity(t, `"unit_id":17`, `"unit_id":18,"unit_id":17`), false, false, `"unit_id" is stated twice`},
+		{"contrary observation, then a matching one", editedProtocolIIIdentity(t, `"family":"MID"`, `"family":"MAX"`) + `,"identity":` + protocolIITestIdentity, false, false, "trailing data"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -366,10 +369,13 @@ func TestProtocolIIIdentityEvidenceDecidesAdmissionOfItsInstanceOnly(t *testing.
 				}
 				assertProtocolIIReads(t, east, 2, 1)
 			} else {
+				err := host.starts["east"].err
+				if err == nil {
+					t.Fatalf("the inverter started: line = %+v", east.counts())
+				}
 				status := awaitStartStatus(t, managedStepContext(t), host.Runtime, protocolIIHostConfig("east", "MID", ""), func(status life.Status) bool {
 					return status.ObservedState == life.ObservedFailed
 				})
-				err := host.starts["east"].err
 				refused := errors.Is(err, growatt.ErrGrowattNoAdmissibleProfile)
 				if test.refusal != "" {
 					refused = err != nil && strings.Contains(err.Error(), test.refusal)
@@ -417,6 +423,9 @@ func TestProtocolIIRefusesAnIdentityThatIsNoObservation(t *testing.T) {
 		"firmware text":    {`18007,11569`, `1,11569`},
 		"serial text":      {`21326,11568`, `1,11568`},
 		"family and unit":  {protocolIITestIdentity, `{"unit_id":17,"profile":{"family":"MID"}}`},
+		"family by case":   {`"family":"MID"`, `"Family":"MAX","family":"MID"`},
+		"words twice":      {`"words":[4660]`, `"words":[4661],"words":[4660]`},
+		"profile twice":    {`"profile":{`, `"profile":{"family":"MAX"},"profile":{`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assertProtocolIIIdentityRefused(t, editedProtocolIIIdentity(t, edit[0], edit[1]))
@@ -427,7 +436,7 @@ func TestProtocolIIRefusesAnIdentityThatIsNoObservation(t *testing.T) {
 // A missing word is refused also where the other statement of it is zero.
 func TestProtocolIIRefusesAMissingWordWhoseCounterpartIsZero(t *testing.T) {
 	zero := strings.NewReplacer(`4660`, `0`, `[19777,22577]`, `[19777,0]`, `292`, `0`).Replace(protocolIITestIdentity)
-	config := protocolIIOptions{Identity: json.RawMessage(zero)}
+	config := protocolIIOptions{Identity: protocolIIIdentityJSON(zero)}
 	if _, err := config.identityObservation(); err != nil {
 		t.Fatalf("an observation with zero words is refused: %v", err)
 	}
