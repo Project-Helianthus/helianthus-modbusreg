@@ -16,8 +16,13 @@ import (
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
 
+// replyGrace lets the transport's own timer end a wait first. That timer keeps
+// the connection; the context that bounds the wait closes it.
+const replyGrace = 100 * time.Millisecond
+
 type tcpRegisterAccess struct {
 	endpoint    *modbus.TCPEndpoint
+	clock       modbus.TCPMonotonicClock
 	connection  modbus.TCPConnectionHandle
 	scope       string
 	pacing      *tcpPacing
@@ -54,7 +59,7 @@ func openTCPRegisterAccess(ctx context.Context, resolved resolvedTCP, scope stri
 	}
 	connected := time.Now()
 	return &tcpRegisterAccess{
-		endpoint: endpoint, connection: connection, scope: scope, pacing: resolved.options.Pacing, sunSpecPlan: resolved.sunSpecPlan,
+		endpoint: endpoint, clock: config.Clock, connection: connection, scope: scope, pacing: resolved.options.Pacing, sunSpecPlan: resolved.sunSpecPlan,
 		run: make(chan struct{}, 1), connectedAt: connected, dialedAt: connected,
 	}, nil
 }
@@ -157,21 +162,26 @@ func (a *tcpRegisterAccess) read(ctx context.Context, unit byte, req modbus.Read
 // awaitReply waits for the reply to the one request in flight. The transport
 // drops a frame that matches no request and keeps the request waiting, so a
 // matching reply behind such a frame still counts. Without one, a frame that
-// answered this request for another unit states why.
+// answered this request for another unit states why. An error beside the view is
+// that of another frame, such as a malformed late reply to an earlier request.
 func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPRequestHandle, unit byte, function modbus.FunctionCode) (modbus.TCPReadBatch, error) {
 	var conflict *unitConflictError
 	for {
-		batch, err := a.endpoint.Read(ctx, a.connection)
+		batch, err := a.readUntilDeadline(ctx, handle)
 		for _, response := range batch.Responses {
 			frame := response.DiagnosticProvenance()
 			if conflict == nil && answersForAnotherUnit(frame, a.connection.ConnectionID(), a.connection.Generation(), unit, function) {
 				conflict = &unitConflictError{frame: frame}
 			}
 		}
-		if err == nil && len(batch.Views) != 0 {
+		if len(batch.Views) != 0 {
 			return batch, nil
 		}
 		waiting := a.endpoint.Snapshot().Resources.WaitingResponses != 0
+		if waiting && ctx.Err() == nil && slices.ContainsFunc(batch.Responses, isMalformedReply) {
+			// The request still waits, so the malformed reply is not its own.
+			continue
+		}
 		if err == nil {
 			if waiting {
 				continue
@@ -189,6 +199,24 @@ func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPReq
 		}
 		return modbus.TCPReadBatch{}, err
 	}
+}
+
+// readUntilDeadline examines the next frames within the deadline of the request.
+// Past it, the transport would abandon the request and keep reading for the late
+// reply until its longer response deadline. An ended context lets it abandon the
+// request and return at once.
+func (a *tcpRegisterAccess) readUntilDeadline(ctx context.Context, handle modbus.TCPRequestHandle) (modbus.TCPReadBatch, error) {
+	remaining := handle.DeadlineOffset() - a.clock.Now()
+	if remaining > 0 {
+		remaining += replyGrace
+	}
+	ctx, cancel := context.WithTimeout(ctx, remaining)
+	defer cancel()
+	return a.endpoint.Read(ctx, a.connection)
+}
+
+func isMalformedReply(response modbus.WireResponse) bool {
+	return response.Outcome() == modbus.WireMalformedResponse
 }
 
 // answersForAnotherUnit reports that a dropped frame carries the transaction of

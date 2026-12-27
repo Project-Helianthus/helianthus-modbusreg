@@ -284,3 +284,130 @@ func TestTCPReadLeavesNoRequestInFlight(t *testing.T) {
 		t.Fatalf("read %x, %v, want the matching reply", words, err)
 	}
 }
+
+// A malformed late reply to an abandoned request is an error of that request.
+// The matching reply of the read in flight counts, whether both arrive together
+// or one after the other.
+func TestTCPReadSurvivesAMalformedReplyToAnEarlierRequest(t *testing.T) {
+	malformed := func(correct []byte) []byte {
+		frame := readdressed(correct, -1, 1, byte(modbus.FunctionReadHoldingRegisters))
+		frame[8]-- // The byte count disagrees with the registers that follow.
+		return frame
+	}
+	for _, tc := range []struct {
+		name     string
+		frames   func(correct []byte) [][]byte
+		answered bool
+	}{
+		{"together with the matching reply", func(correct []byte) [][]byte {
+			return [][]byte{slices.Concat(malformed(correct), correct)}
+		}, true},
+		{"then the matching reply", func(correct []byte) [][]byte { return [][]byte{malformed(correct), correct} }, true},
+		{"alone", func(correct []byte) [][]byte { return [][]byte{malformed(correct)} }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := managedStepContext(t)
+			peer := startAdmissionPeer(t, map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500)})
+			peer.set(1, sendFrames(func([]byte) [][]byte { return nil }))
+			access, _ := openAdmissionAccess(t, peer)
+			if _, err := readAdmission(ctx, access, 300*time.Millisecond); !isTimeout(err) {
+				t.Fatalf("first read ended with %v, want a timeout", err)
+			}
+			peer.set(1, sendFrames(tc.frames))
+			words, err := readAdmission(ctx, access, time.Second)
+			if tc.answered {
+				if err != nil || !slices.Equal(words, []uint16{0x5375, 0x6e53}) {
+					t.Fatalf("read %x, %v, want the matching reply", words, err)
+				}
+				return
+			}
+			var conflict *unitConflictError
+			if errors.As(err, &conflict) || !isTimeout(err) {
+				t.Fatalf("read ended with %v, want a timeout", err)
+			}
+		})
+	}
+}
+
+// stallingSink holds the transport after it has received a frame.
+type stallingSink struct{ stall time.Duration }
+
+func (s stallingSink) RecordTCPTransportEvent(event modbus.TCPTransportEvent) {
+	if event.Kind == modbus.TCPEventResponseReceive {
+		time.Sleep(s.stall)
+	}
+}
+
+// A deadline that passes while the transport examines a dropped frame ends the
+// read at once and keeps the connection for the next one.
+func TestTCPReadEndsWhenItsDeadlinePassesBehindADroppedFrame(t *testing.T) {
+	const timeout = 300 * time.Millisecond
+	ctx := managedStepContext(t)
+	peer := startAdmissionPeer(t, map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500)})
+	peer.set(1, fromUnitTwo)
+	access, resolved := openAdmissionAccess(t, peer)
+	if err := access.endpoint.Close(); err != nil {
+		t.Fatal(err)
+	}
+	config, err := resolved.endpointConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.EventSink = stallingSink{stall: timeout + 100*time.Millisecond}
+	if access.endpoint, err = modbus.NewTCPEndpoint(config); err != nil {
+		t.Fatal(err)
+	}
+	access.clock = config.Clock
+	if access.connection, err = access.endpoint.DialConnection(ctx, resolved.tcp.DialTimeout); err != nil {
+		t.Fatal(err)
+	}
+
+	started := time.Now()
+	_, err = readAdmission(ctx, access, timeout)
+	var conflict *unitConflictError
+	if !errors.As(err, &conflict) {
+		t.Fatalf("read ended with %v, want the conflict", err)
+	}
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("a read of %s held the connection for %s", timeout, elapsed)
+	}
+	state := access.endpoint.Snapshot()
+	if state.ReconnectRequired || state.Resources.ActiveConnections != 1 || state.Resources.WaitingResponses != 0 {
+		t.Fatalf("the read left %+v", state)
+	}
+	peer.set(1, nil)
+	if words, err := readAdmission(ctx, access, 5*time.Second); err != nil || len(words) != 2 {
+		t.Fatalf("read %x, %v, want the matching reply", words, err)
+	}
+}
+
+// A register read whose peer answers for another unit and closes names the
+// conflict. A second read on a silent connection would replace it by a timeout.
+func TestReadConnectedKeepsTheConflictOfAClosedConnection(t *testing.T) {
+	peer := startAdmissionPeer(t, map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500)})
+	access, resolved := openAdmissionAccess(t, peer)
+	peer.set(1, func(correct []byte) ([][]byte, bool) {
+		peer.set(1, sendFrames(func([]byte) [][]byte { return nil }))
+		frames, _ := fromUnitTwo(correct)
+		return frames, true
+	})
+	request, err := modbus.NewReadRegistersRequest(modbus.FunctionReadHoldingRegisters, sunSpecBase, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(managedStepContext(t), registerReadTimeout)
+	defer cancel()
+	_, err = access.readConnected(ctx, 1, request, resolved.tcp.DialTimeout)
+	var conflict *unitConflictError
+	if !errors.As(err, &conflict) || !strings.Contains(withoutEndpoint(ctx, err).Error(), causeUnitTwo) {
+		t.Fatalf("read ended with %v, want the conflict", err)
+	}
+	if seen := peer.seen(); seen != 1 {
+		t.Fatalf("the peer saw %d requests, want one", seen)
+	}
+	peer.set(1, nil)
+	if _, err := access.readConnected(managedStepContext(t), 1, request, resolved.tcp.DialTimeout); err != nil {
+		t.Fatalf("the next register read: %v", err)
+	}
+}

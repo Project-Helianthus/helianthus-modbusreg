@@ -184,14 +184,16 @@ func (a *tcpRegisterAccess) registerRead(calls *nativeCalls, registry semdriver.
 
 // readConnected reads on the connection of the instance. The endpoint learns
 // of a closed idle connection from the read that fails on it, so a read that
-// loses the connection runs once more on the next one.
+// loses the connection runs once more on the next one. A read that another unit
+// answered has its reason and is not repeated.
 func (a *tcpRegisterAccess) readConnected(ctx context.Context, unit byte, request modbus.ReadRegistersRequest, dialTimeout time.Duration) (modbusreg.LogicalViewSnapshot, error) {
 	for attempt := 0; ; attempt++ {
 		if err := a.reconnect(ctx, dialTimeout); err != nil {
 			return modbusreg.LogicalViewSnapshot{}, err
 		}
 		view, err := a.read(ctx, unit, request, 0, modbussession.SessionTimeout(ctx))
-		if err == nil || attempt > 0 || ctx.Err() != nil || !a.endpoint.Snapshot().ReconnectRequired {
+		var conflict *unitConflictError
+		if err == nil || errors.As(err, &conflict) || attempt > 0 || ctx.Err() != nil || !a.endpoint.Snapshot().ReconnectRequired {
 			return view, err
 		}
 	}
