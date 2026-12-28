@@ -334,7 +334,8 @@ func relationKey(relation semreg.RelationInstance) semreg.RelationKey {
 // withdraws the relations of a withdrawn inverter or meter, and the array or
 // grid-connection relation of a newly bound inverter or meter that the
 // configuration no longer states. A gate rule of an earlier source epoch ends
-// with its binding.
+// with its binding, which can be in the batch that binds the inverter again, so
+// it is stated anew.
 func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance, withdrawn map[semreg.ResourceID]bool) {
 	bound := make(map[semreg.ResourceID]bool)
 	for _, link := range batch.IdentityLinkUpserts {
@@ -347,7 +348,7 @@ func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, 
 	for _, relation := range stated {
 		key := relationKey(relation)
 		current[key] = true
-		if !held[key] {
+		if former, ok := held[key]; !ok || !sameSourceEpoch(former, relation) {
 			batch.RelationUpserts = append(batch.RelationUpserts, relation)
 		}
 	}
@@ -425,14 +426,25 @@ func endUnconfiguredMeterRelations(batch *semreg.PublicationBatch, cut semdriver
 	batch.RelationWithdrawals = slices.Compact(batch.RelationWithdrawals)
 }
 
-func heldRelations(cut semdriver.SemanticCut) map[semreg.RelationKey]bool {
-	held := make(map[semreg.RelationKey]bool)
+func heldRelations(cut semdriver.SemanticCut) map[semreg.RelationKey]semreg.RelationInstance {
+	held := make(map[semreg.RelationKey]semreg.RelationInstance)
 	for _, snapshot := range cut.Snapshots {
 		for _, relation := range snapshot.Relations {
-			held[relationKey(relation)] = true
+			held[relationKey(relation)] = relation
 		}
 	}
 	return held
+}
+
+// sameSourceEpoch reports whether two statements of a relation are of one source
+// epoch. An operator relation has none. The host gives a held relation a binding
+// identifier of its own, so the bindings do not compare.
+func sameSourceEpoch(a, b semreg.RelationInstance) bool {
+	first, second := a.Origin.SourceEpochID, b.Origin.SourceEpochID
+	if first == nil || second == nil {
+		return first == second
+	}
+	return *first == *second
 }
 
 func sortRelationKeys(keys []semreg.RelationKey) { slices.SortFunc(keys, compareRelationKeys) }

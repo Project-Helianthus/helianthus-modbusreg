@@ -431,6 +431,7 @@ func publishProtocolII(ctx context.Context, session *endpointPublicationSession,
 		}
 		session.updateGraph(batch)
 		session.withdrawUnstated(batch)
+		updateRelations(batch, cut, graph.relations(stamp, protocolIITopology(graph)), nil)
 	})
 	if err != nil {
 		return err

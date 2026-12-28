@@ -68,6 +68,14 @@ func (p *Publisher) Attach(pub *Publication, attached ...Attachment) error {
 	return nil
 }
 
+// Relate adds to a publication a relation of the PV pack between two published
+// resources, with the rule that states it.
+func (p *Publication) Relate(relation semreg.DefinitionID, from, to driver.NodeRef, rule string) {
+	r := &run{out: *p, linked: map[string]bool{}}
+	r.link(false, pvDef(relation), from, to, gateRule, rule)
+	*p = r.out
+}
+
 // Relations returns the graph relations of the publication's inverter
 // attachments. A storage coupling is a core relation that ends with the binding
 // of its inverter; an array relation is operator configuration.
