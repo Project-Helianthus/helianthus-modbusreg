@@ -184,6 +184,70 @@ func TestProtocolIIStatesTheRelationsOfEachEndpointOnTheHost(t *testing.T) {
 	}
 }
 
+// commitRelations publishes a change of the relations alone through the session
+// of a running instance.
+func (h protocolIIHost) commitRelations(t *testing.T, instance semdriver.InstanceKey, change func(*semreg.PublicationBatch)) {
+	t.Helper()
+	ctx, session := managedStepContext(t), h.starts[instance].session
+	batch, err := session.Prepare(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := session.Publisher().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Stage(batch); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An operator can state the same relation as the driver. The next observations
+// publish their values and leave the operator record as it is.
+func TestProtocolIIKeepsAnOperatorRelationOfTheSameKey(t *testing.T) {
+	t.Parallel()
+	host, east, _ := startProtocolIIPair(t)
+	first := host.graphOf(t, "east")
+	at := slices.IndexFunc(first.Relations, func(relation semreg.RelationInstance) bool {
+		return relation.Definition.ID == "pv.relation.system_inverter"
+	})
+	if at < 0 {
+		t.Fatalf("relations %v", topologyRelations(t, first))
+	}
+	configured, key := first.Relations[at], relationKey(first.Relations[at])
+	basis := []semreg.EvidenceRef{sunSpecEvidence("evidence.operator.configuration", "one inverter")}
+	configured.BasisClass, configured.Basis, configured.Revision = semreg.RelationConfiguration, basis, "1"
+	configured.Origin = semreg.OriginRef{OriginID: "origin:operator:one-inverter", Kind: semreg.OriginOperator, Evidence: basis}
+	host.commitRelations(t, "east", func(batch *semreg.PublicationBatch) { batch.RelationWithdrawals = []semreg.RelationKey{key} })
+	host.commitRelations(t, "east", func(batch *semreg.PublicationBatch) {
+		batch.RelationUpserts = []semreg.RelationInstance{configured}
+	})
+	seeded := host.graphOf(t, "east")
+	if len(seeded.Relations) != len(first.Relations) || !slices.ContainsFunc(seeded.Relations, func(relation semreg.RelationInstance) bool {
+		return relationKey(relation) == key && relation.BasisClass == semreg.RelationConfiguration && relation.Origin.SourceEpochID == nil
+	}) {
+		t.Fatalf("the operator relation is not held: %+v", seeded.Relations)
+	}
+
+	former := candidatesOf(seeded, "pv.ac.aggregate_active_power")
+	for _, power := range []int{533, 649} {
+		east.set(func() { east.replies = protocolIIReplies(3, power) })
+		east.step(t, "")
+		next := host.graphOf(t, "east")
+		read := candidatesOf(next, "pv.ac.aggregate_active_power")
+		if len(former) != 1 || len(read) != 1 || !newReceipt(former[0], read[0]) {
+			t.Fatalf("observation %+v after %+v", read, former)
+		}
+		if !reflect.DeepEqual(next.Relations, seeded.Relations) {
+			t.Fatalf("the observation changed the relations: %+v, want %+v", next.Relations, seeded.Relations)
+		}
+		former = read
+	}
+}
+
 // setDesired asks the host to stop or start one inverter and waits for it.
 func (h protocolIIHost) setDesired(t *testing.T, instance semdriver.InstanceKey, method life.Method, state life.ObservedState) {
 	t.Helper()
@@ -420,6 +484,7 @@ func TestUpdateRelationsRestatesAGateRuleOfAnEarlierEpoch(t *testing.T) {
 		{"same epoch", relation("epoch.b", "binding@host"), stated, false},
 		{"earlier epoch", relation("epoch.a", "binding@host"), stated, true},
 		{"operator relation", relation("", ""), relation("", ""), false},
+		{"gate rule on a held operator relation", relation("", ""), stated, false},
 	} {
 		var batch semreg.PublicationBatch
 		updateRelations(&batch, semdriver.SemanticCut{Snapshots: []semreg.Snapshot{{Relations: []semreg.RelationInstance{test.held}}}}, []semreg.RelationInstance{test.stated}, nil)

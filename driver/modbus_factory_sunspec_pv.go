@@ -335,7 +335,7 @@ func relationKey(relation semreg.RelationInstance) semreg.RelationKey {
 // grid-connection relation of a newly bound inverter or meter that the
 // configuration no longer states. A gate rule of an earlier source epoch ends
 // with its binding, which can be in the batch that binds the inverter again, so
-// it is stated anew.
+// it is stated anew. A held operator relation has no epoch and is kept.
 func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance, withdrawn map[semreg.ResourceID]bool) {
 	bound := make(map[semreg.ResourceID]bool)
 	for _, link := range batch.IdentityLinkUpserts {
@@ -348,7 +348,7 @@ func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, 
 	for _, relation := range stated {
 		key := relationKey(relation)
 		current[key] = true
-		if former, ok := held[key]; !ok || !sameSourceEpoch(former, relation) {
+		if former, ok := held[key]; !ok || ofAnotherSourceEpoch(former, relation) {
 			batch.RelationUpserts = append(batch.RelationUpserts, relation)
 		}
 	}
@@ -436,15 +436,13 @@ func heldRelations(cut semdriver.SemanticCut) map[semreg.RelationKey]semreg.Rela
 	return held
 }
 
-// sameSourceEpoch reports whether two statements of a relation are of one source
-// epoch. An operator relation has none. The host gives a held relation a binding
+// ofAnotherSourceEpoch reports whether two statements of a relation are of
+// different source epochs. An operator relation has no epoch and ends with none,
+// so a held one stays as it is. The host gives a held relation a binding
 // identifier of its own, so the bindings do not compare.
-func sameSourceEpoch(a, b semreg.RelationInstance) bool {
-	first, second := a.Origin.SourceEpochID, b.Origin.SourceEpochID
-	if first == nil || second == nil {
-		return first == second
-	}
-	return *first == *second
+func ofAnotherSourceEpoch(held, stated semreg.RelationInstance) bool {
+	former, next := held.Origin.SourceEpochID, stated.Origin.SourceEpochID
+	return former != nil && next != nil && *former != *next
 }
 
 func sortRelationKeys(keys []semreg.RelationKey) { slices.SortFunc(keys, compareRelationKeys) }
