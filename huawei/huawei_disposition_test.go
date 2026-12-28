@@ -14,7 +14,7 @@ import (
 
 const (
 	huaweiDocsMergeSHA = "fa8838c92f3ce2eac3ad953d7059eccc21be19c7"
-	currentModbusPin   = "v0.3.1-0.20261223044838-d239c67095ad"
+	currentModbusPin   = "v0.3.1-0.20261227075924-805e402e631c"
 )
 
 func decodeHuaweiObject(t *testing.T, path string) map[string]any {

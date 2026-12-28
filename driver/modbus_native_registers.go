@@ -13,7 +13,6 @@ import (
 	"time"
 
 	modbus "github.com/Project-Helianthus/helianthus-modbus"
-	modbussession "github.com/Project-Helianthus/helianthus-modbus/session"
 	modbusreg "github.com/Project-Helianthus/helianthus-modbusreg"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 )
@@ -171,11 +170,10 @@ func (a *tcpRegisterAccess) registerRead(calls *nativeCalls, registry semdriver.
 			return nil, err
 		}
 		return calls.run(ctx, func(ctx context.Context) ([]byte, error) {
-			ctx, cancel := context.WithTimeout(ctx, registerReadTimeout)
-			defer cancel()
-			view, err := a.readConnected(ctx, unit, request, dialTimeout)
+			end := time.Now().Add(registerReadTimeout)
+			view, err := a.readConnected(ctx, unit, request, dialTimeout, end)
 			if err != nil {
-				return nil, withoutEndpoint(ctx, err)
+				return nil, withoutEndpoint(err)
 			}
 			return json.Marshal(newRegisterReadResult(view.Record()))
 		})
@@ -184,24 +182,37 @@ func (a *tcpRegisterAccess) registerRead(calls *nativeCalls, registry semdriver.
 
 // readConnected reads on the connection of the instance. The endpoint learns
 // of a closed idle connection from the read that fails on it, so a read that
-// loses the connection runs once more on the next one.
-func (a *tcpRegisterAccess) readConnected(ctx context.Context, unit byte, request modbus.ReadRegistersRequest, dialTimeout time.Duration) (modbusreg.LogicalViewSnapshot, error) {
+// loses the connection runs once more on the next one. A unit conflict or a
+// device exception ends the call. The call has until end, which is
+// apart from the deadline of its caller: a read that reaches end can still state
+// what answered it, and a caller that gives up gets its own reason.
+func (a *tcpRegisterAccess) readConnected(ctx context.Context, unit byte, request modbus.ReadRegistersRequest, dialTimeout time.Duration, end time.Time) (modbusreg.LogicalViewSnapshot, error) {
+	connecting, cancel := context.WithDeadline(ctx, end)
+	defer cancel()
 	for attempt := 0; ; attempt++ {
-		if err := a.reconnect(ctx, dialTimeout); err != nil {
+		if err := a.reconnect(connecting, dialTimeout); err != nil {
 			return modbusreg.LogicalViewSnapshot{}, err
 		}
-		view, err := a.read(ctx, unit, request, 0, modbussession.SessionTimeout(ctx))
-		if err == nil || attempt > 0 || ctx.Err() != nil || !a.endpoint.Snapshot().ReconnectRequired {
+		view, err := a.readUntil(ctx, unit, request, end)
+		var conflict *unitConflictError
+		if err == nil || errors.As(err, &conflict) || exceptionReply(err) != nil || attempt > 0 || connecting.Err() != nil || !a.endpoint.Snapshot().ReconnectRequired {
 			return view, err
 		}
 	}
 }
 
-// withoutEndpoint states why a read failed. The text of a network error names
-// the address of the endpoint, so a fixed text stands in its place.
-func withoutEndpoint(ctx context.Context, err error) error {
-	if ended := ctx.Err(); ended != nil {
-		return fmt.Errorf("the register read ended without an answer: %w", ended)
+// withoutEndpoint formats the outcome recorded by the read. The text of a
+// network error names the address of the endpoint, so a fixed text stands in
+// its place.
+func withoutEndpoint(err error) error {
+	var conflict *unitConflictError
+	if errors.As(err, &conflict) {
+		return fmt.Errorf("the register read was refused: %s", conflict)
+	}
+	for _, ended := range []error{context.Canceled, context.DeadlineExceeded} {
+		if errors.Is(err, ended) {
+			return fmt.Errorf("the register read ended without an answer: %w", ended)
+		}
 	}
 	var network interface {
 		error

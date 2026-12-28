@@ -191,6 +191,13 @@ func (s *huaweiProviderSession) exchange(ctx context.Context, enqueue func(uint6
 		s.noteFailure(err)
 		return modbus.WireResponse{}, err
 	}
+	defer func() {
+		// A frame of an earlier request or an ended context can end the wait
+		// first. A request left in flight would make a later frame ambiguous.
+		if a.endpoint.Snapshot().Resources.WaitingResponses != 0 {
+			_ = a.endpoint.Cancel(handle)
+		}
+	}()
 	for ctx.Err() == nil {
 		batch, err := a.endpoint.Read(ctx, s.connection)
 		if err != nil {

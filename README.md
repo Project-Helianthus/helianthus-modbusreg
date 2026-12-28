@@ -194,6 +194,20 @@ endpoint. A device whose SunSpec layout is not qualified has no profile
 observation, and a current limit whose payloads were never received, or do not
 agree, states that reason in place of a value.
 
+A SunSpec read over Modbus TCP that another unit answers is refused. The start
+then ends with class `OTHER` and a cause that names both units, such as
+`the device answered for unit 2 instead of unit 1`, and is retried like any
+other failed start. With two or more `units`, `read-instance-status` gives the
+unit the failure `unit_conflict`. The refusal needs a frame that the transport
+dropped on the transaction, function and connection generation of the read in
+flight. The driver still waits for the matching reply until the read times out
+or its connection ends, and a matching reply is used. A frame of any other
+request, a late reply or a missing one keeps its own reason. After 65,536
+requests a connection reuses transaction identifiers. The transport does not
+state the reuse, so a late reply could pass for one to the read in flight. From
+then on, until the next connection, a read that another unit answers ends as a
+missing reply.
+
 `Factory.NativeReply` returns the declared reply of a native contract: its
 owner, method, schema and version, and each field with its JSON path, its type
 and whether it can be absent. The fields of an array element are declared as
