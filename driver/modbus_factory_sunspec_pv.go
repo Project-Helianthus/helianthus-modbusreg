@@ -57,7 +57,8 @@ func stageSunSpecPV(ctx context.Context, session *endpointPublicationSession, ow
 	if err := owner.Attach(&publication, attached...); err != nil {
 		return err
 	}
-	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
+	// Another asset can hold a relation to a resource of this one.
+	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
 	if err != nil {
 		return err
 	}
@@ -69,7 +70,7 @@ func stageSunSpecPV(ctx context.Context, session *endpointPublicationSession, ow
 		for _, fact := range publication.Facts {
 			graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
 		}
-		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
+		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cutOfAsset(cut, stamp.AssetID)))
 		session.updateGraph(batch)
 		updateRelations(batch, cut, graph.relations(stamp, publication), nil)
 	})
@@ -353,7 +354,7 @@ func stateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, s
 // updateRelations states the relations of a publication. It also withdraws the
 // relations of a withdrawn inverter or meter, and the array or grid-connection
 // relation of a newly bound inverter or meter that the configuration no longer
-// states.
+// states. It withdraws no relation of another asset in the cut.
 func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance, withdrawn map[semreg.ResourceID]bool) {
 	bound := make(map[semreg.ResourceID]bool)
 	for _, link := range batch.IdentityLinkUpserts {
@@ -366,7 +367,7 @@ func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, 
 	for _, relation := range stated {
 		current[relationKey(relation)] = true
 	}
-	for key := range heldRelations(cut) {
+	for key := range heldRelations(cutOfAsset(cut, batch.AssetID)) {
 		if current[key] {
 			continue
 		}
@@ -440,6 +441,12 @@ func endUnconfiguredMeterRelations(batch *semreg.PublicationBatch, cut semdriver
 	batch.RelationWithdrawals = slices.Compact(batch.RelationWithdrawals)
 }
 
+// cutOfAsset is the part of a cut that holds the snapshot of one asset.
+func cutOfAsset(cut semdriver.SemanticCut, asset semreg.AssetID) semdriver.SemanticCut {
+	cut.Snapshots = slices.DeleteFunc(slices.Clone(cut.Snapshots), func(snapshot semreg.Snapshot) bool { return snapshot.AssetID != asset })
+	return cut
+}
+
 func heldRelations(cut semdriver.SemanticCut) map[semreg.RelationKey]semreg.RelationInstance {
 	held := make(map[semreg.RelationKey]semreg.RelationInstance)
 	for _, snapshot := range cut.Snapshots {
@@ -467,10 +474,10 @@ func excludedByAbsence(cut semdriver.SemanticCut, relation semreg.RelationInstan
 }
 
 // joinedElsewhere reports whether the graph joins the far end of a PV topology
-// relation to another resource by the same definition. The catalog admits one PV
-// system for an inverter and one inverter for an input, a string or a phase. A
-// relation of an earlier epoch of the same source ends with its binding and
-// joins nothing.
+// relation to another resource by the same definition or by another one that
+// excludes it. The catalog admits one PV system for an inverter and one
+// inverter for an input, a string or a phase. A relation of an earlier epoch of
+// the same source ends with its binding and joins nothing.
 func joinedElsewhere(cut semdriver.SemanticCut, relation semreg.RelationInstance) bool {
 	switch relation.Definition.ID {
 	case "pv.relation.system_inverter", "pv.relation.inverter_input", "pv.relation.inverter_string", "pv.relation.inverter_phase":
@@ -479,13 +486,27 @@ func joinedElsewhere(cut semdriver.SemanticCut, relation semreg.RelationInstance
 	}
 	for _, snapshot := range cut.Snapshots {
 		for _, held := range snapshot.Relations {
-			if held.Definition == relation.Definition && held.To == relation.To && held.From != relation.From &&
+			if excludesDefinition(held.Definition, relation.Definition) && held.To == relation.To && held.From != relation.From &&
 				(held.State == semreg.LinkQualified || held.State == semreg.LinkConflict) && !ofAnEarlierEpoch(held.Origin, relation.Origin) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// excludesDefinition reports whether one resource cannot be the far end of a
+// held and of a stated relation from different resources. By the catalog a
+// resource is part of one other at most, across all containment definitions.
+// The definitions named here are the others that contain a phase or a string.
+func excludesDefinition(held, stated semreg.ElementRef) bool {
+	switch stated.ID {
+	case "pv.relation.inverter_phase":
+		return held == stated || held.ID == "infrastructure.relation.circuit_phase" || held.ID == "evse.relation.connector_phase"
+	case "pv.relation.inverter_string":
+		return held == stated || held.ID == "pv.relation.array_string"
+	}
+	return held == stated
 }
 
 // ofAnEarlierEpoch reports whether a held record is of the source that states a

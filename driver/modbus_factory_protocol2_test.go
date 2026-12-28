@@ -208,7 +208,9 @@ func (f protocolIIHostFactory) Construct(ctx context.Context, plan semdriver.Ins
 	if err != nil {
 		return nil, err
 	}
-	instance.(inspectedInstance).Instance.(*protocolIIInstance).open = f.ports[plan.Instance].open
+	if inverter, ok := instance.(inspectedInstance).Instance.(*protocolIIInstance); ok {
+		inverter.open = f.ports[plan.Instance].open
+	}
 	return instance, nil
 }
 
@@ -217,8 +219,9 @@ type protocolIIHost struct {
 	starts map[semdriver.InstanceKey]startObservation
 }
 
-// startProtocolIIHost runs the instances on one host until each start has ended.
-func startProtocolIIHost(t *testing.T, ports map[semdriver.InstanceKey]*serialReplay, configs ...semdriver.Config) protocolIIHost {
+// startProtocolIIHost runs the instances on one host until each start has
+// ended. A SunSpec chain can be one of them.
+func startProtocolIIHost(t *testing.T, state string, ports map[semdriver.InstanceKey]*serialReplay, configs ...semdriver.Config) protocolIIHost {
 	t.Helper()
 	ctx := managedStepContext(t)
 	started := make(chan startObservation, len(configs))
@@ -226,8 +229,8 @@ func startProtocolIIHost(t *testing.T, ports map[semdriver.InstanceKey]*serialRe
 	for _, config := range configs {
 		instances = append(instances, life.InstanceConfig{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config})
 	}
-	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: t.TempDir(), Instances: instances},
-		managedHostOptions(ctx, 128), protocolIIHostFactory{inspectedFactory: inspectedFactory{Factory: new(Factory), started: started}, ports: ports})
+	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: state, Instances: instances},
+		managedHostOptions(ctx, 512), protocolIIHostFactory{inspectedFactory: inspectedFactory{Factory: new(Factory), started: started}, ports: ports})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,6 +246,10 @@ func startProtocolIIHost(t *testing.T, ports map[semdriver.InstanceKey]*serialRe
 	for range configs {
 		select {
 		case start := <-started:
+			if chain, ok := start.instance.(*sunSpecInstance); ok {
+				out.starts[chain.instance] = start
+				continue
+			}
 			out.starts[start.instance.(*protocolIIInstance).instance] = start
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
@@ -348,7 +355,7 @@ func TestProtocolIIIdentityEvidenceDecidesAdmissionOfItsInstanceOnly(t *testing.
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			east, west := protocolIIPort("east", 325), protocolIIPort("west", 417)
-			host := startProtocolIIHost(t, map[semdriver.InstanceKey]*serialReplay{"east": east, "west": west},
+			host := startProtocolIIHost(t, t.TempDir(), map[semdriver.InstanceKey]*serialReplay{"east": east, "west": west},
 				protocolIIHostConfig("east", "MID", test.identity), protocolIIHostConfig("west", "MAX", ""))
 			if err := host.starts["west"].err; err != nil {
 				t.Fatalf("sibling start: %v", err)
@@ -494,7 +501,7 @@ func assertProtocolIIIdentityRefused(t *testing.T, identity string) {
 func TestProtocolIIStopDuringAReadLeavesTheSibling(t *testing.T) {
 	t.Parallel()
 	east, west := protocolIIPort("east", 325), protocolIIPort("west", 417)
-	host := startProtocolIIHost(t, map[semdriver.InstanceKey]*serialReplay{"east": east, "west": west},
+	host := startProtocolIIHost(t, t.TempDir(), map[semdriver.InstanceKey]*serialReplay{"east": east, "west": west},
 		protocolIIHostConfig("east", "MID", protocolIITestIdentity), protocolIIHostConfig("west", "MAX", ""))
 	for name, port := range map[semdriver.InstanceKey]*serialReplay{"east": east, "west": west} {
 		if err := host.starts[name].err; err != nil {
@@ -635,7 +642,7 @@ func TestProtocolIIRegistersStateUnitsScalesAndValidity(t *testing.T) {
 			t.Parallel()
 			image, port := protocolIIPointImage(), protocolIIPort("east", 0)
 			port.replies = func(offset, quantity uint16) []uint16 { return slices.Clone(image[offset : offset+quantity]) }
-			host := startProtocolIIHost(t, map[semdriver.InstanceKey]*serialReplay{"east": port}, protocolIIHostConfig("east", family, ""))
+			host := startProtocolIIHost(t, t.TempDir(), map[semdriver.InstanceKey]*serialReplay{"east": port}, protocolIIHostConfig("east", family, ""))
 			if err := host.starts["east"].err; err != nil {
 				t.Fatal(err)
 			}
@@ -679,7 +686,7 @@ func TestProtocolIIRegistersStateUnitsScalesAndValidity(t *testing.T) {
 func TestProtocolIIAnUndocumentedRunStateKeepsTheLastReading(t *testing.T) {
 	t.Parallel()
 	port := protocolIIPort("east", 325)
-	host := startProtocolIIHost(t, map[semdriver.InstanceKey]*serialReplay{"east": port}, protocolIIHostConfig("east", "MID", ""))
+	host := startProtocolIIHost(t, t.TempDir(), map[semdriver.InstanceKey]*serialReplay{"east": port}, protocolIIHostConfig("east", "MID", ""))
 	if err := host.starts["east"].err; err != nil {
 		t.Fatal(err)
 	}
@@ -701,7 +708,7 @@ func TestProtocolIIAnUndocumentedRunStateKeepsTheLastReading(t *testing.T) {
 func TestProtocolIIRunStateUsesTheDeclaredVocabulary(t *testing.T) {
 	t.Parallel()
 	port := protocolIIPort("east", 325)
-	host := startProtocolIIHost(t, map[semdriver.InstanceKey]*serialReplay{"east": port}, protocolIIHostConfig("east", "MID", ""))
+	host := startProtocolIIHost(t, t.TempDir(), map[semdriver.InstanceKey]*serialReplay{"east": port}, protocolIIHostConfig("east", "MID", ""))
 	if err := host.starts["east"].err; err != nil {
 		t.Fatal(err)
 	}
@@ -802,9 +809,9 @@ func operatorSystem(inverter semreg.RelationKey) (semreg.Resource, semreg.Relati
 		BasisClass: semreg.RelationConfiguration, Basis: basis, Origin: origin, Revision: "1"}
 }
 
-// assertOperatorPath walks the graph from the operator system. It must reach
-// the inverter and, through it, each input and phase of the endpoint.
-func assertOperatorPath(t *testing.T, host *runtime.Runtime, configured semreg.RelationInstance) {
+// assertOperatorPath walks the graph from the operator resource. It must follow
+// the operator relation and, with the ones behind it, the wanted number.
+func assertOperatorPath(t *testing.T, host *runtime.Runtime, configured semreg.RelationInstance, want int) {
 	t.Helper()
 	ctx := managedStepContext(t)
 	view, err := host.Cut(ctx)
@@ -823,8 +830,8 @@ func assertOperatorPath(t *testing.T, host *runtime.Runtime, configured semreg.R
 		}
 		joined = joined || relation.Definition == configured.Definition && relation.From == configured.From && relation.To == configured.To
 	}
-	if !joined || len(walk.Page.Relations) != len(protocolIIRelations()) {
-		t.Fatalf("the walk from the operator system follows %+v", walk.Page.Relations)
+	if !joined || len(walk.Page.Relations) != want {
+		t.Fatalf("the walk from the operator resource follows %+v", walk.Page.Relations)
 	}
 }
 
@@ -845,7 +852,7 @@ func TestProtocolIIKeepsTheInverterInAnOperatorSystem(t *testing.T) {
 			host.commitRelations(t, home, func(batch *semreg.PublicationBatch) {
 				batch.ResourceUpserts, batch.RelationUpserts = []semreg.Resource{system}, []semreg.RelationInstance{configured}
 			})
-			assertOperatorPath(t, host.Runtime, configured)
+			assertOperatorPath(t, host.Runtime, configured, len(protocolIIRelations()))
 			seeded := host.assetOf(t, "east", first.AssetID)
 			former := candidatesOf(seeded, "pv.ac.aggregate_active_power")
 			for cycle, power := range []int{533, 649, 533} {
@@ -872,7 +879,7 @@ func TestProtocolIIKeepsTheInverterInAnOperatorSystem(t *testing.T) {
 				if !reflect.DeepEqual(next.Relations, seeded.Relations) {
 					t.Fatalf("the observation changed the relations: %+v, want %+v", next.Relations, seeded.Relations)
 				}
-				assertOperatorPath(t, host.Runtime, configured)
+				assertOperatorPath(t, host.Runtime, configured, len(protocolIIRelations()))
 			}
 		})
 	}
@@ -904,6 +911,6 @@ func TestProtocolIIFirstReadKeepsTheInverterInAnOperatorSystem(t *testing.T) {
 		if got := again.snapshot(t); len(got.Facts) != len(first.Facts) || len(got.Relations) != len(first.Relations) {
 			t.Fatalf("%s: %d values and relations %+v", name, len(got.Facts), got.Relations)
 		}
-		assertOperatorPath(t, again.Runtime, configured)
+		assertOperatorPath(t, again.Runtime, configured, len(protocolIIRelations()))
 	}
 }

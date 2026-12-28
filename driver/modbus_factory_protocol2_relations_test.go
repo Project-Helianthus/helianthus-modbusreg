@@ -48,11 +48,11 @@ func (h protocolIIHost) graphOf(t *testing.T, instance semdriver.InstanceKey) se
 	if err != nil {
 		t.Fatal(err)
 	}
-	at := slices.IndexFunc(cut.Snapshots, func(snapshot semreg.Snapshot) bool { return snapshot.AssetID == stamp.AssetID })
-	if at < 0 {
-		t.Fatalf("no snapshot of %s", instance)
+	own := cutOfAsset(cut, stamp.AssetID).Snapshots
+	if len(own) != 1 {
+		t.Fatalf("%d snapshots of %s", len(own), instance)
 	}
-	snapshot := cut.Snapshots[at]
+	snapshot := own[0]
 	view, err := h.Cut(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func (h protocolIIHost) graphOf(t *testing.T, instance semdriver.InstanceKey) se
 func startProtocolIIPair(t *testing.T) (protocolIIHost, *serialReplay, *serialReplay) {
 	t.Helper()
 	east, west := protocolIIPort("east", 325), protocolIIPort("west", 417)
-	host := startProtocolIIHost(t, map[semdriver.InstanceKey]*serialReplay{"east": east, "west": west},
+	host := startProtocolIIHost(t, t.TempDir(), map[semdriver.InstanceKey]*serialReplay{"east": east, "west": west},
 		protocolIIHostConfig("east", "MID", ""), protocolIIHostConfig("west", "MAX", ""))
 	for name, port := range map[semdriver.InstanceKey]*serialReplay{"east": east, "west": west} {
 		if err := host.starts[name].err; err != nil {
@@ -222,13 +222,8 @@ func TestProtocolIIKeepsAnOperatorRelationOfTheSameKey(t *testing.T) {
 	t.Parallel()
 	host, east, _ := startProtocolIIPair(t)
 	first := host.graphOf(t, "east")
-	at := slices.IndexFunc(first.Relations, func(relation semreg.RelationInstance) bool {
-		return relation.Definition.ID == "pv.relation.system_inverter"
-	})
-	if at < 0 {
-		t.Fatalf("relations %v", topologyRelations(t, first))
-	}
-	configured, key := first.Relations[at], relationKey(first.Relations[at])
+	_, key := systemInverterAbsence(t, first)
+	configured := heldRelations(semdriver.SemanticCut{Snapshots: []semreg.Snapshot{first}})[key]
 	basis := []semreg.EvidenceRef{sunSpecEvidence("evidence.operator.configuration", "one inverter")}
 	configured.BasisClass, configured.Basis, configured.Revision = semreg.RelationConfiguration, basis, "1"
 	configured.Origin = semreg.OriginRef{OriginID: "origin:operator:one-inverter", Kind: semreg.OriginOperator, Evidence: basis}
@@ -237,9 +232,8 @@ func TestProtocolIIKeepsAnOperatorRelationOfTheSameKey(t *testing.T) {
 		batch.RelationUpserts = []semreg.RelationInstance{configured}
 	})
 	seeded := host.graphOf(t, "east")
-	if len(seeded.Relations) != len(first.Relations) || !slices.ContainsFunc(seeded.Relations, func(relation semreg.RelationInstance) bool {
-		return relationKey(relation) == key && relation.BasisClass == semreg.RelationConfiguration && relation.Origin.SourceEpochID == nil
-	}) {
+	held, ok := heldRelations(semdriver.SemanticCut{Snapshots: []semreg.Snapshot{seeded}})[key]
+	if len(seeded.Relations) != len(first.Relations) || !ok || held.BasisClass != semreg.RelationConfiguration || held.Origin.SourceEpochID != nil {
 		t.Fatalf("the operator relation is not held: %+v", seeded.Relations)
 	}
 
@@ -273,15 +267,7 @@ func TestProtocolIIRelationsEndWithTheirEndpointAndReturn(t *testing.T) {
 	first, sibling := host.graphOf(t, "east"), host.graphOf(t, "west")
 	host.setDesired(t, "east", life.MethodStop, life.ObservedStopped)
 	// Another instance still reads the asset of the stopped one.
-	reader := host.starts["west"].session
-	eastOf := func() semreg.Snapshot {
-		cut, err := reader.SemanticInput().Capture(managedStepContext(t), semdriver.Filter{Assets: []semreg.AssetID{first.AssetID}})
-		if err != nil || len(cut.Snapshots) != 1 {
-			t.Fatalf("capture: %v, %d snapshots", err, len(cut.Snapshots))
-		}
-		return cut.Snapshots[0]
-	}
-	if stopped := eastOf(); len(stopped.Relations) != 0 || len(stopped.Facts) != 0 || !reflect.DeepEqual(resourceKinds(stopped), resourceKinds(first)) {
+	if stopped := host.assetOf(t, "west", first.AssetID); len(stopped.Relations) != 0 || len(stopped.Facts) != 0 || !reflect.DeepEqual(resourceKinds(stopped), resourceKinds(first)) {
 		t.Fatalf("the stopped endpoint keeps %d relations and %d values", len(stopped.Relations), len(stopped.Facts))
 	}
 	if got := host.graphOf(t, "west"); !reflect.DeepEqual(got.Relations, sibling.Relations) {
@@ -290,7 +276,7 @@ func TestProtocolIIRelationsEndWithTheirEndpointAndReturn(t *testing.T) {
 
 	east.gate <- struct{}{} // The first read of the new start.
 	host.setDesired(t, "east", life.MethodStart, life.ObservedRunning)
-	assertSameTopology(t, first, eastOf())
+	assertSameTopology(t, first, host.assetOf(t, "west", first.AssetID))
 }
 
 // assertSameTopology checks that a later run states the same relations between
@@ -513,7 +499,8 @@ func TestProtocolIIFirstReadPublishesBesideAHeldAbsence(t *testing.T) {
 // A native absence of an earlier epoch of the same source ends with its binding.
 func TestStateRelationsLeavesOutAnEndWithAnAbsence(t *testing.T) {
 	definition := func(id semreg.DefinitionID) semreg.ElementRef {
-		return semreg.PackElement(semreg.DefinitionRef{Pack: semreg.PackRef{ID: "helianthus.pack.pv", Version: "1.0.0"}, ID: id, Version: "1.0.0"})
+		pack, _, _ := strings.Cut(string(id), ".")
+		return semreg.PackElement(semreg.DefinitionRef{Pack: semreg.PackRef{ID: semreg.DefinitionID("helianthus.pack." + pack), Version: "1.0.0"}, ID: id, Version: "1.0.0"})
 	}
 	native := func(source semreg.SourceID, epoch semreg.SourceEpochID) semreg.OriginRef {
 		return semreg.OriginRef{Kind: semreg.OriginNativeObservation, SourceID: &source, SourceEpochID: &epoch}
@@ -570,6 +557,37 @@ func TestStateRelationsLeavesOutAnEndWithAnAbsence(t *testing.T) {
 			t.Errorf("%s: stated %+v, ended %+v", test.name, batch.RelationUpserts, batch.RelationWithdrawals)
 		}
 	}
+
+	// A phase or a string is part of one resource, whatever definition says so.
+	catalog, err := graph.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name      string
+		held, own semreg.DefinitionID
+		to        semreg.ResourceID
+		state     semreg.LinkState
+		stated    bool
+	}{
+		{"phase of a circuit", "infrastructure.relation.circuit_phase", "pv.relation.inverter_phase", "part", semreg.LinkQualified, false},
+		{"phase of a circuit in conflict", "infrastructure.relation.circuit_phase", "pv.relation.inverter_phase", "part", semreg.LinkConflict, false},
+		{"rejected phase of a circuit", "infrastructure.relation.circuit_phase", "pv.relation.inverter_phase", "part", semreg.LinkRejected, true},
+		{"another phase of a circuit", "infrastructure.relation.circuit_phase", "pv.relation.inverter_phase", "other", semreg.LinkQualified, true},
+		{"phase of a connector", "evse.relation.connector_phase", "pv.relation.inverter_phase", "part", semreg.LinkQualified, false},
+		{"string of an array", "pv.relation.array_string", "pv.relation.inverter_string", "part", semreg.LinkQualified, false},
+	} {
+		if contained, ok := catalog.RelationDefinition(definition(test.held)); !ok || contained.CoreType != string(graph.CoreContains) {
+			t.Fatalf("%s: %s is no containment", test.name, test.held)
+		}
+		held := semreg.RelationInstance{Definition: definition(test.held), From: "holder", To: test.to, State: test.state, Origin: operator}
+		own := semreg.RelationInstance{Definition: definition(test.own), From: "inverter", To: "part", Origin: native("source.a", "epoch.b")}
+		var batch semreg.PublicationBatch
+		stateRelations(&batch, semdriver.SemanticCut{Snapshots: []semreg.Snapshot{{Relations: []semreg.RelationInstance{held}}}}, []semreg.RelationInstance{own})
+		if got := len(batch.RelationUpserts) == 1; got != test.stated || len(batch.RelationWithdrawals) != 0 {
+			t.Errorf("%s: stated %+v, ended %+v", test.name, batch.RelationUpserts, batch.RelationWithdrawals)
+		}
+	}
 }
 
 func slotResource(t *testing.T, snapshot semreg.Snapshot, slot string) semreg.ResourceID {
@@ -597,6 +615,107 @@ func TestSunSpecStatesItsRelationsAgainAfterAnInterruption(t *testing.T) {
 	again := openNativeTestHost(t, interrupted, couplingSunSpecConfig(t, peer, topologyPV), nil).snapshot(t)
 	if got, want := topologyRelations(t, again), topologyRelations(t, first); len(want) != 12 || !slices.Equal(got, want) {
 		t.Fatalf("relations %v, want %v", got, want)
+	}
+}
+
+// Another asset can hold the operator system of the inverters of a SunSpec
+// chain. The first publication on that state leaves them there.
+func TestSunSpecFirstReadKeepsItsInvertersInASystemOfAnotherAsset(t *testing.T) {
+	t.Parallel()
+	peer, state := startNativePeer(t, twoInverterImage(t)), t.TempDir()
+	sunSpec, sibling := couplingSunSpecConfig(t, peer, topologyPV), protocolIIHostConfig("west", "MAX", "")
+	host := startProtocolIIHost(t, state, map[semdriver.InstanceKey]*serialReplay{"west": protocolIIPort("west", 417)}, sunSpec, sibling)
+	stamp, err := host.starts["solar-east"].session.Prepare(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := host.assetOf(t, "solar-east", stamp.AssetID)
+	var system semreg.Resource
+	var own []semreg.RelationKey
+	var configured []semreg.RelationInstance
+	for _, relation := range first.Relations {
+		if relation.Definition.ID == "pv.relation.system_inverter" {
+			plant, joined := operatorSystem(relationKey(relation))
+			system, own, configured = plant, append(own, relationKey(relation)), append(configured, joined)
+		}
+	}
+	if len(configured) != 2 {
+		t.Fatalf("relations %v", topologyRelations(t, first))
+	}
+	seed := func(batch *semreg.PublicationBatch) {
+		if batch.AssetID == stamp.AssetID {
+			batch.RelationWithdrawals = own
+			return
+		}
+		batch.ResourceUpserts, batch.RelationUpserts = []semreg.Resource{system}, configured
+	}
+	host.commitRelations(t, "solar-east", seed)
+	host.commitRelations(t, "west", seed)
+	seeded := topologyRelations(t, host.assetOf(t, "solar-east", stamp.AssetID))
+	interrupted := copyOfState(t, state)
+	if err := host.Close(managedStepContext(t)); err != nil {
+		t.Fatal(err)
+	}
+	for name, state := range map[string]string{"closed": state, "interrupted": interrupted} {
+		again := startProtocolIIHost(t, state, map[semdriver.InstanceKey]*serialReplay{"west": protocolIIPort("west", 417)}, sunSpec, sibling)
+		if err := again.starts["solar-east"].err; err != nil {
+			t.Fatal(err)
+		}
+		snapshot := again.assetOf(t, "solar-east", stamp.AssetID)
+		if got := topologyRelations(t, snapshot); len(got) != 10 || !slices.Equal(got, seeded) || len(snapshot.Facts) != len(first.Facts) {
+			t.Fatalf("%s: %d values and relations %v, want %d and %v", name, len(snapshot.Facts), got, len(first.Facts), seeded)
+		}
+		for _, relation := range configured {
+			// Two inverters, each with three phases and two inputs.
+			assertOperatorPath(t, again.Runtime, relation, 12)
+		}
+		if err := again.Close(managedStepContext(t)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// An operator can configure a circuit that contains a phase of the inverter.
+// The first read on that state leaves the phase to the circuit and states every
+// other relation.
+func TestProtocolIIFirstReadKeepsAPhaseInAnOperatorCircuit(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	host := openProtocolIIOnState(t, state)
+	first := host.snapshot(t)
+	slot, basis := "circuit", []semreg.EvidenceRef{sunSpecEvidence("evidence.operator.configuration", "one circuit")}
+	origin := semreg.OriginRef{OriginID: "origin:operator:one-circuit", Kind: semreg.OriginOperator, Evidence: basis}
+	circuit := semreg.Resource{ResourceID: "resource:operator:one-circuit", Kind: "resource.electrical_circuit", State: semreg.ResourceCurrent, Origin: origin, Revision: "1",
+		Anchor: semreg.ResourceAnchor{Class: semreg.AnchorFunction, Basis: semreg.AnchorOperatorSlot, Slot: &slot, Evidence: basis}}
+	configured := semreg.RelationInstance{From: circuit.ResourceID, To: slotResource(t, first, "phase-2"), State: semreg.LinkQualified,
+		Definition: semreg.PackElement(semreg.DefinitionRef{Pack: semreg.PackRef{ID: "helianthus.pack.infrastructure", Version: "1.0.0"},
+			ID: "infrastructure.relation.circuit_phase", Version: "1.0.0"}),
+		BasisClass: semreg.RelationConfiguration, Basis: basis, Origin: origin, Revision: "1"}
+	running := protocolIIHost{Runtime: host.Runtime, starts: map[semdriver.InstanceKey]startObservation{"east": host.startObservation}}
+	running.commitRelations(t, "east", func(batch *semreg.PublicationBatch) {
+		for _, relation := range first.Relations {
+			batch.RelationWithdrawals = append(batch.RelationWithdrawals, relationKey(relation))
+		}
+		sortRelationKeys(batch.RelationWithdrawals)
+		batch.ResourceUpserts, batch.RelationUpserts = []semreg.Resource{circuit}, []semreg.RelationInstance{configured}
+	})
+	interrupted := copyOfState(t, state)
+	if err := host.Close(managedStepContext(t)); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, relation := range protocolIIRelations() {
+		if relation != "pv.relation.inverter_phase inverter > phase-2" {
+			want = append(want, relation)
+		}
+	}
+	for name, state := range map[string]string{"closed": state, "interrupted": interrupted} {
+		again := openProtocolIIOnState(t, state)
+		snapshot := again.snapshot(t)
+		if got := topologyRelations(t, snapshot); !slices.Equal(got, want) || len(snapshot.Facts) != len(first.Facts) {
+			t.Fatalf("%s: %d values and relations %v, want %d and %v", name, len(snapshot.Facts), got, len(first.Facts), want)
+		}
+		assertOperatorPath(t, again.Runtime, configured, 1)
 	}
 }
 
@@ -722,5 +841,18 @@ func TestUpdateRelationsRestatesAGateRuleOfAnEarlierEpoch(t *testing.T) {
 		if restated := len(batch.RelationUpserts) == 1; restated != test.restated || len(batch.RelationWithdrawals) != 0 {
 			t.Errorf("%s: stated %+v, ended %+v", test.name, batch.RelationUpserts, batch.RelationWithdrawals)
 		}
+	}
+
+	// The cut holds the relations of every asset. The publication of a newly
+	// bound inverter ends the unstated array relation of its own asset alone.
+	inverter := semreg.ResourceID("inverter")
+	mine := semreg.RelationInstance{Definition: arrayDefinition, From: inverter, To: "array-a"}
+	other := semreg.RelationInstance{Definition: arrayDefinition, From: inverter, To: "array-b"}
+	batch := semreg.PublicationBatch{AssetID: "asset.a", IdentityLinkUpserts: []semreg.IdentityLink{{Resource: &inverter, State: semreg.LinkQualified}}}
+	updateRelations(&batch, semdriver.SemanticCut{Snapshots: []semreg.Snapshot{
+		{AssetID: "asset.a", Relations: []semreg.RelationInstance{mine}}, {AssetID: "asset.b", Relations: []semreg.RelationInstance{other}},
+	}}, nil, nil)
+	if want := []semreg.RelationKey{relationKey(mine)}; !reflect.DeepEqual(batch.RelationWithdrawals, want) {
+		t.Errorf("ended %+v, want %+v", batch.RelationWithdrawals, want)
 	}
 }
