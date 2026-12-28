@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -49,6 +50,48 @@ func openObservedAccess(t *testing.T, peer *admissionPeer, sink modbus.TCPTransp
 		t.Fatal(err)
 	}
 	return access, resolved
+}
+
+func TestRegisterReadKeepsAnAcceptedReplyAcrossItsDeadline(t *testing.T) {
+	for _, exception := range []bool{false, true} {
+		name := "registers"
+		if exception {
+			name = "exception"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			peer := startAdmissionPeer(t, map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500)})
+			if exception {
+				peer.set(1, sendFrames(func(correct []byte) [][]byte { return [][]byte{exceptionFrame(correct, 1)} }))
+			}
+			access, resolved := openStallingAccess(t, peer, registerReadTimeout+100*time.Millisecond, 32)
+			session := newAdmissionSession()
+			var calls nativeCalls
+			if err := calls.open(&access.fenced); err != nil {
+				t.Fatal(err)
+			}
+			defer calls.end()
+			if err := access.registerRead(&calls, session, resolved.tcp.DialTimeout); err != nil {
+				t.Fatal(err)
+			}
+			read := session.methods["read-registers"]
+			reply, err := read(managedStepContext(t), []byte(`{"unit_id":1,"function":3,"offset":40000,"quantity":2}`))
+			if exception {
+				var protocol *modbus.ProtocolError
+				if !errors.As(err, &protocol) || protocol.Kind != modbus.ErrorExceptionResponse || protocol.ExceptionCode != 2 {
+					t.Fatalf("register read returned %s, %v, want Modbus exception 2", reply, err)
+				}
+				return
+			}
+			var registers registerReadResult
+			if err != nil {
+				t.Fatalf("register read failed: %v", err)
+			}
+			if err := json.Unmarshal(reply, &registers); err != nil || !slices.Equal(registers.Words, []uint16{0x5375, 0x6e53}) {
+				t.Fatalf("register read returned %s, want the matching reply", reply)
+			}
+		})
+	}
 }
 
 // A deadline that passes while the transport examines a dropped frame ends the
@@ -136,7 +179,7 @@ func TestTCPReadKeepsTheDeadlineOfItsCaller(t *testing.T) {
 	if errors.As(err, &conflict) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("read ended with %v, want the deadline of the caller", err)
 	}
-	if stated := withoutEndpoint(ctx, err); !errors.Is(stated, context.DeadlineExceeded) || strings.Contains(stated.Error(), causeUnitTwo) {
+	if stated := withoutEndpoint(err); !errors.Is(stated, context.DeadlineExceeded) || strings.Contains(stated.Error(), causeUnitTwo) {
 		t.Fatalf("register read states %v, want the deadline of the caller", stated)
 	}
 }
@@ -288,7 +331,7 @@ func TestReadConnectedKeepsTheEndOfItsCaller(t *testing.T) {
 			if !errors.Is(err, tc.want) || errors.As(err, &conflict) || !time.Now().Before(end) {
 				t.Fatalf("read ended with %v, want %v", err, tc.want)
 			}
-			if stated := withoutEndpoint(ctx, err); !errors.Is(stated, tc.want) || strings.Contains(stated.Error(), causeUnitTwo) {
+			if stated := withoutEndpoint(err); !errors.Is(stated, tc.want) || strings.Contains(stated.Error(), causeUnitTwo) {
 				t.Fatalf("register read states %v, want %v", stated, tc.want)
 			}
 		})

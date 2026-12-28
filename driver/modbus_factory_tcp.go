@@ -234,7 +234,11 @@ func (a *tcpRegisterAccess) awaitReply(ctx context.Context, handle modbus.TCPReq
 			// A request left in flight would make a later frame ambiguous.
 			_ = a.endpoint.Cancel(handle)
 		}
-		if exception := exceptionReply(err); exception != nil && !errors.Is(err, context.Canceled) {
+		if errors.Is(err, context.Canceled) {
+			// The socket timeout is a side effect of interrupting the canceled read.
+			return modbus.TCPReadBatch{}, context.Canceled
+		}
+		if exception := exceptionReply(err); exception != nil {
 			// A malformed late reply in the same batch is not the answer.
 			return modbus.TCPReadBatch{}, exception
 		}

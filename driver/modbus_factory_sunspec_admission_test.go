@@ -322,16 +322,19 @@ func TestSunSpecStopDuringAConflictingPoll(t *testing.T) {
 func TestSunSpecStartCanceledDuringAConflictClosesTheConnection(t *testing.T) {
 	peer := startAdmissionPeer(t, map[byte][]uint16{1: inverterImage(t, "synthetic-a", 2500)})
 	ctx, cancel := context.WithCancel(managedStepContext(t))
+	defer cancel()
 	peer.set(1, func(correct []byte) ([][]byte, bool) {
-		time.AfterFunc(admissionPause, cancel)
+		// Let the driver drop the conflicting frame and block on its next read.
+		time.AfterFunc(5*admissionPause, cancel)
 		return fromUnitTwo(correct)
 	})
 	instance := constructDefault(t, new(Factory), admissionConfig(t, "solar-east", peer, `"units":[1],`, time.Hour))
 	session := newAdmissionSession()
 	err := instance.Start(ctx, session)
 	var conflict *unitConflictError
-	if !errors.Is(err, context.Canceled) || errors.As(err, &conflict) {
-		t.Fatalf("canceled start = %v", err)
+	var failure *StartFailure
+	if !errors.Is(err, context.Canceled) || errors.As(err, &conflict) || errors.As(err, &failure) || isTimeout(err) {
+		t.Fatalf("canceled start = %v, want cancellation without a start failure or timeout", err)
 	}
 	if len(session.batches) != 0 || len(session.members) != 0 {
 		t.Fatal("a canceled start published")

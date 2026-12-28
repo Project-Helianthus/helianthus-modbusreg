@@ -361,7 +361,7 @@ func TestReadConnectedKeepsTheConflictOfAClosedConnection(t *testing.T) {
 	ctx := managedStepContext(t)
 	_, err = access.readConnected(ctx, 1, request, resolved.tcp.DialTimeout, time.Now().Add(registerReadTimeout))
 	var conflict *unitConflictError
-	if !errors.As(err, &conflict) || !strings.Contains(withoutEndpoint(ctx, err).Error(), causeUnitTwo) {
+	if !errors.As(err, &conflict) || !strings.Contains(withoutEndpoint(err).Error(), causeUnitTwo) {
 		t.Fatalf("read ended with %v, want the conflict", err)
 	}
 	if seen := peer.seen(); seen != 1 {

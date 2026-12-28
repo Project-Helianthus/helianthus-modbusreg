@@ -173,9 +173,7 @@ func (a *tcpRegisterAccess) registerRead(calls *nativeCalls, registry semdriver.
 			end := time.Now().Add(registerReadTimeout)
 			view, err := a.readConnected(ctx, unit, request, dialTimeout, end)
 			if err != nil {
-				ended, cancel := context.WithDeadline(ctx, end)
-				defer cancel()
-				return nil, withoutEndpoint(ended, err)
+				return nil, withoutEndpoint(err)
 			}
 			return json.Marshal(newRegisterReadResult(view.Record()))
 		})
@@ -184,8 +182,8 @@ func (a *tcpRegisterAccess) registerRead(calls *nativeCalls, registry semdriver.
 
 // readConnected reads on the connection of the instance. The endpoint learns
 // of a closed idle connection from the read that fails on it, so a read that
-// loses the connection runs once more on the next one. A read that another unit
-// answered has its reason and is not repeated. The call has until end, which is
+// loses the connection runs once more on the next one. A unit conflict or a
+// device exception ends the call. The call has until end, which is
 // apart from the deadline of its caller: a read that reaches end can still state
 // what answered it, and a caller that gives up gets its own reason.
 func (a *tcpRegisterAccess) readConnected(ctx context.Context, unit byte, request modbus.ReadRegistersRequest, dialTimeout time.Duration, end time.Time) (modbusreg.LogicalViewSnapshot, error) {
@@ -197,21 +195,24 @@ func (a *tcpRegisterAccess) readConnected(ctx context.Context, unit byte, reques
 		}
 		view, err := a.readUntil(ctx, unit, request, end)
 		var conflict *unitConflictError
-		if err == nil || errors.As(err, &conflict) || attempt > 0 || connecting.Err() != nil || !a.endpoint.Snapshot().ReconnectRequired {
+		if err == nil || errors.As(err, &conflict) || exceptionReply(err) != nil || attempt > 0 || connecting.Err() != nil || !a.endpoint.Snapshot().ReconnectRequired {
 			return view, err
 		}
 	}
 }
 
-// withoutEndpoint states why a read failed. The text of a network error names
-// the address of the endpoint, so a fixed text stands in its place.
-func withoutEndpoint(ctx context.Context, err error) error {
+// withoutEndpoint formats the outcome recorded by the read. The text of a
+// network error names the address of the endpoint, so a fixed text stands in
+// its place.
+func withoutEndpoint(err error) error {
 	var conflict *unitConflictError
 	if errors.As(err, &conflict) {
 		return fmt.Errorf("the register read was refused: %s", conflict)
 	}
-	if ended := ctx.Err(); ended != nil {
-		return fmt.Errorf("the register read ended without an answer: %w", ended)
+	for _, ended := range []error{context.Canceled, context.DeadlineExceeded} {
+		if errors.Is(err, ended) {
+			return fmt.Errorf("the register read ended without an answer: %w", ended)
+		}
 	}
 	var network interface {
 		error
