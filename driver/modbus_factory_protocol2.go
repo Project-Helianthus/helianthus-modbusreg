@@ -431,7 +431,9 @@ func publishProtocolII(ctx context.Context, session *endpointPublicationSession,
 		}
 		session.updateGraph(batch)
 		session.withdrawUnstated(batch)
-		updateRelations(batch, cut, graph.relations(stamp, protocolIITopology(graph)), nil)
+		// The options configure no array, so an array relation is not this
+		// endpoint's to end.
+		stateRelations(batch, cut, graph.relations(stamp, protocolIITopology(graph)))
 	})
 	if err != nil {
 		return err

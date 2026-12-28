@@ -353,6 +353,66 @@ func TestProtocolIIStatesItsRelationsAgainAfterARestart(t *testing.T) {
 	}
 }
 
+// An operator can configure an array behind the inverter. The endpoint has no
+// operand for one, so its first read after a restart leaves that relation.
+func TestProtocolIIKeepsAnOperatorArrayRelationAfterARestart(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	host := openProtocolIIOnState(t, state)
+	inverter := slotResource(t, host.snapshot(t), "inverter")
+	slot, basis := "array", []semreg.EvidenceRef{sunSpecEvidence("evidence.operator.configuration", "one array")}
+	origin := semreg.OriginRef{OriginID: "origin:operator:one-array", Kind: semreg.OriginOperator, Evidence: basis}
+	array := semreg.Resource{ResourceID: "resource:operator:one-array", Kind: "resource.pv_array", State: semreg.ResourceCurrent, Origin: origin, Revision: "1",
+		Anchor: semreg.ResourceAnchor{Class: semreg.AnchorFunction, Basis: semreg.AnchorOperatorSlot, Slot: &slot, Evidence: basis}}
+	configured := semreg.RelationInstance{Definition: arrayDefinition, From: inverter, To: array.ResourceID, State: semreg.LinkQualified,
+		BasisClass: semreg.RelationConfiguration, Basis: basis, Origin: origin, Revision: "1"}
+	running := protocolIIHost{Runtime: host.Runtime, starts: map[semdriver.InstanceKey]startObservation{"east": host.startObservation}}
+	running.commitRelations(t, "east", func(batch *semreg.PublicationBatch) {
+		batch.ResourceUpserts, batch.RelationUpserts = []semreg.Resource{array}, []semreg.RelationInstance{configured}
+	})
+	seeded := host.snapshot(t)
+	interrupted := copyOfState(t, state)
+	if err := host.Close(managedStepContext(t)); err != nil {
+		t.Fatal(err)
+	}
+	for name, state := range map[string]string{"closed": state, "interrupted": interrupted} {
+		t.Run(name, func(t *testing.T) {
+			again := openProtocolIIOnState(t, state).snapshot(t)
+			assertSameTopologyExcept(t, seeded, again, relationKey(configured))
+		})
+	}
+}
+
+// assertSameTopologyExcept checks that a later run states the relations of the
+// endpoint again and holds the operator relation of the key unchanged.
+func assertSameTopologyExcept(t *testing.T, first, again semreg.Snapshot, key semreg.RelationKey) {
+	t.Helper()
+	operator := func(snapshot *semreg.Snapshot) semreg.RelationInstance {
+		at := slices.IndexFunc(snapshot.Relations, func(relation semreg.RelationInstance) bool { return relationKey(relation) == key })
+		if at < 0 {
+			t.Fatalf("the operator relation is not held: %+v", snapshot.Relations)
+		}
+		out := snapshot.Relations[at]
+		snapshot.Relations = slices.Delete(slices.Clone(snapshot.Relations), at, at+1)
+		return out
+	}
+	if before, after := operator(&first), operator(&again); !reflect.DeepEqual(before, after) {
+		t.Fatalf("operator relation %+v after %+v", after, before)
+	}
+	assertSameTopology(t, first, again)
+}
+
+func slotResource(t *testing.T, snapshot semreg.Snapshot, slot string) semreg.ResourceID {
+	t.Helper()
+	at := slices.IndexFunc(snapshot.Resources, func(resource semreg.Resource) bool {
+		return resource.Anchor.Slot != nil && *resource.Anchor.Slot == slot
+	})
+	if at < 0 {
+		t.Fatalf("no resource in slot %s", slot)
+	}
+	return snapshot.Resources[at].ResourceID
+}
+
 // The shared publication restates the relations of a SunSpec chain in the same
 // way.
 func TestSunSpecStatesItsRelationsAgainAfterAnInterruption(t *testing.T) {
@@ -464,27 +524,28 @@ func TestProtocolIITopologyNeedsBothSubjects(t *testing.T) {
 	}
 }
 
-// A held relation is stated again only when it is of another source epoch. The
-// host gives a held relation a binding identifier of its own.
+// A held relation is stated again only when it is of an earlier epoch of the
+// same source. The host gives a held relation a binding identifier of its own.
 func TestUpdateRelationsRestatesAGateRuleOfAnEarlierEpoch(t *testing.T) {
-	relation := func(epoch semreg.SourceEpochID, binding semreg.NativeBindingID) semreg.RelationInstance {
+	relation := func(source semreg.SourceID, epoch semreg.SourceEpochID, binding semreg.NativeBindingID) semreg.RelationInstance {
 		out := semreg.RelationInstance{From: "inverter", To: "input-1", Definition: semreg.PackElement(semreg.DefinitionRef{
 			Pack: semreg.PackRef{ID: "helianthus.pack.pv", Version: "1.0.0"}, ID: "pv.relation.inverter_input", Version: "1.0.0"})}
 		if epoch != "" {
-			out.Origin.SourceEpochID, out.Origin.BindingID = &epoch, &binding
+			out.Origin.SourceID, out.Origin.SourceEpochID, out.Origin.BindingID = &source, &epoch, &binding
 		}
 		return out
 	}
-	stated := relation("epoch.b", "binding")
+	stated, operator := relation("source.a", "epoch.b", "binding"), relation("", "", "")
 	for _, test := range []struct {
 		name         string
 		held, stated semreg.RelationInstance
 		restated     bool
 	}{
-		{"same epoch", relation("epoch.b", "binding@host"), stated, false},
-		{"earlier epoch", relation("epoch.a", "binding@host"), stated, true},
-		{"operator relation", relation("", ""), relation("", ""), false},
-		{"gate rule on a held operator relation", relation("", ""), stated, false},
+		{"same epoch", relation("source.a", "epoch.b", "binding@host"), stated, false},
+		{"earlier epoch", relation("source.a", "epoch.a", "binding@host"), stated, true},
+		{"another source", relation("source.b", "epoch.a", "binding@host"), stated, false},
+		{"operator relation", operator, operator, false},
+		{"gate rule on a held operator relation", operator, stated, false},
 	} {
 		var batch semreg.PublicationBatch
 		updateRelations(&batch, semdriver.SemanticCut{Snapshots: []semreg.Snapshot{{Relations: []semreg.RelationInstance{test.held}}}}, []semreg.RelationInstance{test.stated}, nil)

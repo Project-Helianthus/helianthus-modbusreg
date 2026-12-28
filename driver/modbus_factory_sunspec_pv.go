@@ -330,12 +330,24 @@ func relationKey(relation semreg.RelationInstance) semreg.RelationKey {
 	return semreg.RelationKey{Definition: relation.Definition, From: relation.From, To: relation.To}
 }
 
-// updateRelations adds each stated relation the graph does not hold. It
-// withdraws the relations of a withdrawn inverter or meter, and the array or
-// grid-connection relation of a newly bound inverter or meter that the
-// configuration no longer states. A gate rule of an earlier source epoch ends
-// with its binding, which can be in the batch that binds the inverter again, so
-// it is stated anew. A held operator relation has no epoch and is kept.
+// stateRelations adds each stated relation the graph does not hold and ends
+// none. A gate rule of an earlier epoch of the same source ends with its
+// binding, which can be in the batch that binds the inverter again, so it is
+// stated anew. A held operator relation has no epoch and is kept, and so is the
+// relation of another source, which that source alone may replace.
+func stateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance) {
+	held := heldRelations(cut)
+	for _, relation := range stated {
+		if former, ok := held[relationKey(relation)]; !ok || ofAnEarlierEpoch(former, relation) {
+			batch.RelationUpserts = append(batch.RelationUpserts, relation)
+		}
+	}
+}
+
+// updateRelations states the relations of a publication. It also withdraws the
+// relations of a withdrawn inverter or meter, and the array or grid-connection
+// relation of a newly bound inverter or meter that the configuration no longer
+// states.
 func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance, withdrawn map[semreg.ResourceID]bool) {
 	bound := make(map[semreg.ResourceID]bool)
 	for _, link := range batch.IdentityLinkUpserts {
@@ -343,16 +355,12 @@ func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, 
 			bound[*link.Resource] = true
 		}
 	}
-	held := heldRelations(cut)
+	stateRelations(batch, cut, stated)
 	current := make(map[semreg.RelationKey]bool)
 	for _, relation := range stated {
-		key := relationKey(relation)
-		current[key] = true
-		if former, ok := held[key]; !ok || ofAnotherSourceEpoch(former, relation) {
-			batch.RelationUpserts = append(batch.RelationUpserts, relation)
-		}
+		current[relationKey(relation)] = true
 	}
-	for key := range held {
+	for key := range heldRelations(cut) {
 		if current[key] {
 			continue
 		}
@@ -436,13 +444,13 @@ func heldRelations(cut semdriver.SemanticCut) map[semreg.RelationKey]semreg.Rela
 	return held
 }
 
-// ofAnotherSourceEpoch reports whether two statements of a relation are of
-// different source epochs. An operator relation has no epoch and ends with none,
-// so a held one stays as it is. The host gives a held relation a binding
-// identifier of its own, so the bindings do not compare.
-func ofAnotherSourceEpoch(held, stated semreg.RelationInstance) bool {
-	former, next := held.Origin.SourceEpochID, stated.Origin.SourceEpochID
-	return former != nil && next != nil && *former != *next
+// ofAnEarlierEpoch reports whether a held relation is of the source that states
+// it now and of another epoch of that source. The host gives a held relation a
+// binding identifier of its own, so the bindings do not compare.
+func ofAnEarlierEpoch(held, stated semreg.RelationInstance) bool {
+	former, next := held.Origin, stated.Origin
+	return former.SourceID != nil && next.SourceID != nil && *former.SourceID == *next.SourceID &&
+		former.SourceEpochID != nil && next.SourceEpochID != nil && *former.SourceEpochID != *next.SourceEpochID
 }
 
 func sortRelationKeys(keys []semreg.RelationKey) { slices.SortFunc(keys, compareRelationKeys) }
