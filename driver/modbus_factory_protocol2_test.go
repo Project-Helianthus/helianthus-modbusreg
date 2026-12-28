@@ -18,6 +18,7 @@ import (
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/tree"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/graph"
 )
 
 func protocolIITestConfig(family string) semdriver.Config {
@@ -787,5 +788,122 @@ func TestProtocolIIRunStateUsesTheDeclaredVocabulary(t *testing.T) {
 	port.step(t, "")
 	if after := published(); after.Key.FactID != before.Key.FactID || *after.Value.Symbol != *before.Value.Symbol || !reflect.DeepEqual(after.Times.ReceivedAt, before.Times.ReceivedAt) {
 		t.Errorf("run state after an undocumented code = %+v, want %+v", after, before)
+	}
+}
+
+// operatorSystem is a PV system that an operator configured, with the relation
+// that joins the inverter to it.
+func operatorSystem(inverter semreg.RelationKey) (semreg.Resource, semreg.RelationInstance) {
+	slot, basis := "plant", []semreg.EvidenceRef{sunSpecEvidence("evidence.operator.configuration", "one plant")}
+	origin := semreg.OriginRef{OriginID: "origin:operator:one-plant", Kind: semreg.OriginOperator, Evidence: basis}
+	system := semreg.Resource{ResourceID: "resource:operator:one-plant", Kind: "resource.pv_system", State: semreg.ResourceCurrent, Origin: origin, Revision: "1",
+		Anchor: semreg.ResourceAnchor{Class: semreg.AnchorFunction, Basis: semreg.AnchorOperatorSlot, Slot: &slot, Evidence: basis}}
+	return system, semreg.RelationInstance{Definition: inverter.Definition, From: system.ResourceID, To: inverter.To, State: semreg.LinkQualified,
+		BasisClass: semreg.RelationConfiguration, Basis: basis, Origin: origin, Revision: "1"}
+}
+
+// assertOperatorPath walks the graph from the operator system. It must reach
+// the inverter and, through it, each input and phase of the endpoint.
+func assertOperatorPath(t *testing.T, host *runtime.Runtime, configured semreg.RelationInstance) {
+	t.Helper()
+	ctx := managedStepContext(t)
+	view, err := host.Cut(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	walk, err := view.Traverse(ctx, graph.TraversalRequest{Entry: graph.EntryPoint{Kind: graph.EntryResource, Resource: configured.From},
+		Planes: []graph.PlaneID{graph.PlanePhysical}, Direction: graph.DirectionOutgoing, Depth: 8, PageSize: 256})
+	if err := errors.Join(err, view.Close()); err != nil {
+		t.Fatal(err)
+	}
+	joined := false
+	for _, relation := range walk.Page.Relations {
+		if relation.State != semreg.LinkQualified {
+			t.Fatalf("the walk follows %+v", relation)
+		}
+		joined = joined || relation.Definition == configured.Definition && relation.From == configured.From && relation.To == configured.To
+	}
+	if !joined || len(walk.Page.Relations) != len(protocolIIRelations()) {
+		t.Fatalf("the walk from the operator system follows %+v", walk.Page.Relations)
+	}
+}
+
+// An operator can join the inverter to another PV system, of this endpoint's
+// asset or of another one. The next observations publish their values and leave
+// the inverter to that system. The endpoint states its own system again when
+// the operator has withdrawn the relation.
+func TestProtocolIIKeepsTheInverterInAnOperatorSystem(t *testing.T) {
+	t.Parallel()
+	for _, home := range []semdriver.InstanceKey{"east", "west"} {
+		t.Run(string(home), func(t *testing.T) {
+			t.Parallel()
+			host, east, _ := startProtocolIIPair(t)
+			first := host.graphOf(t, "east")
+			_, own := systemInverterAbsence(t, first)
+			system, configured := operatorSystem(own)
+			host.commitRelations(t, "east", func(batch *semreg.PublicationBatch) { batch.RelationWithdrawals = []semreg.RelationKey{own} })
+			host.commitRelations(t, home, func(batch *semreg.PublicationBatch) {
+				batch.ResourceUpserts, batch.RelationUpserts = []semreg.Resource{system}, []semreg.RelationInstance{configured}
+			})
+			assertOperatorPath(t, host.Runtime, configured)
+			seeded := host.assetOf(t, "east", first.AssetID)
+			former := candidatesOf(seeded, "pv.ac.aggregate_active_power")
+			for cycle, power := range []int{533, 649, 533} {
+				withdrawn := cycle == 2
+				if withdrawn {
+					host.commitRelations(t, home, func(batch *semreg.PublicationBatch) {
+						batch.RelationWithdrawals = []semreg.RelationKey{relationKey(configured)}
+					})
+				}
+				east.set(func() { east.replies = protocolIIReplies(3, power) })
+				east.step(t, "")
+				next := host.assetOf(t, "east", first.AssetID)
+				value := candidatesOf(next, "pv.ac.aggregate_active_power")
+				if len(former) != 1 || len(value) != 1 || !newReceipt(former[0], value[0]) {
+					t.Fatalf("observation %+v after %+v", value, former)
+				}
+				former = value
+				if withdrawn {
+					if got := topologyRelations(t, next); !slices.Equal(got, protocolIIRelations()) {
+						t.Fatalf("relations %v after the operator relation, want %v", got, protocolIIRelations())
+					}
+					continue
+				}
+				if !reflect.DeepEqual(next.Relations, seeded.Relations) {
+					t.Fatalf("the observation changed the relations: %+v, want %+v", next.Relations, seeded.Relations)
+				}
+				assertOperatorPath(t, host.Runtime, configured)
+			}
+		})
+	}
+}
+
+// A state of a driver that stated no relation can hold the inverter in an
+// operator system. The first read on that state leaves it there.
+func TestProtocolIIFirstReadKeepsTheInverterInAnOperatorSystem(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	host := openProtocolIIOnState(t, state)
+	first := host.snapshot(t)
+	_, own := systemInverterAbsence(t, first)
+	system, configured := operatorSystem(own)
+	running := protocolIIHost{Runtime: host.Runtime, starts: map[semdriver.InstanceKey]startObservation{"east": host.startObservation}}
+	running.commitRelations(t, "east", func(batch *semreg.PublicationBatch) {
+		for _, relation := range first.Relations {
+			batch.RelationWithdrawals = append(batch.RelationWithdrawals, relationKey(relation))
+		}
+		sortRelationKeys(batch.RelationWithdrawals)
+		batch.ResourceUpserts, batch.RelationUpserts = []semreg.Resource{system}, []semreg.RelationInstance{configured}
+	})
+	interrupted := copyOfState(t, state)
+	if err := host.Close(managedStepContext(t)); err != nil {
+		t.Fatal(err)
+	}
+	for name, state := range map[string]string{"closed": state, "interrupted": interrupted} {
+		again := openProtocolIIOnState(t, state)
+		if got := again.snapshot(t); len(got.Facts) != len(first.Facts) || len(got.Relations) != len(first.Relations) {
+			t.Fatalf("%s: %d values and relations %+v", name, len(got.Facts), got.Relations)
+		}
+		assertOperatorPath(t, again.Runtime, configured)
 	}
 }

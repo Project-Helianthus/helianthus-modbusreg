@@ -336,11 +336,12 @@ func relationKey(relation semreg.RelationInstance) semreg.RelationKey {
 // stated anew. A held operator relation has no epoch and is kept, and so is the
 // relation of another source, which that source alone may replace. A relation
 // with a held absence at one of its ends is left out, because the graph refuses
-// a batch that states both.
+// a batch that states both. So is a relation whose far end is already joined to
+// another resource, because the graph then marks both relations as a conflict.
 func stateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance) {
 	held := heldRelations(cut)
 	for _, relation := range stated {
-		if excludedByAbsence(cut, relation) {
+		if excludedByAbsence(cut, relation) || joinedElsewhere(cut, relation) {
 			continue
 		}
 		if former, ok := held[relationKey(relation)]; !ok || ofAnEarlierEpoch(former.Origin, relation.Origin) {
@@ -458,6 +459,28 @@ func excludedByAbsence(cut semdriver.SemanticCut, relation semreg.RelationInstan
 			atEnd := absence.Side == semreg.AbsenceFrom && absence.Resource == relation.From ||
 				absence.Side == semreg.AbsenceTo && absence.Resource == relation.To
 			if atEnd && absence.Definition == relation.Definition && !ofAnEarlierEpoch(absence.Origin, relation.Origin) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// joinedElsewhere reports whether the graph joins the far end of a PV topology
+// relation to another resource by the same definition. The catalog admits one PV
+// system for an inverter and one inverter for an input, a string or a phase. A
+// relation of an earlier epoch of the same source ends with its binding and
+// joins nothing.
+func joinedElsewhere(cut semdriver.SemanticCut, relation semreg.RelationInstance) bool {
+	switch relation.Definition.ID {
+	case "pv.relation.system_inverter", "pv.relation.inverter_input", "pv.relation.inverter_string", "pv.relation.inverter_phase":
+	default:
+		return false
+	}
+	for _, snapshot := range cut.Snapshots {
+		for _, held := range snapshot.Relations {
+			if held.Definition == relation.Definition && held.To == relation.To && held.From != relation.From &&
+				(held.State == semreg.LinkQualified || held.State == semreg.LinkConflict) && !ofAnEarlierEpoch(held.Origin, relation.Origin) {
 				return true
 			}
 		}

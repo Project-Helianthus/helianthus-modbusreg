@@ -184,6 +184,17 @@ func TestProtocolIIStatesTheRelationsOfEachEndpointOnTheHost(t *testing.T) {
 	}
 }
 
+// assetOf reads the snapshot of one asset. It walks no path, so it also serves a
+// graph in which the PV system of the endpoint has none.
+func (h protocolIIHost) assetOf(t *testing.T, instance semdriver.InstanceKey, asset semreg.AssetID) semreg.Snapshot {
+	t.Helper()
+	cut, err := h.starts[instance].session.SemanticInput().Capture(managedStepContext(t), semdriver.Filter{Assets: []semreg.AssetID{asset}})
+	if err != nil || len(cut.Snapshots) != 1 {
+		t.Fatalf("capture: %v, %d snapshots", err, len(cut.Snapshots))
+	}
+	return cut.Snapshots[0]
+}
+
 // commitRelations publishes a change of the relations alone through the session
 // of a running instance.
 func (h protocolIIHost) commitRelations(t *testing.T, instance semdriver.InstanceKey, change func(*semreg.PublicationBatch)) {
@@ -436,21 +447,13 @@ func TestProtocolIIPublishesBesideAnOperatorAbsence(t *testing.T) {
 	host.commitRelations(t, "east", func(batch *semreg.PublicationBatch) {
 		batch.RelationWithdrawals, batch.AbsenceUpserts = []semreg.RelationKey{key}, []semreg.RelationAbsence{absence}
 	})
-	// The graph has no path from the system here, so the snapshot is read alone.
-	read := func() semreg.Snapshot {
-		cut, err := host.starts["east"].session.SemanticInput().Capture(managedStepContext(t), semdriver.Filter{Assets: []semreg.AssetID{first.AssetID}})
-		if err != nil || len(cut.Snapshots) != 1 {
-			t.Fatalf("capture: %v, %d snapshots", err, len(cut.Snapshots))
-		}
-		return cut.Snapshots[0]
-	}
-	seeded := read()
+	seeded := host.assetOf(t, "east", first.AssetID)
 	if len(seeded.RelationAbsences) != 1 {
 		t.Fatalf("absences %+v", seeded.RelationAbsences)
 	}
 	east.set(func() { east.replies = protocolIIReplies(3, 533) })
 	east.step(t, "")
-	beside := read()
+	beside := host.assetOf(t, "east", first.AssetID)
 	before, after := candidatesOf(seeded, "pv.ac.aggregate_active_power"), candidatesOf(beside, "pv.ac.aggregate_active_power")
 	if len(before) != 1 || len(after) != 1 || !newReceipt(before[0], after[0]) {
 		t.Fatalf("observation %+v after %+v", after, before)
@@ -464,7 +467,7 @@ func TestProtocolIIPublishesBesideAnOperatorAbsence(t *testing.T) {
 	})
 	east.set(func() { east.replies = protocolIIReplies(3, 649) })
 	east.step(t, "")
-	if got := topologyRelations(t, read()); !slices.Equal(got, protocolIIRelations()) {
+	if got := topologyRelations(t, host.assetOf(t, "east", first.AssetID)); !slices.Equal(got, protocolIIRelations()) {
 		t.Fatalf("relations %v after the absence, want %v", got, protocolIIRelations())
 	}
 }
@@ -538,6 +541,33 @@ func TestStateRelationsLeavesOutAnEndWithAnAbsence(t *testing.T) {
 		stateRelations(&batch, semdriver.SemanticCut{Snapshots: []semreg.Snapshot{held}}, []semreg.RelationInstance{stated})
 		if got := len(batch.RelationUpserts) == 1; got != test.stated || len(batch.AbsenceWithdrawals) != 0 {
 			t.Errorf("%s: stated %+v, ended %+v", test.name, batch.RelationUpserts, batch.AbsenceWithdrawals)
+		}
+	}
+
+	// So does a relation that joins the far end to another resource, when it
+	// takes part in the graph and does not end with an earlier epoch.
+	for _, test := range []struct {
+		name       string
+		definition semreg.DefinitionID
+		to         semreg.ResourceID
+		state      semreg.LinkState
+		origin     semreg.OriginRef
+		stated     bool
+	}{
+		{"operator relation", "pv.relation.system_inverter", "inverter", semreg.LinkQualified, operator, false},
+		{"operator relation in conflict", "pv.relation.system_inverter", "inverter", semreg.LinkConflict, operator, false},
+		{"rejected operator relation", "pv.relation.system_inverter", "inverter", semreg.LinkRejected, operator, true},
+		{"relation of another source", "pv.relation.system_inverter", "inverter", semreg.LinkQualified, native("source.b", "epoch.a"), false},
+		{"relation of an earlier epoch", "pv.relation.system_inverter", "inverter", semreg.LinkQualified, native("source.a", "epoch.a"), true},
+		{"relation of another inverter", "pv.relation.system_inverter", "inverter-b", semreg.LinkQualified, operator, true},
+		{"relation of another definition", "pv.relation.inverter_phase", "inverter", semreg.LinkQualified, operator, true},
+	} {
+		held := semreg.RelationInstance{Definition: definition(test.definition), From: "plant", To: test.to, State: test.state, Origin: test.origin}
+		own := semreg.RelationInstance{Definition: definition("pv.relation.system_inverter"), From: "system", To: "inverter", Origin: native("source.a", "epoch.b")}
+		var batch semreg.PublicationBatch
+		stateRelations(&batch, semdriver.SemanticCut{Snapshots: []semreg.Snapshot{{Relations: []semreg.RelationInstance{held}}}}, []semreg.RelationInstance{own})
+		if got := len(batch.RelationUpserts) == 1; got != test.stated || len(batch.RelationWithdrawals) != 0 {
+			t.Errorf("%s: stated %+v, ended %+v", test.name, batch.RelationUpserts, batch.RelationWithdrawals)
 		}
 	}
 }
