@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,6 +70,39 @@ func (r *rig) published() string {
 		return ""
 	}
 	return f.Symbol
+}
+
+// committed is the supply state of the publication the session holds. published
+// is the reader's own evaluation, which takes a readback before it is committed.
+func (r *rig) committed() string {
+	r.session.mu.Lock()
+	defer r.session.mu.Unlock()
+	id := r.pub.EVSECandidateIdentifier(reader.ElementSupply)
+	for _, envelope := range r.session.snapshot.Facts {
+		for _, candidate := range envelope.Candidates {
+			if scopedAs(id, candidate.CandidateID) && candidate.Value != nil && candidate.Value.Symbol != nil {
+				return "evse.status.supply." + candidate.Value.Symbol.Token
+			}
+		}
+	}
+	return ""
+}
+
+// wantSupply requires the state in the reader's evaluation and in the committed
+// publication.
+func (r *rig) wantSupply(symbol string) {
+	r.t.Helper()
+	if view, committed := r.published(), r.committed(); view != symbol || committed != symbol {
+		r.t.Fatalf("published %q, committed %q, want %q", view, committed, symbol)
+	}
+}
+
+// completed returns after the exchange under way has ended. The peer logs a
+// request before it answers it; the writer holds its lifecycle lock from before
+// that request until the publication of the readback has returned.
+func (r *rig) completed() {
+	r.writer.mu.Lock()
+	defer r.writer.mu.Unlock()
 }
 
 // confirmed requires a completion that the supply state of its own readback
@@ -325,7 +359,8 @@ func (c *fakeClock) dueAt(at time.Time) bool {
 }
 
 // tick waits until the clock holds the waits of the given seconds, scripts the
-// exchange that follows and moves the clock to the first of them.
+// exchange that follows, moves the clock to the first of them and returns when
+// that exchange has completed.
 func (r *rig) tick(returned scalars, seconds ...int64) {
 	r.t.Helper()
 	for _, second := range seconds {
@@ -335,6 +370,7 @@ func (r *rig) tick(returned scalars, seconds ...int64) {
 	r.exchange(returned, seconds[0], seconds[0]+2)
 	r.clk.advance(unix(seconds[0]).Sub(r.clk.Now()))
 	r.wantRequests(want)
+	r.completed()
 }
 
 func (r *rig) enableUntil(second int64) {
@@ -361,23 +397,59 @@ func TestTheEndTimeSendsThePauseOnceAfterRenewals(t *testing.T) {
 	r := newRig(t)
 	r.setFor(device(16, 900, false))
 	r.enableUntil(2001)
-	on := device(16, 900, false)
+	on, off := device(16, 900, false), device(6, 900, true)
 	r.tick(on, 1301, 2001)
 	r.tick(on, 1601, 2001)
 	r.tick(on, 1901, 2001)
 	waitFor(t, "the next renewal", func() bool { return r.clk.dueAt(unix(2201)) })
-	r.tick(device(6, 900, true), 2001)
-	r.wantLog(set16, "t27", set16, "t27", set16, "t27", set16, "t27", pause, "t27")
-	if got := r.published(); got != reader.SymbolSupplyDisabled {
-		t.Fatalf("published %q", got)
-	}
+	r.wantSupply(reader.SymbolSupplyChargingEnabled)
+
+	// The readback of the pause is held: the peer has logged both requests and
+	// no publication of the pause exists yet.
+	hold, release := make(chan struct{}), make(chan struct{})
+	answer := sync.OnceFunc(func() { close(release) })
+	defer answer() // a failure while held must not block the stop of the writer
+	readback := r.readback(off, 2003)
+	readback.hold, readback.release = hold, release
+	r.ep.push(r.ack(2001), readback)
+	r.clk.advance(unix(2001).Sub(r.clk.Now()))
+	waitFor(t, "the held readback of the pause", func() bool {
+		select {
+		case <-hold:
+			return true
+		default:
+			return false
+		}
+	})
+	want := []string{set16, "t27", set16, "t27", set16, "t27", set16, "t27", pause, "t27"}
+	r.wantLog(want...)
+	r.wantSupply(reader.SymbolSupplyChargingEnabled)
+	answer()
+	r.completed()
+	r.wantLog(want...)
+	r.wantSupply(reader.SymbolSupplyDisabled)
+
 	// The pause is now the request in force: it is renewed and the current of
 	// the permission is never sent again.
-	r.tick(device(6, 900, true), 2301)
-	log := r.log()
-	if count(log, set16) != 4 || count(log, pause) != 2 {
-		t.Fatalf("the peer was handed %v", log)
+	for _, second := range []int64{2301, 2601} {
+		r.tick(off, second)
+		want = append(want, pause, "t27")
+		r.wantLog(want...)
+		r.wantSupply(reader.SymbolSupplyDisabled)
 	}
+	// The permission that ended is refused and leaves the renewal of the pause.
+	if got := refusalReason(t, r.supply(amps16, untilArg(unix(2001), "clock.utc"), enable)); got != ReasonEndPassed {
+		t.Fatalf("reason %q, want %q", got, ReasonEndPassed)
+	}
+	r.tick(off, 2901)
+	want = append(want, pause, "t27")
+	// The stop drains the renewals and the wait of the end time.
+	if report := r.writer.Stop(ctxb()); !report.Confirmed {
+		t.Fatalf("%+v", report)
+	}
+	r.clk.advance(time.Hour)
+	r.wantLog(want...)
+	r.wantSupply(reader.SymbolSupplyDisabled)
 }
 
 func TestAnEndTimeAtARenewalSendsOnlyThePause(t *testing.T) {
