@@ -558,6 +558,54 @@ func TestStateRelationsLeavesOutAnEndWithAnAbsence(t *testing.T) {
 		}
 	}
 
+	// A relation that the publication holds itself ends for an operator relation
+	// alone. The relation of another source or epoch is not its own to end, and
+	// the claim of another source is no operator assignment.
+	mine := native("source.a", "epoch.b")
+	for _, test := range []struct {
+		name          string
+		held, claimed semreg.DefinitionID
+		holder        semreg.OriginRef
+		to            semreg.ResourceID
+		state         semreg.LinkState
+		claimant      semreg.OriginRef
+		ended         bool
+	}{
+		{"operator system", "pv.relation.system_inverter", "pv.relation.system_inverter", mine, "part", semreg.LinkQualified, operator, true},
+		{"operator system in conflict", "pv.relation.system_inverter", "pv.relation.system_inverter", mine, "part", semreg.LinkConflict, operator, true},
+		{"operator circuit", "pv.relation.inverter_phase", "infrastructure.relation.circuit_phase", mine, "part", semreg.LinkQualified, operator, true},
+		{"rejected operator system", "pv.relation.system_inverter", "pv.relation.system_inverter", mine, "part", semreg.LinkRejected, operator, false},
+		{"operator system of another inverter", "pv.relation.system_inverter", "pv.relation.system_inverter", mine, "other", semreg.LinkQualified, operator, false},
+		{"system of another source", "pv.relation.system_inverter", "pv.relation.system_inverter", mine, "part", semreg.LinkQualified, native("source.b", "epoch.a"), false},
+		{"held by another source", "pv.relation.system_inverter", "pv.relation.system_inverter", native("source.b", "epoch.b"), "part", semreg.LinkQualified, operator, false},
+		{"held of an earlier epoch", "pv.relation.system_inverter", "pv.relation.system_inverter", native("source.a", "epoch.a"), "part", semreg.LinkQualified, operator, false},
+		{"held by the operator", "pv.relation.system_inverter", "pv.relation.system_inverter", operator, "part", semreg.LinkQualified, operator, false},
+	} {
+		own := semreg.RelationInstance{Definition: definition(test.held), From: "start", To: "part", State: semreg.LinkQualified, BasisClass: semreg.RelationGateRule, Origin: mine}
+		held := own
+		held.Origin = test.holder
+		if test.holder.Kind == semreg.OriginOperator {
+			held.BasisClass = semreg.RelationConfiguration
+		}
+		claimed := semreg.RelationInstance{Definition: definition(test.claimed), From: "plant", To: test.to, State: test.state, Origin: test.claimant}
+		cut := semdriver.SemanticCut{Snapshots: []semreg.Snapshot{
+			{AssetID: "asset.a", Relations: []semreg.RelationInstance{held}}, {AssetID: "asset.b", Relations: []semreg.RelationInstance{claimed}},
+		}}
+		var want []semreg.RelationKey
+		if test.ended {
+			want = []semreg.RelationKey{relationKey(own)}
+		}
+		// The shared publication ends its relations in the same way.
+		single, shared := semreg.PublicationBatch{AssetID: "asset.a"}, semreg.PublicationBatch{AssetID: "asset.a"}
+		stateRelations(&single, cut, []semreg.RelationInstance{own})
+		updateRelations(&shared, cut, []semreg.RelationInstance{own}, nil)
+		for _, batch := range []semreg.PublicationBatch{single, shared} {
+			if len(batch.RelationUpserts) != 0 || !reflect.DeepEqual(batch.RelationWithdrawals, want) {
+				t.Errorf("%s: stated %+v, ended %+v", test.name, batch.RelationUpserts, batch.RelationWithdrawals)
+			}
+		}
+	}
+
 	// A phase or a string is part of one resource, whatever definition says so.
 	catalog, err := graph.Embedded()
 	if err != nil {

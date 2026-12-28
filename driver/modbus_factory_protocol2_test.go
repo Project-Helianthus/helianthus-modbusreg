@@ -810,7 +810,8 @@ func operatorSystem(inverter semreg.RelationKey) (semreg.Resource, semreg.Relati
 }
 
 // assertOperatorPath walks the graph from the operator resource. It must follow
-// the operator relation and, with the ones behind it, the wanted number.
+// the operator relation and, with the ones behind it, the wanted number. When
+// none is wanted the walk must follow nothing.
 func assertOperatorPath(t *testing.T, host *runtime.Runtime, configured semreg.RelationInstance, want int) {
 	t.Helper()
 	ctx := managedStepContext(t)
@@ -830,7 +831,7 @@ func assertOperatorPath(t *testing.T, host *runtime.Runtime, configured semreg.R
 		}
 		joined = joined || relation.Definition == configured.Definition && relation.From == configured.From && relation.To == configured.To
 	}
-	if !joined || len(walk.Page.Relations) != want {
+	if joined != (want != 0) || len(walk.Page.Relations) != want {
 		t.Fatalf("the walk from the operator resource follows %+v", walk.Page.Relations)
 	}
 }
@@ -838,22 +839,74 @@ func assertOperatorPath(t *testing.T, host *runtime.Runtime, configured semreg.R
 // An operator can join the inverter to another PV system, of this endpoint's
 // asset or of another one. The next observations publish their values and leave
 // the inverter to that system. The endpoint states its own system again when
-// the operator has withdrawn the relation.
+// the operator has withdrawn the relation. When the endpoint still holds its own
+// relation as the operator states the other, the graph follows neither until the
+// next successful poll ends the relation of the endpoint and no other record.
 func TestProtocolIIKeepsTheInverterInAnOperatorSystem(t *testing.T) {
 	t.Parallel()
-	for _, home := range []semdriver.InstanceKey{"east", "west"} {
-		t.Run(string(home), func(t *testing.T) {
+	catalog, err := graph.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name string
+		home semdriver.InstanceKey
+		held bool
+	}{{"east", "east", false}, {"west", "west", false}, {"east with the own relation held", "east", true}, {"west with the own relation held", "west", true}} {
+		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
+			home := test.home
 			host, east, _ := startProtocolIIPair(t)
-			first := host.graphOf(t, "east")
+			first, sibling := host.graphOf(t, "east"), host.graphOf(t, "west")
 			_, own := systemInverterAbsence(t, first)
 			system, configured := operatorSystem(own)
-			host.commitRelations(t, "east", func(batch *semreg.PublicationBatch) { batch.RelationWithdrawals = []semreg.RelationKey{own} })
+			host.commitRelations(t, "east", func(batch *semreg.PublicationBatch) {
+				batch.AbsenceUpserts = []semreg.RelationAbsence{{Definition: arrayDefinition, Resource: own.To, Side: semreg.AbsenceFrom, State: semreg.LinkQualified,
+					BasisClass: semreg.RelationConfiguration, Basis: configured.Basis, Origin: configured.Origin, Revision: "1"}}
+				if !test.held {
+					batch.RelationWithdrawals = []semreg.RelationKey{own}
+				}
+			})
 			host.commitRelations(t, home, func(batch *semreg.PublicationBatch) {
 				batch.ResourceUpserts, batch.RelationUpserts = []semreg.Resource{system}, []semreg.RelationInstance{configured}
 			})
-			assertOperatorPath(t, host.Runtime, configured, len(protocolIIRelations()))
-			seeded := host.assetOf(t, "east", first.AssetID)
+			ownPath := configured
+			ownPath.From = own.From
+			seeded, producer := host.assetOf(t, "east", first.AssetID), host.assetOf(t, "west", sibling.AssetID)
+			want := seeded.Relations
+			if test.held {
+				east.step(t, replayException) // A failed poll corrects nothing.
+				failed := host.assetOf(t, "east", first.AssetID)
+				if !reflect.DeepEqual(failed.Relations, seeded.Relations) || len(failed.Relations) < len(first.Relations) {
+					t.Fatalf("relations %+v after a failed poll, want %+v", failed.Relations, seeded.Relations)
+				}
+				cut, err := graph.AssembleCut([]semreg.Snapshot{failed, producer}, catalog, graph.CutPartial)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, key := range []semreg.RelationKey{own, relationKey(configured)} {
+					if relation, ok := cut.Relation(key); !ok || relation.State != semreg.LinkConflict {
+						t.Fatalf("relation %+v is not in conflict", relation)
+					}
+				}
+				assertOperatorPath(t, host.Runtime, configured, 0)
+				assertOperatorPath(t, host.Runtime, ownPath, 0)
+				want = nil
+				for _, relation := range seeded.Relations {
+					if relation.State == semreg.LinkConflict {
+						// The registry revises the record whose conflict ends.
+						relation.State, relation.Revision = semreg.LinkQualified, "2"
+					}
+					if relationKey(relation) != own {
+						want = append(want, relation)
+					}
+				}
+				if len(want) != len(seeded.Relations)-1 {
+					t.Fatalf("the endpoint does not hold its relation: %+v", seeded.Relations)
+				}
+			} else {
+				assertOperatorPath(t, host.Runtime, configured, len(protocolIIRelations()))
+			}
 			former := candidatesOf(seeded, "pv.ac.aggregate_active_power")
 			for cycle, power := range []int{533, 649, 533} {
 				withdrawn := cycle == 2
@@ -870,16 +923,23 @@ func TestProtocolIIKeepsTheInverterInAnOperatorSystem(t *testing.T) {
 					t.Fatalf("observation %+v after %+v", value, former)
 				}
 				former = value
+				if len(seeded.RelationAbsences) != 1 || !reflect.DeepEqual(next.RelationAbsences, seeded.RelationAbsences) {
+					t.Fatalf("absences %+v, want %+v", next.RelationAbsences, seeded.RelationAbsences)
+				}
 				if withdrawn {
 					if got := topologyRelations(t, next); !slices.Equal(got, protocolIIRelations()) {
 						t.Fatalf("relations %v after the operator relation, want %v", got, protocolIIRelations())
 					}
 					continue
 				}
-				if !reflect.DeepEqual(next.Relations, seeded.Relations) {
-					t.Fatalf("the observation changed the relations: %+v, want %+v", next.Relations, seeded.Relations)
+				if !reflect.DeepEqual(next.Relations, want) {
+					t.Fatalf("relations %+v after the observation, want %+v", next.Relations, want)
+				}
+				if got := host.assetOf(t, "west", sibling.AssetID); !reflect.DeepEqual(got.Relations, producer.Relations) {
+					t.Fatalf("the observation changed the relations of the other endpoint: %+v, want %+v", got.Relations, producer.Relations)
 				}
 				assertOperatorPath(t, host.Runtime, configured, len(protocolIIRelations()))
+				assertOperatorPath(t, host.Runtime, ownPath, 0)
 			}
 		})
 	}

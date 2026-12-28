@@ -331,21 +331,29 @@ func relationKey(relation semreg.RelationInstance) semreg.RelationKey {
 	return semreg.RelationKey{Definition: relation.Definition, From: relation.From, To: relation.To}
 }
 
-// stateRelations adds each stated relation the graph does not hold and ends
-// none. A gate rule of an earlier epoch of the same source ends with its
-// binding, which can be in the batch that binds the inverter again, so it is
-// stated anew. A held operator relation has no epoch and is kept, and so is the
+// stateRelations adds each stated relation the graph does not hold. A gate rule
+// of an earlier epoch of the same source ends with its binding, which can be in
+// the batch that binds the inverter again, so it is stated anew. A held operator relation has no epoch and is kept, and so is the
 // relation of another source, which that source alone may replace. A relation
 // with a held absence at one of its ends is left out, because the graph refuses
 // a batch that states both. So is a relation whose far end is already joined to
 // another resource, because the graph then marks both relations as a conflict.
+// When an operator joined it there, the publication also ends the gate rule that
+// it holds itself for the stated relation. It ends no other relation.
 func stateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance) {
 	held := heldRelations(cut)
 	for _, relation := range stated {
-		if excludedByAbsence(cut, relation) || joinedElsewhere(cut, relation) {
+		if excludedByAbsence(cut, relation) {
 			continue
 		}
-		if former, ok := held[relationKey(relation)]; !ok || ofAnEarlierEpoch(former.Origin, relation.Origin) {
+		former, ok := held[relationKey(relation)]
+		if joined, byOperator := joinedElsewhere(cut, relation); joined {
+			if ok && byOperator && former.BasisClass == semreg.RelationGateRule && ofTheSameEpoch(former.Origin, relation.Origin) {
+				batch.RelationWithdrawals = append(batch.RelationWithdrawals, relationKey(relation))
+			}
+			continue
+		}
+		if !ok || ofAnEarlierEpoch(former.Origin, relation.Origin) {
 			batch.RelationUpserts = append(batch.RelationUpserts, relation)
 		}
 	}
@@ -475,24 +483,26 @@ func excludedByAbsence(cut semdriver.SemanticCut, relation semreg.RelationInstan
 
 // joinedElsewhere reports whether the graph joins the far end of a PV topology
 // relation to another resource by the same definition or by another one that
-// excludes it. The catalog admits one PV system for an inverter and one
-// inverter for an input, a string or a phase. A relation of an earlier epoch of
-// the same source ends with its binding and joins nothing.
-func joinedElsewhere(cut semdriver.SemanticCut, relation semreg.RelationInstance) bool {
+// excludes it, and whether an operator configured such a relation. The catalog
+// admits one PV system for an inverter and one inverter for an input, a string
+// or a phase. A relation of an earlier epoch of the same source ends with its
+// binding and joins nothing.
+func joinedElsewhere(cut semdriver.SemanticCut, relation semreg.RelationInstance) (joined, byOperator bool) {
 	switch relation.Definition.ID {
 	case "pv.relation.system_inverter", "pv.relation.inverter_input", "pv.relation.inverter_string", "pv.relation.inverter_phase":
 	default:
-		return false
+		return false, false
 	}
 	for _, snapshot := range cut.Snapshots {
 		for _, held := range snapshot.Relations {
 			if excludesDefinition(held.Definition, relation.Definition) && held.To == relation.To && held.From != relation.From &&
 				(held.State == semreg.LinkQualified || held.State == semreg.LinkConflict) && !ofAnEarlierEpoch(held.Origin, relation.Origin) {
-				return true
+				joined = true
+				byOperator = byOperator || held.Origin.Kind == semreg.OriginOperator
 			}
 		}
 	}
-	return false
+	return joined, byOperator
 }
 
 // excludesDefinition reports whether one resource cannot be the far end of a
@@ -515,6 +525,13 @@ func excludesDefinition(held, stated semreg.ElementRef) bool {
 func ofAnEarlierEpoch(former, next semreg.OriginRef) bool {
 	return former.SourceID != nil && next.SourceID != nil && *former.SourceID == *next.SourceID &&
 		former.SourceEpochID != nil && next.SourceEpochID != nil && *former.SourceEpochID != *next.SourceEpochID
+}
+
+// ofTheSameEpoch reports whether a held record is of the source and the epoch
+// that state a relation now.
+func ofTheSameEpoch(former, next semreg.OriginRef) bool {
+	return former.SourceID != nil && next.SourceID != nil && *former.SourceID == *next.SourceID &&
+		former.SourceEpochID != nil && next.SourceEpochID != nil && *former.SourceEpochID == *next.SourceEpochID
 }
 
 func sortRelationKeys(keys []semreg.RelationKey) { slices.SortFunc(keys, compareRelationKeys) }
