@@ -49,10 +49,10 @@ func ProtocolIIRows(telemetry growatt.ProtocolIIFC04Telemetry, policy semreg.Pol
 		{"total_work_time", "s", 57, 2, 0, 2, inverterPoint{}},
 	}
 	state := inverterPoint{fact: "pv.status.operating", role: "inverter", unit: "pv.status.operating",
-		conversion: roweval.Convert{Symbols: map[string]string{"0": "pv.status.operating.idle", "1": "pv.status.operating.generating"}}}
+		conversion: roweval.Convert{Symbols: map[string]string{"0": "idle", "1": "generating"}}}
 	if telemetry.InverterState == growatt.ProtocolIIStateFault {
 		state.fact, state.unit = "pv.status.fault", "pv.status.fault"
-		state.conversion.Symbols = map[string]string{"3": "pv.status.fault.present"}
+		state.conversion.Symbols = map[string]string{"3": "present"}
 	}
 	points = append(points, protocolIIPoint{"inverter_run_state", "", 0, 1, 0, 1, state})
 	for i, base := range []uint16{38, 42, 46} {
