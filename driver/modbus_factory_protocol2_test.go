@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -691,5 +692,100 @@ func TestProtocolIIAnUndocumentedRunStateKeepsTheLastReading(t *testing.T) {
 	}
 	if got := host.powers(t, "east"); !slices.Equal(got, []string{"325"}) {
 		t.Fatalf("published powers = %v", got)
+	}
+}
+
+// The published run state is compared with the vocabulary that the same cut
+// declares for its fact.
+func TestProtocolIIRunStateUsesTheDeclaredVocabulary(t *testing.T) {
+	t.Parallel()
+	port := protocolIIPort("east", 325)
+	host := startProtocolIIHost(t, map[semdriver.InstanceKey]*serialReplay{"east": port}, protocolIIHostConfig("east", "MID", ""))
+	if err := host.starts["east"].err; err != nil {
+		t.Fatal(err)
+	}
+	port.await(t)
+	port.await(t)
+	ctx := managedStepContext(t)
+	cut, err := host.Cut(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := cut.Catalog(ctx)
+	if err := errors.Join(err, cut.Close()); err != nil {
+		t.Fatal(err)
+	}
+	const operating, fault = semreg.DefinitionID("pv.status.operating"), semreg.DefinitionID("pv.status.fault")
+	declared := map[semreg.DefinitionID][]semreg.Symbol{}
+	for _, field := range catalog.FieldMetadata {
+		if id := field.Definition.ID; id == operating || id == fault {
+			for _, symbol := range field.Symbols.Values {
+				declared[id] = append(declared[id], semreg.Symbol{Namespace: symbol.Namespace, Token: symbol.Token, Known: true})
+			}
+		}
+	}
+	published := func() semreg.FactCandidate {
+		t.Helper()
+		captured, err := host.starts["east"].session.SemanticInput().Capture(managedStepContext(t), semdriver.Filter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var states, powers []semreg.FactCandidate
+		for _, snapshot := range captured.Snapshots {
+			states = append(append(states, candidatesOf(snapshot, operating)...), candidatesOf(snapshot, fault)...)
+			powers = append(powers, candidatesOf(snapshot, "pv.ac.aggregate_active_power")...)
+		}
+		if len(states) != 1 || states[0].Value == nil || states[0].Value.Symbol == nil || len(powers) != 1 {
+			t.Fatalf("run states %+v and powers %+v, want one symbol and one power", states, powers)
+		}
+		// The state has the scope and the provenance of the other inverter
+		// values of its reading.
+		type origin struct {
+			Dimensions []semreg.Dimension
+			Binding    *semreg.NativeBindingID
+			Epoch      *semreg.SourceEpochID
+			Generation *semreg.Uint64
+			Origin     semreg.OriginRef
+			Evidence   []semreg.EvidenceRef
+			Quality    semreg.Quality
+			Times      semreg.Times
+		}
+		of := func(c semreg.FactCandidate) origin {
+			c.Origin.OriginID = "" // names the one fact
+			return origin{c.Key.Dimensions, c.BindingID, c.SourceEpochID, c.DriverGeneration, c.Origin, c.Evidence, c.Quality, c.Times}
+		}
+		if got, want := of(states[0]), of(powers[0]); !reflect.DeepEqual(got, want) {
+			t.Fatalf("origin of the run state = %+v, want %+v", got, want)
+		}
+		return states[0]
+	}
+	native := func() uint16 {
+		t.Helper()
+		var image struct{ Words []uint16 }
+		if err := json.Unmarshal(host.member(t, "east", "registers"), &image); err != nil || len(image.Words) != 250 {
+			t.Fatalf("native image = %+v, %v", image, err)
+		}
+		return image.Words[0]
+	}
+	for _, reading := range []struct {
+		code  int
+		fact  semreg.DefinitionID
+		token string
+	}{{0, operating, "idle"}, {1, operating, "generating"}, {3, fault, "present"}, {0, operating, "idle"}} {
+		port.set(func() { port.replies = protocolIIReplies(reading.code, 325) })
+		port.step(t, "")
+		got, want := published(), semreg.Symbol{Namespace: reading.fact, Token: reading.token, Known: true}
+		if got.Key.FactID != reading.fact || *got.Value.Symbol != want || !slices.Contains(declared[reading.fact], *got.Value.Symbol) {
+			t.Errorf("run state %d is published as %s %+v, want %+v of the declared %+v", reading.code, got.Key.FactID, *got.Value.Symbol, want, declared[reading.fact])
+		}
+		if raw := native(); raw != uint16(reading.code) {
+			t.Errorf("native run state = %d, want %d", raw, reading.code)
+		}
+	}
+	before := published()
+	port.set(func() { port.replies = protocolIIReplies(2, 417) })
+	port.step(t, "")
+	if after := published(); after.Key.FactID != before.Key.FactID || *after.Value.Symbol != *before.Value.Symbol || !reflect.DeepEqual(after.Times.ReceivedAt, before.Times.ReceivedAt) {
+		t.Errorf("run state after an undocumented code = %+v, want %+v", after, before)
 	}
 }
