@@ -419,7 +419,7 @@ func publishProtocolII(ctx context.Context, session *endpointPublicationSession,
 	if err := fillProtocolIIGraph(&graph, identity, table, payload, template); err != nil {
 		return err
 	}
-	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
+	cut, err := session.captureRelations(ctx, stamp.AssetID)
 	if err != nil {
 		return err
 	}

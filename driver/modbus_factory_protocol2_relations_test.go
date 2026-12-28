@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -253,6 +254,121 @@ func TestProtocolIIKeepsAnOperatorRelationOfTheSameKey(t *testing.T) {
 	}
 }
 
+// An operator can replace the relation of the endpoint while a poll that would
+// end it runs. The poll ends only the record that it read, so the operator
+// record stays, whether the change comes after its batch is prepared or before.
+func TestPublicationKeepsAnOperatorRelationThatReplacedItsOwn(t *testing.T) {
+	t.Parallel()
+	host, _, _ := startProtocolIIPair(t)
+	first := host.graphOf(t, "east")
+	_, own := systemInverterAbsence(t, first)
+	held := heldRelations(semdriver.SemanticCut{Snapshots: []semreg.Snapshot{first}})[own]
+	system, elsewhere := operatorSystem(own)
+	var change semreg.PublicationBatch
+	operator := func(batch *semreg.PublicationBatch) {
+		batch.ResourceUpserts, batch.RelationUpserts = change.ResourceUpserts, change.RelationUpserts
+	}
+	change.ResourceUpserts, change.RelationUpserts = []semreg.Resource{system}, []semreg.RelationInstance{elsewhere}
+	host.commitRelations(t, "west", operator)
+
+	ctx, session := managedStepContext(t), &endpointPublicationSession{Session: host.starts["east"].session}
+	cut, err := session.captureRelations(ctx, first.AssetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := func(batch *semreg.PublicationBatch) { stateRelations(batch, cut, []semreg.RelationInstance{held}) }
+	early, err := session.Prepare(state)
+	if err != nil || !reflect.DeepEqual(early.RelationWithdrawals, []semreg.RelationKey{own}) {
+		t.Fatalf("the poll ends %+v: %v", early.RelationWithdrawals, err)
+	}
+	replacement := elsewhere
+	replacement.From, replacement.Revision = own.From, "2"
+	change.ResourceUpserts, change.RelationUpserts = nil, []semreg.RelationInstance{replacement}
+	host.commitRelations(t, "east", operator)
+	seeded := host.assetOf(t, "east", first.AssetID)
+	if got := heldRelations(semdriver.SemanticCut{Snapshots: []semreg.Snapshot{seeded}})[own]; got.Origin.Kind != semreg.OriginOperator {
+		t.Fatalf("the operator relation is not held: %+v", got)
+	}
+	late, err := session.Prepare(state)
+	if err != nil || len(late.RelationWithdrawals) != 0 || len(late.RelationUpserts) != 0 {
+		t.Fatalf("the late batch ends %+v and states %+v: %v", late.RelationWithdrawals, late.RelationUpserts, err)
+	}
+	// The refused commit ends its transaction, so the next one can begin.
+	for _, batch := range []semreg.PublicationBatch{early, late} {
+		tx, err := session.Publisher().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Stage(batch); err != nil {
+			t.Fatal(err)
+		}
+		var refused *semreg.Error
+		err = tx.Commit(ctx)
+		if stale := len(batch.RelationWithdrawals) != 0; stale != (errors.As(err, &refused) && refused.ID == semreg.RevisionConflict) || !stale && err != nil {
+			t.Fatalf("commit with withdrawals %+v = %v", batch.RelationWithdrawals, err)
+		}
+		if got := host.assetOf(t, "east", first.AssetID); !reflect.DeepEqual(got.Relations, seeded.Relations) {
+			t.Fatalf("relations %+v, want %+v", got.Relations, seeded.Relations)
+		}
+	}
+}
+
+// crowdedSession is the session of an instance on a host with more snapshots
+// than one cut admits. The graph refuses a cut that names no asset.
+type crowdedSession struct {
+	semdriver.ResourceIdentitySession
+}
+
+type crowdedInput struct{ semdriver.SemanticInput }
+
+func (s crowdedSession) SemanticInput() semdriver.SemanticInput {
+	return crowdedInput{s.ResourceIdentitySession.SemanticInput()}
+}
+
+func (i crowdedInput) Capture(ctx context.Context, filter semdriver.Filter) (semdriver.SemanticCut, error) {
+	if len(filter.Assets) == 0 {
+		_, err := graph.AssembleCut(make([]semreg.Snapshot, graph.MaxCutMembers+1), new(graph.Catalog), graph.CutPartial)
+		return semdriver.SemanticCut{}, err
+	}
+	return i.SemanticInput.Capture(ctx, filter)
+}
+
+// The values and relations of an endpoint are published at the start and in a
+// later cycle, however many other assets the host holds.
+func TestPVPublicationsDoNotDependOnTheNumberOfOtherAssets(t *testing.T) {
+	t.Parallel()
+	ctx, west := managedStepContext(t), protocolIIPort("west", 417)
+	solar, storm := newGatewaySession(t, "solar-east"), &recordingTCPTestSession{growattTestSession: growattTestSession{instance: "west", members: map[string]semdriver.NativeReader{}}}
+	if _, err := (crowdedSession{solar}).SemanticInput().Capture(ctx, semdriver.Filter{}); semreg.ErrorIdentifier(err) != semreg.BoundsExceeded {
+		t.Fatalf("the cut of the host is admitted: %v", err)
+	}
+	chain := constructDefault(t, new(Factory), couplingSunSpecConfig(t, startNativePeer(t, twoInverterImage(t)), topologyPV)).(*sunSpecInstance)
+	startDefaultInstance(t, chain, crowdedSession{solar})
+	inverter := constructDefault(t, new(Factory), protocolIIHostConfig("west", "MAX", "")).(*protocolIIInstance)
+	inverter.open = west.open
+	startDefaultInstance(t, inverter, crowdedSession{storm})
+	west.await(t)
+	west.await(t) // The first polled cycle waits.
+	chain.refresh(ctx)
+	west.step(t, "")
+	for name, batches := range map[string][]semreg.PublicationBatch{"sunspec": solar.batches, "protocol_ii": storm.batches} {
+		former := map[semreg.CandidateID]semreg.FactCandidate{}
+		relations, refreshed := 0, 0
+		for _, batch := range batches {
+			relations = max(relations, len(batch.RelationUpserts))
+			for _, reading := range batch.FactUpserts {
+				if first, ok := former[reading.CandidateID]; ok && newReceipt(first, reading) {
+					refreshed++
+				}
+				former[reading.CandidateID] = reading
+			}
+		}
+		if len(former) == 0 || refreshed != len(former) || relations < 12 {
+			t.Errorf("%s: %d of %d values have a new receipt beside %d relations", name, refreshed, len(former), relations)
+		}
+	}
+}
+
 // setDesired asks the host to stop or start one inverter and waits for it.
 func (h protocolIIHost) setDesired(t *testing.T, instance semdriver.InstanceKey, method life.Method, state life.ObservedState) {
 	t.Helper()
@@ -385,13 +501,14 @@ func TestProtocolIIKeepsAnOperatorArrayRelationAfterARestart(t *testing.T) {
 func assertSameTopologyExcept(t *testing.T, first, again semreg.Snapshot, key semreg.RelationKey) {
 	t.Helper()
 	operator := func(snapshot *semreg.Snapshot) semreg.RelationInstance {
-		at := slices.IndexFunc(snapshot.Relations, func(relation semreg.RelationInstance) bool { return relationKey(relation) == key })
-		if at < 0 {
-			t.Fatalf("the operator relation is not held: %+v", snapshot.Relations)
+		for at, relation := range snapshot.Relations {
+			if relationKey(relation) == key {
+				snapshot.Relations = slices.Delete(slices.Clone(snapshot.Relations), at, at+1)
+				return relation
+			}
 		}
-		out := snapshot.Relations[at]
-		snapshot.Relations = slices.Delete(slices.Clone(snapshot.Relations), at, at+1)
-		return out
+		t.Fatalf("the operator relation is not held: %+v", snapshot.Relations)
+		return semreg.RelationInstance{}
 	}
 	if before, after := operator(&first), operator(&again); !reflect.DeepEqual(before, after) {
 		t.Fatalf("operator relation %+v after %+v", after, before)
@@ -403,10 +520,11 @@ func assertSameTopologyExcept(t *testing.T, first, again semreg.Snapshot, key se
 // inverter, with the key of the relation it excludes.
 func systemInverterAbsence(t *testing.T, snapshot semreg.Snapshot) (semreg.RelationAbsence, semreg.RelationKey) {
 	t.Helper()
-	at := slices.IndexFunc(snapshot.Relations, func(relation semreg.RelationInstance) bool {
-		return relation.Definition.ID == "pv.relation.system_inverter"
-	})
-	if at < 0 {
+	at := 0
+	for at < len(snapshot.Relations) && snapshot.Relations[at].Definition.ID != "pv.relation.system_inverter" {
+		at++
+	}
+	if at == len(snapshot.Relations) {
 		t.Fatalf("relations %v", topologyRelations(t, snapshot))
 	}
 	basis := []semreg.EvidenceRef{sunSpecEvidence("evidence.operator.configuration", "no inverter")}
@@ -419,7 +537,13 @@ func systemInverterAbsence(t *testing.T, snapshot semreg.Snapshot) (semreg.Relat
 // withoutSystemInverter are the relations of an endpoint whose system has the
 // operator absence.
 func withoutSystemInverter() []string {
-	return slices.DeleteFunc(protocolIIRelations(), func(relation string) bool { return strings.HasPrefix(relation, "pv.relation.system_inverter ") })
+	var out []string
+	for _, relation := range protocolIIRelations() {
+		if !strings.HasPrefix(relation, "pv.relation.system_inverter ") {
+			out = append(out, relation)
+		}
+	}
+	return out
 }
 
 // An operator absence excludes the relation at its end. The next observation
@@ -437,7 +561,9 @@ func TestProtocolIIPublishesBesideAnOperatorAbsence(t *testing.T) {
 	if len(seeded.RelationAbsences) != 1 {
 		t.Fatalf("absences %+v", seeded.RelationAbsences)
 	}
-	east.set(func() { east.replies = protocolIIReplies(3, 533) })
+	power := 533
+	reading := func() { east.replies = protocolIIReplies(3, power) }
+	east.set(reading)
 	east.step(t, "")
 	beside := host.assetOf(t, "east", first.AssetID)
 	before, after := candidatesOf(seeded, "pv.ac.aggregate_active_power"), candidatesOf(beside, "pv.ac.aggregate_active_power")
@@ -451,7 +577,8 @@ func TestProtocolIIPublishesBesideAnOperatorAbsence(t *testing.T) {
 	host.commitRelations(t, "east", func(batch *semreg.PublicationBatch) {
 		batch.AbsenceWithdrawals = []semreg.RelationAbsenceKey{{Definition: absence.Definition, Resource: absence.Resource, Side: absence.Side}}
 	})
-	east.set(func() { east.replies = protocolIIReplies(3, 649) })
+	power = 649
+	east.set(reading)
 	east.step(t, "")
 	if got := topologyRelations(t, host.assetOf(t, "east", first.AssetID)); !slices.Equal(got, protocolIIRelations()) {
 		t.Fatalf("relations %v after the absence, want %v", got, protocolIIRelations())
@@ -640,13 +767,13 @@ func TestStateRelationsLeavesOutAnEndWithAnAbsence(t *testing.T) {
 
 func slotResource(t *testing.T, snapshot semreg.Snapshot, slot string) semreg.ResourceID {
 	t.Helper()
-	at := slices.IndexFunc(snapshot.Resources, func(resource semreg.Resource) bool {
-		return resource.Anchor.Slot != nil && *resource.Anchor.Slot == slot
-	})
-	if at < 0 {
-		t.Fatalf("no resource in slot %s", slot)
+	for _, resource := range snapshot.Resources {
+		if resource.Anchor.Slot != nil && *resource.Anchor.Slot == slot {
+			return resource.ResourceID
+		}
 	}
-	return snapshot.Resources[at].ResourceID
+	t.Fatalf("no resource in slot %s", slot)
+	return ""
 }
 
 // The shared publication restates the relations of a SunSpec chain in the same
