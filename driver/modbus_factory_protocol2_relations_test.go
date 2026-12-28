@@ -402,6 +402,146 @@ func assertSameTopologyExcept(t *testing.T, first, again semreg.Snapshot, key se
 	assertSameTopology(t, first, again)
 }
 
+// systemInverterAbsence is the operator statement that a PV system has no
+// inverter, with the key of the relation it excludes.
+func systemInverterAbsence(t *testing.T, snapshot semreg.Snapshot) (semreg.RelationAbsence, semreg.RelationKey) {
+	t.Helper()
+	at := slices.IndexFunc(snapshot.Relations, func(relation semreg.RelationInstance) bool {
+		return relation.Definition.ID == "pv.relation.system_inverter"
+	})
+	if at < 0 {
+		t.Fatalf("relations %v", topologyRelations(t, snapshot))
+	}
+	basis := []semreg.EvidenceRef{sunSpecEvidence("evidence.operator.configuration", "no inverter")}
+	key := relationKey(snapshot.Relations[at])
+	return semreg.RelationAbsence{Definition: key.Definition, Resource: key.From, Side: semreg.AbsenceFrom, State: semreg.LinkQualified,
+		BasisClass: semreg.RelationConfiguration, Basis: basis, Revision: "1",
+		Origin: semreg.OriginRef{OriginID: "origin:operator:no-inverter", Kind: semreg.OriginOperator, Evidence: basis}}, key
+}
+
+// withoutSystemInverter are the relations of an endpoint whose system has the
+// operator absence.
+func withoutSystemInverter() []string {
+	return slices.DeleteFunc(protocolIIRelations(), func(relation string) bool { return strings.HasPrefix(relation, "pv.relation.system_inverter ") })
+}
+
+// An operator absence excludes the relation at its end. The next observation
+// publishes its values without that relation and states it when the operator
+// has withdrawn the absence.
+func TestProtocolIIPublishesBesideAnOperatorAbsence(t *testing.T) {
+	t.Parallel()
+	host, east, _ := startProtocolIIPair(t)
+	first := host.graphOf(t, "east")
+	absence, key := systemInverterAbsence(t, first)
+	host.commitRelations(t, "east", func(batch *semreg.PublicationBatch) {
+		batch.RelationWithdrawals, batch.AbsenceUpserts = []semreg.RelationKey{key}, []semreg.RelationAbsence{absence}
+	})
+	// The graph has no path from the system here, so the snapshot is read alone.
+	read := func() semreg.Snapshot {
+		cut, err := host.starts["east"].session.SemanticInput().Capture(managedStepContext(t), semdriver.Filter{Assets: []semreg.AssetID{first.AssetID}})
+		if err != nil || len(cut.Snapshots) != 1 {
+			t.Fatalf("capture: %v, %d snapshots", err, len(cut.Snapshots))
+		}
+		return cut.Snapshots[0]
+	}
+	seeded := read()
+	if len(seeded.RelationAbsences) != 1 {
+		t.Fatalf("absences %+v", seeded.RelationAbsences)
+	}
+	east.set(func() { east.replies = protocolIIReplies(3, 533) })
+	east.step(t, "")
+	beside := read()
+	before, after := candidatesOf(seeded, "pv.ac.aggregate_active_power"), candidatesOf(beside, "pv.ac.aggregate_active_power")
+	if len(before) != 1 || len(after) != 1 || !newReceipt(before[0], after[0]) {
+		t.Fatalf("observation %+v after %+v", after, before)
+	}
+	if !reflect.DeepEqual(beside.RelationAbsences, seeded.RelationAbsences) || !slices.Equal(topologyRelations(t, beside), withoutSystemInverter()) {
+		t.Fatalf("relations %v beside %+v", topologyRelations(t, beside), beside.RelationAbsences)
+	}
+
+	host.commitRelations(t, "east", func(batch *semreg.PublicationBatch) {
+		batch.AbsenceWithdrawals = []semreg.RelationAbsenceKey{{Definition: absence.Definition, Resource: absence.Resource, Side: absence.Side}}
+	})
+	east.set(func() { east.replies = protocolIIReplies(3, 649) })
+	east.step(t, "")
+	if got := topologyRelations(t, read()); !slices.Equal(got, protocolIIRelations()) {
+		t.Fatalf("relations %v after the absence, want %v", got, protocolIIRelations())
+	}
+}
+
+// A state of a driver that stated no relation can hold an operator absence. The
+// first read on that state publishes its values.
+func TestProtocolIIFirstReadPublishesBesideAHeldAbsence(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	host := openProtocolIIOnState(t, state)
+	first := host.snapshot(t)
+	absence, _ := systemInverterAbsence(t, first)
+	running := protocolIIHost{Runtime: host.Runtime, starts: map[semdriver.InstanceKey]startObservation{"east": host.startObservation}}
+	running.commitRelations(t, "east", func(batch *semreg.PublicationBatch) {
+		for _, relation := range first.Relations {
+			batch.RelationWithdrawals = append(batch.RelationWithdrawals, relationKey(relation))
+		}
+		sortRelationKeys(batch.RelationWithdrawals)
+		batch.AbsenceUpserts = []semreg.RelationAbsence{absence}
+	})
+	seeded := host.snapshot(t)
+	if len(seeded.Relations) != 0 || len(seeded.RelationAbsences) != 1 {
+		t.Fatalf("seeded relations %+v, absences %+v", seeded.Relations, seeded.RelationAbsences)
+	}
+	interrupted := copyOfState(t, state)
+	if err := host.Close(managedStepContext(t)); err != nil {
+		t.Fatal(err)
+	}
+	for name, state := range map[string]string{"closed": state, "interrupted": interrupted} {
+		t.Run(name, func(t *testing.T) {
+			again := openProtocolIIOnState(t, state).snapshot(t)
+			if len(again.Facts) == 0 || len(again.Facts) != len(first.Facts) {
+				t.Fatalf("%d values, want %d", len(again.Facts), len(first.Facts))
+			}
+			if !reflect.DeepEqual(again.RelationAbsences, seeded.RelationAbsences) || !slices.Equal(topologyRelations(t, again), withoutSystemInverter()) {
+				t.Fatalf("relations %v beside %+v", topologyRelations(t, again), again.RelationAbsences)
+			}
+		})
+	}
+}
+
+// An absence excludes the relations of its definition at its resource and side.
+// A native absence of an earlier epoch of the same source ends with its binding.
+func TestStateRelationsLeavesOutAnEndWithAnAbsence(t *testing.T) {
+	definition := func(id semreg.DefinitionID) semreg.ElementRef {
+		return semreg.PackElement(semreg.DefinitionRef{Pack: semreg.PackRef{ID: "helianthus.pack.pv", Version: "1.0.0"}, ID: id, Version: "1.0.0"})
+	}
+	native := func(source semreg.SourceID, epoch semreg.SourceEpochID) semreg.OriginRef {
+		return semreg.OriginRef{Kind: semreg.OriginNativeObservation, SourceID: &source, SourceEpochID: &epoch}
+	}
+	stated := semreg.RelationInstance{Definition: definition("pv.relation.inverter_input"), From: "inverter", To: "input-1", Origin: native("source.a", "epoch.b")}
+	operator := semreg.OriginRef{Kind: semreg.OriginOperator}
+	for _, test := range []struct {
+		name       string
+		definition semreg.DefinitionID
+		resource   semreg.ResourceID
+		side       semreg.AbsenceSide
+		origin     semreg.OriginRef
+		stated     bool
+	}{
+		{"operator absence at the start", "pv.relation.inverter_input", "inverter", semreg.AbsenceFrom, operator, false},
+		{"operator absence at the end", "pv.relation.inverter_input", "input-1", semreg.AbsenceTo, operator, false},
+		{"other side", "pv.relation.inverter_input", "inverter", semreg.AbsenceTo, operator, true},
+		{"other resource", "pv.relation.inverter_input", "input-2", semreg.AbsenceTo, operator, true},
+		{"other definition", "pv.relation.inverter_phase", "inverter", semreg.AbsenceFrom, operator, true},
+		{"native absence of another source", "pv.relation.inverter_input", "inverter", semreg.AbsenceFrom, native("source.b", "epoch.a"), false},
+		{"native absence of an earlier epoch", "pv.relation.inverter_input", "inverter", semreg.AbsenceFrom, native("source.a", "epoch.a"), true},
+	} {
+		held := semreg.Snapshot{RelationAbsences: []semreg.RelationAbsence{{Definition: definition(test.definition), Resource: test.resource, Side: test.side, Origin: test.origin}}}
+		var batch semreg.PublicationBatch
+		stateRelations(&batch, semdriver.SemanticCut{Snapshots: []semreg.Snapshot{held}}, []semreg.RelationInstance{stated})
+		if got := len(batch.RelationUpserts) == 1; got != test.stated || len(batch.AbsenceWithdrawals) != 0 {
+			t.Errorf("%s: stated %+v, ended %+v", test.name, batch.RelationUpserts, batch.AbsenceWithdrawals)
+		}
+	}
+}
+
 func slotResource(t *testing.T, snapshot semreg.Snapshot, slot string) semreg.ResourceID {
 	t.Helper()
 	at := slices.IndexFunc(snapshot.Resources, func(resource semreg.Resource) bool {

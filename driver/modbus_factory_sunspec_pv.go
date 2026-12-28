@@ -334,11 +334,16 @@ func relationKey(relation semreg.RelationInstance) semreg.RelationKey {
 // none. A gate rule of an earlier epoch of the same source ends with its
 // binding, which can be in the batch that binds the inverter again, so it is
 // stated anew. A held operator relation has no epoch and is kept, and so is the
-// relation of another source, which that source alone may replace.
+// relation of another source, which that source alone may replace. A relation
+// with a held absence at one of its ends is left out, because the graph refuses
+// a batch that states both.
 func stateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance) {
 	held := heldRelations(cut)
 	for _, relation := range stated {
-		if former, ok := held[relationKey(relation)]; !ok || ofAnEarlierEpoch(former, relation) {
+		if excludedByAbsence(cut, relation) {
+			continue
+		}
+		if former, ok := held[relationKey(relation)]; !ok || ofAnEarlierEpoch(former.Origin, relation.Origin) {
 			batch.RelationUpserts = append(batch.RelationUpserts, relation)
 		}
 	}
@@ -444,11 +449,26 @@ func heldRelations(cut semdriver.SemanticCut) map[semreg.RelationKey]semreg.Rela
 	return held
 }
 
-// ofAnEarlierEpoch reports whether a held relation is of the source that states
-// it now and of another epoch of that source. The host gives a held relation a
-// binding identifier of its own, so the bindings do not compare.
-func ofAnEarlierEpoch(held, stated semreg.RelationInstance) bool {
-	former, next := held.Origin, stated.Origin
+// excludedByAbsence reports whether the graph holds the statement that an end of
+// the relation has no relation of its definition. An absence of an earlier epoch
+// of the same source ends with its binding and excludes nothing.
+func excludedByAbsence(cut semdriver.SemanticCut, relation semreg.RelationInstance) bool {
+	for _, snapshot := range cut.Snapshots {
+		for _, absence := range snapshot.RelationAbsences {
+			atEnd := absence.Side == semreg.AbsenceFrom && absence.Resource == relation.From ||
+				absence.Side == semreg.AbsenceTo && absence.Resource == relation.To
+			if atEnd && absence.Definition == relation.Definition && !ofAnEarlierEpoch(absence.Origin, relation.Origin) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ofAnEarlierEpoch reports whether a held record is of the source that states a
+// relation now and of another epoch of that source. The host gives a held record
+// a binding identifier of its own, so the bindings do not compare.
+func ofAnEarlierEpoch(former, next semreg.OriginRef) bool {
 	return former.SourceID != nil && next.SourceID != nil && *former.SourceID == *next.SourceID &&
 		former.SourceEpochID != nil && next.SourceEpochID != nil && *former.SourceEpochID != *next.SourceEpochID
 }
