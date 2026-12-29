@@ -336,8 +336,9 @@ func relationKey(relation semreg.RelationInstance) semreg.RelationKey {
 
 type relationCapture struct {
 	semdriver.SemanticCut
-	scoped    *semdriver.RelationRead
-	assetOnly bool
+	scoped              *semdriver.RelationRead
+	assetOnly           bool
+	coverageUnavailable bool
 }
 
 // captureRelations falls back to one asset for resources and to the committed
@@ -363,6 +364,14 @@ func (s *endpointPublicationSession) captureRelations(ctx context.Context, asset
 		return relationCapture{SemanticCut: local}, nil
 	}
 	read, err := reader.ReadRelations(ctx, relationQuery(stated))
+	if semreg.ErrorIdentifier(err) == semreg.RevisionConflict {
+		if err := ctx.Err(); err != nil {
+			return relationCapture{}, err
+		}
+		// ReadRelations reports a revision conflict when recovery leaves
+		// committed ownership incomplete. The local resources can still be used.
+		return relationCapture{SemanticCut: local, assetOnly: true, coverageUnavailable: true}, nil
+	}
 	if err != nil {
 		return relationCapture{}, err
 	}
@@ -474,6 +483,9 @@ func stateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, s
 // relation or absence elsewhere, so it only carries forward a held qualified
 // assignment when the driver's earlier epoch is being replaced.
 func (c relationCapture) state(batch *semreg.PublicationBatch, stated []semreg.RelationInstance) {
+	if c.coverageUnavailable {
+		return
+	}
 	observed := c.SemanticCut
 	if c.scoped != nil {
 		var records semreg.Snapshot

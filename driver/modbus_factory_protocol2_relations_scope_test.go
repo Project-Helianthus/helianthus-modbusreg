@@ -26,6 +26,29 @@ func TestRelationCaptureRejectsIncompleteOwnershipRead(t *testing.T) {
 	}
 }
 
+func TestRelationCapturePreservesCancellationAndEndpointErrors(t *testing.T) {
+	const asset semreg.AssetID = "asset:local"
+	relation := semreg.RelationInstance{Definition: arrayDefinition, From: "inverter", To: "array"}
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	stale := &semreg.Error{ID: semreg.StaleDriverGeneration}
+	for _, test := range []struct {
+		ctx       context.Context
+		readError error
+		want      error
+	}{
+		{canceled, &semreg.Error{ID: semreg.RevisionConflict}, context.Canceled},
+		{context.Background(), stale, stale},
+	} {
+		in := incompleteRelationInput{asset: asset, err: test.readError}
+		session := endpointPublicationSession{Session: relationInputSession{input: in}}
+		cut, err := session.captureRelations(test.ctx, asset, []semreg.RelationInstance{relation})
+		if !errors.Is(err, test.want) || len(cut.Snapshots) != 0 || cut.scoped != nil {
+			t.Errorf("capture returned %+v, %v, want %v and no result", cut, err, test.want)
+		}
+	}
+}
+
 type relationInputSession struct {
 	semdriver.Session
 	input semdriver.SemanticInput

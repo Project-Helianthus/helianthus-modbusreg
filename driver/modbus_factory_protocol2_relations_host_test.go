@@ -2,6 +2,9 @@ package driver
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -25,7 +28,12 @@ import (
 // graph in which the PV system of the endpoint has none.
 func (h protocolIIHost) assetOf(t *testing.T, instance semdriver.InstanceKey, asset semreg.AssetID) semreg.Snapshot {
 	t.Helper()
-	cut, err := h.starts[instance].session.SemanticInput().Capture(managedStepContext(t), semdriver.Filter{Assets: []semreg.AssetID{asset}})
+	return capturePVAsset(t, h.starts[instance].session.SemanticInput(), asset)
+}
+
+func capturePVAsset(t *testing.T, input semdriver.SemanticInput, asset semreg.AssetID) semreg.Snapshot {
+	t.Helper()
+	cut, err := input.Capture(managedStepContext(t), semdriver.Filter{Assets: []semreg.AssetID{asset}})
 	if err != nil || len(cut.Snapshots) != 1 {
 		t.Fatalf("capture: %v, %d snapshots", err, len(cut.Snapshots))
 	}
@@ -155,14 +163,18 @@ const crowdedFiller semreg.SourceID = "source:filler"
 
 func startCrowdedPVHost(t *testing.T, configs []semdriver.Config, port *serialReplay) (protocolIIHost, <-chan startObservation, *runtime.OwnedPublication, semreg.AssetID) {
 	t.Helper()
-	ctx, state := managedStepContext(t), t.TempDir()
-	instances := make([]life.InstanceConfig, 0, len(configs))
+	state := t.TempDir()
+	seedStoppedPVInstances(t, state, configs)
+	host, started, publisher, homes := openCrowdedPVHost(t, state, configs, map[semdriver.InstanceKey]*serialReplay{"east": port}, "")
+	fillCrowdedPVHost(t, publisher, homes)
+	return host, started, publisher, homes[0]
+}
+
+func seedStoppedPVInstances(t *testing.T, state string, configs []semdriver.Config) {
+	t.Helper()
 	stopped := make([]life.ControlInstance, 0, len(configs))
 	for _, config := range configs {
-		key := semdriver.InstanceKey(config.Instance)
-		ref := life.Ref{Driver: modbusKind, Instance: key}
-		instances = append(instances, life.InstanceConfig{Driver: ref.Driver, Instance: key, Enabled: true, Config: config,
-			Asset: semreg.AssetID("asset:" + config.Instance)})
+		ref := life.Ref{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance)}
 		stopped = append(stopped, life.ControlInstance{InstanceID: ref.ID()})
 	}
 	// Seed stopped desired states so setup consumes none of the startup budget.
@@ -174,27 +186,31 @@ func startCrowdedPVHost(t *testing.T, configs []semdriver.Config, port *serialRe
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = store.Register(ctx, stopped)
+	_, err = store.Register(managedStepContext(t), stopped)
 	store.Close()
 	store.Release()
 	if err != nil {
 		t.Fatal(err)
 	}
+}
 
-	// The installation contributes one cut member. Each filler home needs only
-	// a source descriptor to contribute one more real committed snapshot.
+func openCrowdedPVHost(t *testing.T, state string, configs []semdriver.Config, ports map[semdriver.InstanceKey]*serialReplay, unrestorable life.InstanceID) (protocolIIHost, <-chan startObservation, *runtime.OwnedPublication, []semreg.AssetID) {
+	t.Helper()
+	ctx := managedStepContext(t)
+	instances := make([]life.InstanceConfig, 0, len(configs))
+	for _, config := range configs {
+		instances = append(instances, life.InstanceConfig{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config,
+			Asset: semreg.AssetID("asset:" + config.Instance)})
+	}
 	homes := make([]semreg.AssetID, graph.MaxCutMembers)
-	batches := make([]semreg.PublicationBatch, len(homes))
-	source := sunSpecSource(semreg.PublicationBatch{SourceID: crowdedFiller, ObservedAt: receipttime.At(time.Now())}, "test")
 	for i := range homes {
 		homes[i] = semreg.AssetID(fmt.Sprintf("asset:filler:%d", i))
-		batches[i] = semreg.PublicationBatch{AssetID: homes[i], SourceID: crowdedFiller, SourceUpserts: []semreg.SourceDescriptor{source}}
 	}
 	options := managedHostOptions(ctx, 512)
 	options.HostPublicationGrants = []runtime.HostPublicationGrant{{Source: crowdedFiller, Assets: homes}}
 	started := make(chan startObservation, len(configs))
 	factory := crowdedPVFactory{
-		protocolIIHostFactory{inspectedFactory{Factory: new(Factory), started: started}, map[semdriver.InstanceKey]*serialReplay{"east": port}},
+		protocolIIHostFactory{inspectedFactory{Factory: new(Factory), started: started}, ports},
 		sunSpecRTUImage(t, 103, 350, true),
 	}
 	rt, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: state, Instances: instances},
@@ -207,12 +223,30 @@ func startCrowdedPVHost(t *testing.T, configs []semdriver.Config, port *serialRe
 			t.Error(err)
 		}
 	})
-	if err := rt.Start(ctx); err != nil {
+	err = rt.Start(ctx)
+	var recovery *life.RestoreError
+	if unrestorable != "" {
+		if !errors.As(err, &recovery) || !slices.Equal(recovery.Drivers, []life.InstanceID{unrestorable}) {
+			t.Fatalf("host start = %v, want failed recovery for %s", err, unrestorable)
+		}
+	} else if err != nil {
 		t.Fatal(err)
 	}
 	publisher, err := rt.OpenOwnedPublication(ctx, crowdedFiller)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return protocolIIHost{Runtime: rt, starts: map[semdriver.InstanceKey]startObservation{}}, started, publisher, homes
+}
+
+func fillCrowdedPVHost(t *testing.T, publisher *runtime.OwnedPublication, homes []semreg.AssetID) {
+	t.Helper()
+	ctx := managedStepContext(t)
+	// Each filler home needs only a source descriptor to contribute a committed snapshot.
+	batches := make([]semreg.PublicationBatch, len(homes))
+	source := sunSpecSource(semreg.PublicationBatch{SourceID: crowdedFiller, ObservedAt: receipttime.At(time.Now())}, "test")
+	for i, home := range homes {
+		batches[i] = semreg.PublicationBatch{AssetID: home, SourceID: crowdedFiller, SourceUpserts: []semreg.SourceDescriptor{source}}
 	}
 	add, err := publisher.Stage(ctx, batches...)
 	if err != nil {
@@ -221,7 +255,149 @@ func startCrowdedPVHost(t *testing.T, configs []semdriver.Config, port *serialRe
 	if err := add.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return protocolIIHost{Runtime: rt, starts: map[semdriver.InstanceKey]startObservation{}}, started, publisher, homes[0]
+}
+
+func TestPVPublicationsKeepMeasurementsWhenRelationCoverageIsUnavailable(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	configs := []semdriver.Config{
+		protocolIIHostConfig("east", "MID", ""),
+		sunSpecRTUStepConfig("/dev/synthetic-solar"),
+		protocolIIHostConfig("west", "MAX", ""),
+	}
+	seedStoppedPVInstances(t, state, configs)
+	open := func(power int, state string, unrestorable life.InstanceID) (protocolIIHost, <-chan startObservation, *runtime.OwnedPublication, []semreg.AssetID) {
+		return openCrowdedPVHost(t, state, configs, map[semdriver.InstanceKey]*serialReplay{
+			"east": protocolIIPort("east", power), "west": protocolIIPort("west", 417),
+		}, unrestorable)
+	}
+	host, started, publisher, homes := open(325, state, "")
+	healthy := []semreg.Snapshot{
+		startCrowdedPV(t, host, configs[0], started),
+		startCrowdedPV(t, host, configs[1], started),
+	}
+	startCrowdedPV(t, host, configs[2], started)
+	_, eastKey := systemInverterAbsence(t, healthy[0])
+	_, solarKey := systemInverterAbsence(t, healthy[1])
+	system, eastAssignment := operatorSystem(eastKey)
+	_, solarAssignment := operatorSystem(solarKey)
+	assignments := []semreg.RelationInstance{eastAssignment, solarAssignment}
+	slices.SortFunc(assignments, func(a, b semreg.RelationInstance) int {
+		return compareRelationKeys(relationKey(a), relationKey(b))
+	})
+	ctx := managedStepContext(t)
+	source := sunSpecSource(semreg.PublicationBatch{SourceID: crowdedFiller, ObservedAt: receipttime.At(time.Now())}, "test")
+	if err := publisher.Publish(ctx, semreg.PublicationBatch{AssetID: homes[0], SourceID: crowdedFiller,
+		SourceUpserts: []semreg.SourceDescriptor{source}, ResourceUpserts: []semreg.Resource{system}, RelationUpserts: assignments}); err != nil {
+		t.Fatal(err)
+	}
+	for _, config := range configs {
+		host.setDesired(t, semdriver.InstanceKey(config.Instance), life.MethodStop, life.ObservedStopped)
+	}
+	if err := host.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checkpoint := copyOfState(t, state)
+	damaged := life.Ref{Driver: modbusKind, Instance: "west"}.ID()
+	damagePVRecoveryRecords(t, state, damaged)
+
+	degraded, starts, filler, _ := open(533, state, damaged)
+	fillCrowdedPVHost(t, filler, homes[1:])
+	input := degraded.Tree().SemanticInput(semdriver.Filter{})
+	if _, err := input.Capture(ctx, semdriver.Filter{}); semreg.ErrorIdentifier(err) != semreg.BoundsExceeded {
+		t.Fatalf("full capture on the crowded host = %v, want bounds exceeded", err)
+	}
+	query := relationQuery(assignments)
+	if _, err := input.ReadRelations(ctx, query); semreg.ErrorIdentifier(err) != semreg.RevisionConflict {
+		t.Fatalf("relation read with a damaged sibling = %v, want revision conflict", err)
+	}
+	for i, config := range configs[:2] {
+		key := semdriver.InstanceKey(config.Instance)
+		before := capturePVAsset(t, input, healthy[i].AssetID)
+		(&legacyHost{host: degraded.Runtime}).setDesired(t, ctx, life.Ref{Driver: modbusKind, Instance: key}, life.MethodStart)
+		select {
+		case observation := <-starts:
+			got := capturePVAsset(t, input, healthy[i].AssetID)
+			t.Logf("%s with unavailable coverage: start = %v, facts = %d, relations = %d", key, observation.err, len(got.Facts), len(got.Relations))
+			powers := candidatesOf(got, "pv.ac.aggregate_active_power")
+			want := []semreg.Decimal{{Coefficient: "533", Exponent10: -1}, {Coefficient: "35", Exponent10: 1}}[i]
+			if observation.err != nil || len(got.Facts) == 0 || len(got.Facts) != len(healthy[i].Facts) ||
+				len(powers) != 1 || powers[0].Value == nil || powers[0].Value.Quantity == nil || powers[0].Value.Quantity.Number != want ||
+				!reflect.DeepEqual(got.Relations, before.Relations) || !reflect.DeepEqual(resourceKinds(got), resourceKinds(healthy[i])) {
+				t.Errorf("%s: want the same resources and relations, and %d facts including %s × 10^%d W",
+					key, len(healthy[i].Facts), want.Coefficient, want.Exponent10)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	assertCrowdedAssignments(t, input, homes[0], assignments)
+	if t.Failed() {
+		return
+	}
+	if err := degraded.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reopen the intact checkpoint to restore complete coverage.
+	recovered, starts, _, _ := open(649, checkpoint, "")
+	input = recovered.Tree().SemanticInput(semdriver.Filter{})
+	if cut, err := input.Capture(ctx, semdriver.Filter{}); err != nil || len(cut.Ref.NotIncluded) != 0 {
+		t.Fatalf("full capture after recovery: %v, missing %v", err, cut.Ref.NotIncluded)
+	}
+	for i, config := range configs[:2] {
+		got := startCrowdedPV(t, recovered, config, starts)
+		if len(got.Facts) != len(healthy[i].Facts) || len(got.Relations) != len(healthy[i].Relations)-1 {
+			t.Errorf("%s after recovery: %d facts and %d relations, want %d and %d",
+				config.Instance, len(got.Facts), len(got.Relations), len(healthy[i].Facts), len(healthy[i].Relations)-1)
+		}
+	}
+	assertCrowdedAssignments(t, input, homes[0], assignments)
+}
+
+func assertCrowdedAssignments(t *testing.T, input semdriver.SemanticInput, asset semreg.AssetID, want []semreg.RelationInstance) {
+	t.Helper()
+	if got := capturePVAsset(t, input, asset).Relations; !reflect.DeepEqual(got, want) {
+		t.Errorf("operator relations = %+v, want %+v", got, want)
+	}
+}
+
+func damagePVRecoveryRecords(t *testing.T, state string, instance life.InstanceID) {
+	t.Helper()
+	path := filepath.Join(state, "lifecycle", "runtime-control.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var control, recovery, payload map[string]json.RawMessage
+	var journal []byte
+	var owners []map[string]json.RawMessage
+	if err := errors.Join(json.Unmarshal(raw, &control), json.Unmarshal(control["recovery"], &recovery),
+		json.Unmarshal(recovery["payload"], &journal), json.Unmarshal(journal, &payload), json.Unmarshal(payload["owners"], &owners)); err != nil {
+		t.Fatal(err)
+	}
+	marshal := func(value any) json.RawMessage {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return encoded
+	}
+	for _, owner := range owners {
+		if string(owner["instance"]) == string(marshal(instance)) {
+			owner["records"] = json.RawMessage("null")
+			payload["owners"] = marshal(owners)
+			journal = marshal(payload)
+			recovery["payload"] = marshal(journal)
+			recovery["payload_sha256"] = marshal(fmt.Sprintf("%x", sha256.Sum256(journal)))
+			control["recovery"] = marshal(recovery)
+			if err := os.WriteFile(path, marshal(control), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatalf("no persisted recovery owner for %s", instance)
 }
 
 type crowdedPVFactory struct {
