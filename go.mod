@@ -4,7 +4,7 @@ go 1.22
 
 require (
 	github.com/Project-Helianthus/helianthus-modbus v0.3.1-0.20261227075924-805e402e631c
-	github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261229004251-0df873b874ec
+	github.com/Project-Helianthus/helianthus-semreg v0.0.0-20261229070025-63f3ee6d7718
 )
 
 require (

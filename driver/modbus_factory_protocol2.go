@@ -419,7 +419,8 @@ func publishProtocolII(ctx context.Context, session *endpointPublicationSession,
 	if err := fillProtocolIIGraph(&graph, identity, table, payload, template); err != nil {
 		return err
 	}
-	cut, err := session.captureRelations(ctx, stamp.AssetID)
+	stated := graph.relations(stamp, protocolIITopology(graph))
+	cut, err := session.captureRelations(ctx, stamp.AssetID, stated)
 	if err != nil {
 		return err
 	}
@@ -433,7 +434,7 @@ func publishProtocolII(ctx context.Context, session *endpointPublicationSession,
 		session.withdrawUnstated(batch)
 		// The options configure no array, so an array relation is not this
 		// endpoint's to end.
-		cut.state(batch, graph.relations(stamp, protocolIITopology(graph)))
+		cut.state(batch, stated)
 	})
 	if err != nil {
 		return err

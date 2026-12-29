@@ -57,25 +57,24 @@ func stageSunSpecPV(ctx context.Context, session *endpointPublicationSession, ow
 	if err := owner.Attach(&publication, attached...); err != nil {
 		return err
 	}
-	cut, err := session.captureRelations(ctx, stamp.AssetID)
+	graph := tcpPublicationGraph{sunSpecRevision: session.sunSpecRevision, family: "pv", profile: "sunspec.inverter.monitoring"}
+	for _, node := range publication.Nodes {
+		graph.nodes = append(graph.nodes, tcpPublicationNode(node))
+	}
+	for _, fact := range publication.Facts {
+		graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
+	}
+	stated := graph.relations(stamp, publication)
+	cut, err := session.captureRelations(ctx, stamp.AssetID, stated)
 	if err != nil {
 		return err
 	}
 	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
-		graph := tcpPublicationGraph{sunSpecRevision: session.sunSpecRevision, family: "pv", profile: "sunspec.inverter.monitoring"}
-		for _, node := range publication.Nodes {
-			graph.nodes = append(graph.nodes, tcpPublicationNode(node))
-		}
-		for _, fact := range publication.Facts {
-			graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
-		}
 		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cutOfAsset(cut.SemanticCut, stamp.AssetID)))
 		session.updateGraph(batch)
-		stated := graph.relations(stamp, publication)
-		if cut.assetOnly {
-			cut.state(batch, stated)
-		} else {
-			updateRelations(batch, cut.SemanticCut, stated, nil)
+		cut.state(batch, stated)
+		if !cut.assetOnly && (cut.scoped == nil || unchangedSince(cut.SemanticCut, batch)) {
+			endUnstatedRelations(batch, cut.SemanticCut, stated, nil)
 		}
 	})
 	if err != nil {
@@ -337,21 +336,64 @@ func relationKey(relation semreg.RelationInstance) semreg.RelationKey {
 
 type relationCapture struct {
 	semdriver.SemanticCut
+	scoped    *semdriver.RelationRead
 	assetOnly bool
 }
 
-// captureRelations reads the snapshots of every asset, because another asset can
-// hold a relation to a resource of this one. A host can hold more snapshots than
-// one cut admits. The publication then reads its own asset alone, so that its
-// values do not depend on the number of the other assets.
-func (s *endpointPublicationSession) captureRelations(ctx context.Context, asset semreg.AssetID) (relationCapture, error) {
-	cut, err := s.SemanticInput().Capture(ctx, semdriver.Filter{})
-	var refused *semreg.Error
-	if errors.As(err, &refused) && refused.ID == semreg.BoundsExceeded {
-		local, err := s.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{asset}})
-		return relationCapture{SemanticCut: local, assetOnly: true}, err
+// captureRelations falls back to one asset for resources and to the committed
+// records at the proposed relation ends for assignments across the host.
+func (s *endpointPublicationSession) captureRelations(ctx context.Context, asset semreg.AssetID, stated []semreg.RelationInstance) (relationCapture, error) {
+	input := s.SemanticInput()
+	cut, err := input.Capture(ctx, semdriver.Filter{})
+	if err != nil && semreg.ErrorIdentifier(err) != semreg.BoundsExceeded {
+		return relationCapture{SemanticCut: cut}, err
 	}
-	return relationCapture{SemanticCut: cut}, err
+	if err == nil && len(cut.Ref.NotIncluded) == 0 {
+		return relationCapture{SemanticCut: cut}, nil
+	}
+	local, err := input.Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{asset}})
+	if err != nil {
+		return relationCapture{}, err
+	}
+	reader, ok := input.(semdriver.RelationSemanticInput)
+	if !ok {
+		return relationCapture{SemanticCut: local, assetOnly: true}, nil
+	}
+	if len(stated) == 0 {
+		return relationCapture{SemanticCut: local}, nil
+	}
+	read, err := reader.ReadRelations(ctx, relationQuery(stated))
+	if err != nil {
+		return relationCapture{}, err
+	}
+	return relationCapture{SemanticCut: local, scoped: &read}, nil
+}
+
+func relationQuery(stated []semreg.RelationInstance) semdriver.RelationQuery {
+	var query semdriver.RelationQuery
+	seen := make(map[semreg.RelationAbsenceKey]bool)
+	add := func(definition semreg.ElementRef, resource semreg.ResourceID, side semreg.AbsenceSide) {
+		end := semreg.RelationAbsenceKey{Definition: definition, Resource: resource, Side: side}
+		if !seen[end] {
+			query.Ends = append(query.Ends, end)
+			seen[end] = true
+		}
+	}
+	packRelation := func(pack, id semreg.DefinitionID) semreg.ElementRef {
+		return semreg.PackElement(semreg.DefinitionRef{Pack: semreg.PackRef{ID: pack, Version: "1.0.0"}, ID: id, Version: "1.0.0"})
+	}
+	for _, relation := range stated {
+		add(relation.Definition, relation.From, semreg.AbsenceFrom)
+		add(relation.Definition, relation.To, semreg.AbsenceTo)
+		switch relation.Definition.ID {
+		case "pv.relation.inverter_phase":
+			add(packRelation("helianthus.pack.infrastructure", "infrastructure.relation.circuit_phase"), relation.To, semreg.AbsenceTo)
+			add(packRelation("helianthus.pack.evse", "evse.relation.connector_phase"), relation.To, semreg.AbsenceTo)
+		case "pv.relation.inverter_string":
+			add(packRelation("helianthus.pack.pv", "pv.relation.array_string"), relation.To, semreg.AbsenceTo)
+		}
+	}
+	return query
 }
 
 // Publisher refuses a batch that withdraws relations when its asset has changed
@@ -432,16 +474,30 @@ func stateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, s
 // relation or absence elsewhere, so it only carries forward a held qualified
 // assignment when the driver's earlier epoch is being replaced.
 func (c relationCapture) state(batch *semreg.PublicationBatch, stated []semreg.RelationInstance) {
-	held := heldRelations(c.SemanticCut)
+	observed := c.SemanticCut
+	if c.scoped != nil {
+		var records semreg.Snapshot
+		for _, row := range c.scoped.Relations {
+			records.Relations = append(records.Relations, row.Relation)
+		}
+		for _, row := range c.scoped.Absences {
+			records.RelationAbsences = append(records.RelationAbsences, row.Absence)
+		}
+		observed = semdriver.SemanticCut{Snapshots: []semreg.Snapshot{records}}
+	}
+	held := heldRelations(observed)
+	local := heldRelations(cutOfAsset(c.SemanticCut, batch.AssetID))
 	for _, relation := range stated {
-		if excludedByAbsence(c.SemanticCut, relation) {
+		if excludedByAbsence(observed, relation) {
 			continue
 		}
-		former, ok := held[relationKey(relation)]
-		if joined, byOperator := joinedElsewhere(c.SemanticCut, relation); joined {
-			if !c.assetOnly && ok && byOperator && former.BasisClass == semreg.RelationGateRule &&
-				ofTheSameEpoch(former.Origin, relation.Origin) && unchangedSince(c.SemanticCut, batch) {
-				batch.RelationWithdrawals = append(batch.RelationWithdrawals, relationKey(relation))
+		key := relationKey(relation)
+		former, ok := held[key]
+		if joined, byOperator := joinedElsewhere(observed, relation); joined {
+			own := local[key]
+			if !c.assetOnly && byOperator && own.BasisClass == semreg.RelationGateRule &&
+				ofTheSameEpoch(own.Origin, relation.Origin) && unchangedSince(c.SemanticCut, batch) {
+				batch.RelationWithdrawals = append(batch.RelationWithdrawals, key)
 			}
 			continue
 		}
@@ -467,13 +523,17 @@ func unchangedSince(cut semdriver.SemanticCut, batch *semreg.PublicationBatch) b
 // relation of a newly bound inverter or meter that the configuration no longer
 // states. It withdraws no relation of another asset in the cut.
 func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance, withdrawn map[semreg.ResourceID]bool) {
+	stateRelations(batch, cut, stated)
+	endUnstatedRelations(batch, cut, stated, withdrawn)
+}
+
+func endUnstatedRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance, withdrawn map[semreg.ResourceID]bool) {
 	bound := make(map[semreg.ResourceID]bool)
 	for _, link := range batch.IdentityLinkUpserts {
 		if link.Resource != nil && link.State == semreg.LinkQualified {
 			bound[*link.Resource] = true
 		}
 	}
-	stateRelations(batch, cut, stated)
 	current := make(map[semreg.RelationKey]bool)
 	for _, relation := range stated {
 		current[relationKey(relation)] = true
