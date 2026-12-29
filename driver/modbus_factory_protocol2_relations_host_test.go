@@ -64,7 +64,6 @@ func (h protocolIIHost) commitRelations(t *testing.T, instance semdriver.Instanc
 // The host already exceeds the full-cut limit when either PV instance starts.
 func TestPVPublicationsDoNotDependOnTheNumberOfOtherAssets(t *testing.T) {
 	t.Parallel()
-	ctx := managedStepContext(t)
 	port := protocolIIPort("east", 325)
 	configs := []semdriver.Config{
 		protocolIIHostConfig("east", "MID", ""),
@@ -72,7 +71,7 @@ func TestPVPublicationsDoNotDependOnTheNumberOfOtherAssets(t *testing.T) {
 	}
 	host, started, publisher, remote := startCrowdedPVHost(t, configs, port)
 	input := host.Tree().SemanticInput(semdriver.Filter{})
-	if _, err := input.Capture(ctx, semdriver.Filter{}); semreg.ErrorIdentifier(err) != semreg.BoundsExceeded {
+	if _, err := input.Capture(managedStepContext(t), semdriver.Filter{}); semreg.ErrorIdentifier(err) != semreg.BoundsExceeded {
 		t.Fatalf("full capture before either start = %v, want bounds exceeded", err)
 	}
 
@@ -239,7 +238,18 @@ func openCrowdedPVHost(t *testing.T, state string, configs []semdriver.Config, p
 	return protocolIIHost{Runtime: rt, starts: map[semdriver.InstanceKey]startObservation{}}, started, publisher, homes
 }
 
+// fillCrowdedPVHost publishes one snapshot for each filler home. The host
+// validates every home of a commit under the context of that commit, so each
+// group is a commit with a step deadline of its own.
 func fillCrowdedPVHost(t *testing.T, publisher *runtime.OwnedPublication, homes []semreg.AssetID) {
+	t.Helper()
+	const group = 32
+	for start := 0; start < len(homes); start += group {
+		commitFillerAssets(t, publisher, homes[start:min(start+group, len(homes))])
+	}
+}
+
+func commitFillerAssets(t *testing.T, publisher *runtime.OwnedPublication, homes []semreg.AssetID) {
 	t.Helper()
 	ctx := managedStepContext(t)
 	// Each filler home needs only a source descriptor to contribute a committed snapshot.
@@ -250,10 +260,10 @@ func fillCrowdedPVHost(t *testing.T, publisher *runtime.OwnedPublication, homes 
 	}
 	add, err := publisher.Stage(ctx, batches...)
 	if err != nil {
-		t.Fatalf("stage %d filler assets: %v", len(homes), err)
+		t.Fatalf("stage %d filler assets from %s: %v", len(homes), homes[0], err)
 	}
 	if err := add.Commit(ctx); err != nil {
-		t.Fatalf("commit %d filler assets: %v", len(homes), err)
+		t.Fatalf("commit %d filler assets from %s: %v", len(homes), homes[0], err)
 	}
 }
 
@@ -300,11 +310,7 @@ func TestPVPublicationsKeepMeasurementsWhenRelationCoverageIsUnavailable(t *test
 	damagePVRecoveryRecords(t, state, damaged)
 
 	degraded, starts, filler, _ := open(533, state, damaged)
-	// Each group uses a separate durable commit so recovery does not have to
-	// append all filler records to the damaged journal in one operation.
-	middle := len(homes) / 2
-	fillCrowdedPVHost(t, filler, homes[1:middle])
-	fillCrowdedPVHost(t, filler, homes[middle:])
+	fillCrowdedPVHost(t, filler, homes[1:])
 	input := degraded.Tree().SemanticInput(semdriver.Filter{})
 	if _, err := input.Capture(managedStepContext(t), semdriver.Filter{}); semreg.ErrorIdentifier(err) != semreg.BoundsExceeded {
 		t.Fatalf("full capture on the crowded host = %v, want bounds exceeded", err)
