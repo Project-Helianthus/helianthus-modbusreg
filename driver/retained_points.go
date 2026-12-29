@@ -29,6 +29,7 @@ const (
 	classInverter = "inverter"
 	classBattery  = "battery"
 	classMeter    = "meter"
+	classCharger  = "charger"
 
 	unitKelvin       semreg.DefinitionID = "unit.kelvin"
 	unitJoule        semreg.DefinitionID = "unit.joule"
@@ -63,7 +64,7 @@ var pointUnits = func() map[string]pointUnit {
 	}
 	// A percentage of a reference stays a percentage. A percentage for each
 	// second, minute, volt or hertz is a rate, which no family holds.
-	for _, unit := range []string{"%", "Pct", "% WMax", "% VRef", "% WRef", "%WHRtg", "% AhrRtg",
+	for _, unit := range []string{"%", "percent", "Pct", "% WMax", "% VRef", "% WRef", "%WHRtg", "% AhrRtg",
 		"% VArMax", "% VArAval", "% WChaMax", "% WDisChaMax", "% WGra"} {
 		units[unit] = scaledUnit("unit.percent", 1, 1)
 	}
@@ -149,9 +150,20 @@ func tcpPointWindows(options tcpOptions) map[string]pointWindow {
 	}
 }
 
-// declare is the one place that declares a point: one node of its device class
-// with one member. A channel is an index the protocol pages define.
+// declare declares a point that takes the samples of hold and absent.
 func (p *retainedPoints) declare(key pointKey, unit semreg.DefinitionID) error {
+	return p.declareHeld(key, unit, func() (retainedSample, bool) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		sample, ok := p.samples[key]
+		return sample, ok
+	})
+}
+
+// declareHeld is the one place that declares a point: one node of its device
+// class with one member. A channel is an index the protocol pages define. Held
+// returns the last sample from retained state and sends no request.
+func (p *retainedPoints) declareHeld(key pointKey, unit semreg.DefinitionID, held func() (retainedSample, bool)) error {
 	p.declaring.Lock()
 	defer p.declaring.Unlock()
 	if p.declared[key] {
@@ -173,7 +185,11 @@ func (p *retainedPoints) declare(key pointKey, unit semreg.DefinitionID) error {
 	spec := semdriver.MemberSpec{Local: semdriver.MemberID(key.name), Schema: schema, Units: unit,
 		Mode: "retained", Channel: key.channel, Scope: "diagnostic"}
 	if err := p.registry.ObserveMember(node, spec, func(context.Context) (semdriver.NativeObservation, error) {
-		return p.observation(key, time.Now()), nil
+		sample, ok := held()
+		if !ok {
+			return semdriver.NativeObservation{Absent: true}, nil
+		}
+		return sample.observation(time.Now()), nil
 	}); err != nil {
 		return err
 	}
@@ -187,6 +203,15 @@ func (p *retainedPoints) hold(key pointKey, unit pointUnit, value *big.Rat, rece
 	if err := p.declare(key, unit.unit); err != nil {
 		return err
 	}
+	sample := p.sample(key, unit, value, received)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.samples[key] = sample
+	return nil
+}
+
+// sample converts an observation to the unit of its point.
+func (p *retainedPoints) sample(key pointKey, unit pointUnit, value *big.Rat, received time.Time) retainedSample {
 	window := p.windows[key.class]
 	sample := retainedSample{received: received, fresh: window.telemetry}
 	if unit.unit == unitJoule || unit.unit == unitKilowattHour {
@@ -197,10 +222,7 @@ func (p *retainedPoints) hold(key pointKey, unit pointUnit, value *big.Rat, rece
 		number, _ := converted.Add(converted, unit.offset).Float64()
 		sample.number = strconv.AppendFloat(nil, number, 'g', -1, 64)
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.samples[key] = sample
-	return nil
+	return sample
 }
 
 // absent declares a point of which no observation is held: the device marks it
@@ -215,22 +237,16 @@ func (p *retainedPoints) absent(key pointKey, unit pointUnit) error {
 	return nil
 }
 
-func (p *retainedPoints) observation(key pointKey, now time.Time) semdriver.NativeObservation {
-	p.mu.Lock()
-	sample, ok := p.samples[key]
-	p.mu.Unlock()
-	if !ok {
-		return semdriver.NativeObservation{Absent: true}
-	}
-	age := max(now.Sub(sample.received), 0)
+func (s retainedSample) observation(now time.Time) semdriver.NativeObservation {
+	age := max(now.Sub(s.received), 0)
 	elapsed := semreg.Uint64(strconv.FormatInt(int64(age), 10))
 	observation := semdriver.NativeObservation{
 		Age: &elapsed, Freshness: semreg.FreshnessStale,
 		ReceivedAt: &semreg.TimePoint{ClockID: "clock.utc", UncertaintyNS: "0",
-			UnixNanoseconds: semreg.Int64(strconv.FormatInt(sample.received.UnixNano(), 10))},
+			UnixNanoseconds: semreg.Int64(strconv.FormatInt(s.received.UnixNano(), 10))},
 	}
-	if sample.number != nil && age < sample.fresh {
-		observation.Encoded = slices.Clone(sample.number)
+	if s.number != nil && age < s.fresh {
+		observation.Encoded = slices.Clone(s.number)
 		observation.Freshness = semreg.FreshnessFresh
 	}
 	return observation

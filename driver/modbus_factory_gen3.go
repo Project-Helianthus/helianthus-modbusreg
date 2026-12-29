@@ -127,7 +127,7 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 		if err := charger.Start(ctx, session); err != nil {
 			return describeChargerFailure(err)
 		}
-		return i.registerChargerMethods(ctx, session, charger)
+		return i.registerCharger(ctx, session, charger)
 	}
 	writer, err := write.NewWriter(write.Config{
 		Reader: charger, Publication: charger.Publication(),
@@ -143,6 +143,16 @@ func (i *gen3Instance) Start(ctx context.Context, session semdriver.Session) err
 	}
 	if err := charger.StartWithSetting(ctx, session, writer.Start); err != nil {
 		return describeChargerFailure(err)
+	}
+	return i.registerCharger(ctx, session, charger)
+}
+
+// registerCharger declares the retained points and the native methods of a
+// started charger.
+func (i *gen3Instance) registerCharger(ctx context.Context, session semdriver.Session, charger *reader.ChargerReader) error {
+	points := newRetainedPoints(session, map[string]pointWindow{classCharger: bothKinds(i.options.Freshness)})
+	if err := points.declareCharger(i.options.Charger, charger); err != nil {
+		return errors.Join(err, i.Stop(ctx).Err)
 	}
 	return i.registerChargerMethods(ctx, session, charger)
 }
