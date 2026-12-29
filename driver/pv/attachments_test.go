@@ -132,3 +132,30 @@ func TestRelationsCarryTheirOwnerAndBasis(t *testing.T) {
 		}
 	}
 }
+
+func TestRelateStatesAGateRuleOnTheInverter(t *testing.T) {
+	for _, tc := range []struct {
+		relation semreg.DefinitionID
+		inverter semreg.ResourceID
+	}{
+		{"pv.relation.system_inverter", "to"},
+		{"pv.relation.inverter_input", "from"},
+		{"pv.relation.inverter_phase", "from"},
+	} {
+		var pub Publication
+		pub.Relate(tc.relation, storageNode("from"), storageNode("to"), "a_rule")
+		relations := pub.TopologyRelations("source.a", "epoch.a", func(id semreg.ResourceID) semreg.NativeBindingID { return semreg.NativeBindingID("binding." + id) })
+		if len(relations) != 1 {
+			t.Fatalf("%s: relations %+v", tc.relation, relations)
+		}
+		got := relations[0]
+		if err := got.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if got.Definition != semreg.PackElement(pvDef(tc.relation)) || got.From != "from" || got.To != "to" || got.BasisClass != semreg.RelationGateRule ||
+			*got.Origin.BindingID != semreg.NativeBindingID("binding."+tc.inverter) ||
+			!reflect.DeepEqual(got.Basis, []semreg.EvidenceRef{evidence("evidence.gate_rule", string(tc.relation), "a_rule")}) {
+			t.Fatalf("%s: relation %+v", tc.relation, got)
+		}
+	}
+}

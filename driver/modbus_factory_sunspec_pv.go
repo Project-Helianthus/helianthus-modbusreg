@@ -57,21 +57,25 @@ func stageSunSpecPV(ctx context.Context, session *endpointPublicationSession, ow
 	if err := owner.Attach(&publication, attached...); err != nil {
 		return err
 	}
-	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{stamp.AssetID}})
+	graph := tcpPublicationGraph{sunSpecRevision: session.sunSpecRevision, family: "pv", profile: "sunspec.inverter.monitoring"}
+	for _, node := range publication.Nodes {
+		graph.nodes = append(graph.nodes, tcpPublicationNode(node))
+	}
+	for _, fact := range publication.Facts {
+		graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
+	}
+	stated := graph.relations(stamp, publication)
+	cut, err := session.captureRelations(ctx, stamp.AssetID, stated)
 	if err != nil {
 		return err
 	}
 	batch, err := session.Prepare(func(batch *semreg.PublicationBatch) {
-		graph := tcpPublicationGraph{sunSpecRevision: session.sunSpecRevision, family: "pv", profile: "sunspec.inverter.monitoring"}
-		for _, node := range publication.Nodes {
-			graph.nodes = append(graph.nodes, tcpPublicationNode(node))
-		}
-		for _, fact := range publication.Facts {
-			graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
-		}
-		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
+		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cutOfAsset(cut.SemanticCut, stamp.AssetID)))
 		session.updateGraph(batch)
-		updateRelations(batch, cut, graph.relations(stamp, publication), nil)
+		cut.state(batch, stated)
+		if !cut.assetOnly && (cut.scoped == nil || unchangedSince(cut.SemanticCut, batch)) {
+			endUnstatedRelations(batch, cut.SemanticCut, stated, nil)
+		}
 	})
 	if err != nil {
 		return err
@@ -330,28 +334,223 @@ func relationKey(relation semreg.RelationInstance) semreg.RelationKey {
 	return semreg.RelationKey{Definition: relation.Definition, From: relation.From, To: relation.To}
 }
 
-// updateRelations adds each stated relation the graph does not hold. It
-// withdraws the relations of a withdrawn inverter or meter, and the array or
-// grid-connection relation of a newly bound inverter or meter that the
-// configuration no longer states. A gate rule of an earlier source epoch ends
-// with its binding.
+type relationCapture struct {
+	semdriver.SemanticCut
+	scoped              *semdriver.RelationRead
+	assetOnly           bool
+	coverageUnavailable bool
+}
+
+// captureRelations falls back to one asset for resources and to the committed
+// records at the proposed relation ends for assignments across the host.
+func (s *endpointPublicationSession) captureRelations(ctx context.Context, asset semreg.AssetID, stated []semreg.RelationInstance) (relationCapture, error) {
+	input := s.SemanticInput()
+	cut, err := input.Capture(ctx, semdriver.Filter{})
+	if err != nil && semreg.ErrorIdentifier(err) != semreg.BoundsExceeded {
+		return relationCapture{SemanticCut: cut}, err
+	}
+	if err == nil && len(cut.Ref.NotIncluded) == 0 {
+		return relationCapture{SemanticCut: cut}, nil
+	}
+	local, err := input.Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{asset}})
+	if err != nil {
+		return relationCapture{}, err
+	}
+	reader, ok := input.(semdriver.RelationSemanticInput)
+	if !ok {
+		return relationCapture{SemanticCut: local, assetOnly: true}, nil
+	}
+	if len(stated) == 0 {
+		return relationCapture{SemanticCut: local}, nil
+	}
+	read, err := reader.ReadRelations(ctx, relationQuery(stated))
+	if semreg.ErrorIdentifier(err) == semreg.RevisionConflict {
+		if err := ctx.Err(); err != nil {
+			return relationCapture{}, err
+		}
+		// ReadRelations reports a revision conflict when recovery leaves
+		// committed ownership incomplete. The local resources can still be used.
+		return relationCapture{SemanticCut: local, assetOnly: true, coverageUnavailable: true}, nil
+	}
+	if err != nil {
+		return relationCapture{}, err
+	}
+	return relationCapture{SemanticCut: local, scoped: &read}, nil
+}
+
+func relationQuery(stated []semreg.RelationInstance) semdriver.RelationQuery {
+	var query semdriver.RelationQuery
+	seen := make(map[semreg.RelationAbsenceKey]bool)
+	add := func(definition semreg.ElementRef, resource semreg.ResourceID, side semreg.AbsenceSide) {
+		end := semreg.RelationAbsenceKey{Definition: definition, Resource: resource, Side: side}
+		if !seen[end] {
+			query.Ends = append(query.Ends, end)
+			seen[end] = true
+		}
+	}
+	packRelation := func(pack, id semreg.DefinitionID) semreg.ElementRef {
+		return semreg.PackElement(semreg.DefinitionRef{Pack: semreg.PackRef{ID: pack, Version: "1.0.0"}, ID: id, Version: "1.0.0"})
+	}
+	for _, relation := range stated {
+		add(relation.Definition, relation.From, semreg.AbsenceFrom)
+		add(relation.Definition, relation.To, semreg.AbsenceTo)
+		switch relation.Definition.ID {
+		case "pv.relation.inverter_phase":
+			add(packRelation("helianthus.pack.infrastructure", "infrastructure.relation.circuit_phase"), relation.To, semreg.AbsenceTo)
+			add(packRelation("helianthus.pack.evse", "evse.relation.connector_phase"), relation.To, semreg.AbsenceTo)
+		case "pv.relation.inverter_string":
+			add(packRelation("helianthus.pack.pv", "pv.relation.array_string"), relation.To, semreg.AbsenceTo)
+		}
+	}
+	return query
+}
+
+// Publisher refuses a batch that withdraws relations when its asset has changed
+// since the batch was prepared. A withdrawal names its relation by the key
+// alone, and the host stamps the batch with the revision it finds at the stage,
+// so the batch could otherwise end a record that has replaced the known one.
+func (s *endpointPublicationSession) Publisher() semdriver.Publisher {
+	return relationPublisher{Publisher: s.Session.Publisher(), session: s.Session}
+}
+
+type relationPublisher struct {
+	semdriver.Publisher
+	session semdriver.Session
+}
+
+func (p relationPublisher) Begin(ctx context.Context) (semdriver.PublicationTransaction, error) {
+	tx, err := p.Publisher.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &relationTransaction{PublicationTransaction: tx, session: p.session}, nil
+}
+
+type relationTransaction struct {
+	semdriver.PublicationTransaction
+	session semdriver.Session
+	// prepared is the asset revision of a staged batch that withdraws relations.
+	prepared *semreg.Uint64
+}
+
+func (t *relationTransaction) Stage(batch semreg.PublicationBatch) error {
+	if len(batch.RelationWithdrawals) != 0 {
+		t.prepared = &batch.ExpectedSemanticRevision
+	}
+	return t.PublicationTransaction.Stage(batch)
+}
+
+func (t *relationTransaction) Commit(ctx context.Context) error {
+	if t.prepared != nil {
+		current, err := t.session.Prepare(nil)
+		if err == nil && current.ExpectedSemanticRevision != *t.prepared {
+			err = &semreg.Error{ID: semreg.RevisionConflict, Detail: "relation withdrawal of a changed asset"}
+		}
+		if err != nil {
+			return errors.Join(err, t.Abort(ctx))
+		}
+	}
+	return t.PublicationTransaction.Commit(ctx)
+}
+
+// RetireOwnedDeclaredCandidate passes a certification retirement to the host.
+func (t *relationTransaction) RetireOwnedDeclaredCandidate(key semreg.FactKey, id semreg.CandidateID) error {
+	retirer, ok := t.PublicationTransaction.(interface {
+		RetireOwnedDeclaredCandidate(semreg.FactKey, semreg.CandidateID) error
+	})
+	if !ok {
+		return fmt.Errorf("candidate retirement is unavailable on %T", t.PublicationTransaction)
+	}
+	return retirer.RetireOwnedDeclaredCandidate(key, id)
+}
+
+// stateRelations adds each stated relation the graph does not hold. A gate rule
+// of an earlier epoch of the same source ends with its binding, which can be in
+// the batch that binds the inverter again, so it is stated anew. A held operator
+// relation has no epoch and is kept, and so is the relation of another source,
+// which that source alone may replace. A relation with a held absence at one of
+// its ends is left out, because the graph refuses a batch that states both. So is
+// a relation whose far end is already joined to another resource, because the
+// graph then marks both relations as a conflict. When an operator joined it
+// there, the publication also ends the gate rule that it holds itself for the
+// stated relation, unless the asset has changed since the cut. It ends no other
+// relation.
+func stateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance) {
+	relationCapture{SemanticCut: cut}.state(batch, stated)
+}
+
+// A local capture can witness an existing assignment. It cannot rule out a
+// relation or absence elsewhere, so it only carries forward a held qualified
+// assignment when the driver's earlier epoch is being replaced.
+func (c relationCapture) state(batch *semreg.PublicationBatch, stated []semreg.RelationInstance) {
+	if c.coverageUnavailable {
+		return
+	}
+	observed := c.SemanticCut
+	if c.scoped != nil {
+		var records semreg.Snapshot
+		for _, row := range c.scoped.Relations {
+			records.Relations = append(records.Relations, row.Relation)
+		}
+		for _, row := range c.scoped.Absences {
+			records.RelationAbsences = append(records.RelationAbsences, row.Absence)
+		}
+		observed = semdriver.SemanticCut{Snapshots: []semreg.Snapshot{records}}
+	}
+	held := heldRelations(observed)
+	local := heldRelations(cutOfAsset(c.SemanticCut, batch.AssetID))
+	for _, relation := range stated {
+		if excludedByAbsence(observed, relation) {
+			continue
+		}
+		key := relationKey(relation)
+		former, ok := held[key]
+		if joined, byOperator := joinedElsewhere(observed, relation); joined {
+			own := local[key]
+			if !c.assetOnly && byOperator && own.BasisClass == semreg.RelationGateRule &&
+				ofTheSameEpoch(own.Origin, relation.Origin) && unchangedSince(c.SemanticCut, batch) {
+				batch.RelationWithdrawals = append(batch.RelationWithdrawals, key)
+			}
+			continue
+		}
+		if c.assetOnly && (!ok || former.State != semreg.LinkQualified) {
+			continue
+		}
+		if !ok || ofAnEarlierEpoch(former.Origin, relation.Origin) {
+			batch.RelationUpserts = append(batch.RelationUpserts, relation)
+		}
+	}
+}
+
+// unchangedSince reports whether the asset of the batch still has the revision
+// that the cut holds.
+func unchangedSince(cut semdriver.SemanticCut, batch *semreg.PublicationBatch) bool {
+	return slices.ContainsFunc(cut.Snapshots, func(snapshot semreg.Snapshot) bool {
+		return snapshot.AssetID == batch.AssetID && snapshot.Revisions.Semantic == batch.ExpectedSemanticRevision
+	})
+}
+
+// updateRelations states the relations of a publication. It also withdraws the
+// relations of a withdrawn inverter or meter, and the array or grid-connection
+// relation of a newly bound inverter or meter that the configuration no longer
+// states. It withdraws no relation of another asset in the cut.
 func updateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance, withdrawn map[semreg.ResourceID]bool) {
+	stateRelations(batch, cut, stated)
+	endUnstatedRelations(batch, cut, stated, withdrawn)
+}
+
+func endUnstatedRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance, withdrawn map[semreg.ResourceID]bool) {
 	bound := make(map[semreg.ResourceID]bool)
 	for _, link := range batch.IdentityLinkUpserts {
 		if link.Resource != nil && link.State == semreg.LinkQualified {
 			bound[*link.Resource] = true
 		}
 	}
-	held := heldRelations(cut)
 	current := make(map[semreg.RelationKey]bool)
 	for _, relation := range stated {
-		key := relationKey(relation)
-		current[key] = true
-		if !held[key] {
-			batch.RelationUpserts = append(batch.RelationUpserts, relation)
-		}
+		current[relationKey(relation)] = true
 	}
-	for key := range held {
+	for key := range heldRelations(cutOfAsset(cut, batch.AssetID)) {
 		if current[key] {
 			continue
 		}
@@ -425,14 +624,89 @@ func endUnconfiguredMeterRelations(batch *semreg.PublicationBatch, cut semdriver
 	batch.RelationWithdrawals = slices.Compact(batch.RelationWithdrawals)
 }
 
-func heldRelations(cut semdriver.SemanticCut) map[semreg.RelationKey]bool {
-	held := make(map[semreg.RelationKey]bool)
+// cutOfAsset is the part of a cut that holds the snapshot of one asset.
+func cutOfAsset(cut semdriver.SemanticCut, asset semreg.AssetID) semdriver.SemanticCut {
+	cut.Snapshots = slices.DeleteFunc(slices.Clone(cut.Snapshots), func(snapshot semreg.Snapshot) bool { return snapshot.AssetID != asset })
+	return cut
+}
+
+func heldRelations(cut semdriver.SemanticCut) map[semreg.RelationKey]semreg.RelationInstance {
+	held := make(map[semreg.RelationKey]semreg.RelationInstance)
 	for _, snapshot := range cut.Snapshots {
 		for _, relation := range snapshot.Relations {
-			held[relationKey(relation)] = true
+			held[relationKey(relation)] = relation
 		}
 	}
 	return held
+}
+
+// excludedByAbsence reports whether the graph holds the statement that an end of
+// the relation has no relation of its definition. An absence of an earlier epoch
+// of the same source ends with its binding and excludes nothing.
+func excludedByAbsence(cut semdriver.SemanticCut, relation semreg.RelationInstance) bool {
+	for _, snapshot := range cut.Snapshots {
+		for _, absence := range snapshot.RelationAbsences {
+			atEnd := absence.Side == semreg.AbsenceFrom && absence.Resource == relation.From ||
+				absence.Side == semreg.AbsenceTo && absence.Resource == relation.To
+			if atEnd && absence.Definition == relation.Definition && !ofAnEarlierEpoch(absence.Origin, relation.Origin) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// joinedElsewhere reports whether the graph joins the far end of a PV topology
+// relation to another resource by the same definition or by another one that
+// excludes it, and whether an operator configured such a relation. The catalog
+// admits one PV system for an inverter and one inverter for an input, a string
+// or a phase. A relation of an earlier epoch of the same source ends with its
+// binding and joins nothing.
+func joinedElsewhere(cut semdriver.SemanticCut, relation semreg.RelationInstance) (joined, byOperator bool) {
+	switch relation.Definition.ID {
+	case "pv.relation.system_inverter", "pv.relation.inverter_input", "pv.relation.inverter_string", "pv.relation.inverter_phase":
+	default:
+		return false, false
+	}
+	for _, snapshot := range cut.Snapshots {
+		for _, held := range snapshot.Relations {
+			if excludesDefinition(held.Definition, relation.Definition) && held.To == relation.To && held.From != relation.From &&
+				(held.State == semreg.LinkQualified || held.State == semreg.LinkConflict) && !ofAnEarlierEpoch(held.Origin, relation.Origin) {
+				joined = true
+				byOperator = byOperator || held.Origin.Kind == semreg.OriginOperator
+			}
+		}
+	}
+	return joined, byOperator
+}
+
+// excludesDefinition reports whether one resource cannot be the far end of a
+// held and of a stated relation from different resources. By the catalog a
+// resource is part of one other at most, across all containment definitions.
+// The definitions named here are the others that contain a phase or a string.
+func excludesDefinition(held, stated semreg.ElementRef) bool {
+	switch stated.ID {
+	case "pv.relation.inverter_phase":
+		return held == stated || held.ID == "infrastructure.relation.circuit_phase" || held.ID == "evse.relation.connector_phase"
+	case "pv.relation.inverter_string":
+		return held == stated || held.ID == "pv.relation.array_string"
+	}
+	return held == stated
+}
+
+// ofAnEarlierEpoch reports whether a held record is of the source that states a
+// relation now and of another epoch of that source. The host gives a held record
+// a binding identifier of its own, so the bindings do not compare.
+func ofAnEarlierEpoch(former, next semreg.OriginRef) bool {
+	return former.SourceID != nil && next.SourceID != nil && *former.SourceID == *next.SourceID &&
+		former.SourceEpochID != nil && next.SourceEpochID != nil && *former.SourceEpochID != *next.SourceEpochID
+}
+
+// ofTheSameEpoch reports whether a held record is of the source and the epoch
+// that state a relation now.
+func ofTheSameEpoch(former, next semreg.OriginRef) bool {
+	return former.SourceID != nil && next.SourceID != nil && *former.SourceID == *next.SourceID &&
+		former.SourceEpochID != nil && next.SourceEpochID != nil && *former.SourceEpochID == *next.SourceEpochID
 }
 
 func sortRelationKeys(keys []semreg.RelationKey) { slices.SortFunc(keys, compareRelationKeys) }

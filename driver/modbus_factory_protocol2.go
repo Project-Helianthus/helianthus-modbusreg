@@ -419,18 +419,22 @@ func publishProtocolII(ctx context.Context, session *endpointPublicationSession,
 	if err := fillProtocolIIGraph(&graph, identity, table, payload, template); err != nil {
 		return err
 	}
-	cut, err := session.SemanticInput().Capture(ctx, semdriver.Filter{})
+	stated := graph.relations(stamp, protocolIITopology(graph))
+	cut, err := session.captureRelations(ctx, stamp.AssetID, stated)
 	if err != nil {
 		return err
 	}
 	batch, err := session.Session.Prepare(func(batch *semreg.PublicationBatch) {
-		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
+		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut.SemanticCut))
 		// A later cycle states the source as the first one did.
 		if session.source.SourceID != "" {
 			batch.SourceUpserts[0] = session.source
 		}
 		session.updateGraph(batch)
 		session.withdrawUnstated(batch)
+		// The options configure no array, so an array relation is not this
+		// endpoint's to end.
+		cut.state(batch, stated)
 	})
 	if err != nil {
 		return err
