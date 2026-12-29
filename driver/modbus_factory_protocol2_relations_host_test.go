@@ -250,15 +250,14 @@ func fillCrowdedPVHost(t *testing.T, publisher *runtime.OwnedPublication, homes 
 	}
 	add, err := publisher.Stage(ctx, batches...)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("stage %d filler assets: %v", len(homes), err)
 	}
 	if err := add.Commit(ctx); err != nil {
-		t.Fatal(err)
+		t.Fatalf("commit %d filler assets: %v", len(homes), err)
 	}
 }
 
 func TestPVPublicationsKeepMeasurementsWhenRelationCoverageIsUnavailable(t *testing.T) {
-	t.Parallel()
 	state := t.TempDir()
 	configs := []semdriver.Config{
 		protocolIIHostConfig("east", "MID", ""),
@@ -285,16 +284,15 @@ func TestPVPublicationsKeepMeasurementsWhenRelationCoverageIsUnavailable(t *test
 	slices.SortFunc(assignments, func(a, b semreg.RelationInstance) int {
 		return compareRelationKeys(relationKey(a), relationKey(b))
 	})
-	ctx := managedStepContext(t)
 	source := sunSpecSource(semreg.PublicationBatch{SourceID: crowdedFiller, ObservedAt: receipttime.At(time.Now())}, "test")
-	if err := publisher.Publish(ctx, semreg.PublicationBatch{AssetID: homes[0], SourceID: crowdedFiller,
+	if err := publisher.Publish(managedStepContext(t), semreg.PublicationBatch{AssetID: homes[0], SourceID: crowdedFiller,
 		SourceUpserts: []semreg.SourceDescriptor{source}, ResourceUpserts: []semreg.Resource{system}, RelationUpserts: assignments}); err != nil {
 		t.Fatal(err)
 	}
 	for _, config := range configs {
 		host.setDesired(t, semdriver.InstanceKey(config.Instance), life.MethodStop, life.ObservedStopped)
 	}
-	if err := host.Close(ctx); err != nil {
+	if err := host.Close(managedStepContext(t)); err != nil {
 		t.Fatal(err)
 	}
 	checkpoint := copyOfState(t, state)
@@ -302,18 +300,23 @@ func TestPVPublicationsKeepMeasurementsWhenRelationCoverageIsUnavailable(t *test
 	damagePVRecoveryRecords(t, state, damaged)
 
 	degraded, starts, filler, _ := open(533, state, damaged)
-	fillCrowdedPVHost(t, filler, homes[1:])
+	// Each group uses a separate durable commit so recovery does not have to
+	// append all filler records to the damaged journal in one operation.
+	middle := len(homes) / 2
+	fillCrowdedPVHost(t, filler, homes[1:middle])
+	fillCrowdedPVHost(t, filler, homes[middle:])
 	input := degraded.Tree().SemanticInput(semdriver.Filter{})
-	if _, err := input.Capture(ctx, semdriver.Filter{}); semreg.ErrorIdentifier(err) != semreg.BoundsExceeded {
+	if _, err := input.Capture(managedStepContext(t), semdriver.Filter{}); semreg.ErrorIdentifier(err) != semreg.BoundsExceeded {
 		t.Fatalf("full capture on the crowded host = %v, want bounds exceeded", err)
 	}
 	query := relationQuery(assignments)
-	if _, err := input.ReadRelations(ctx, query); semreg.ErrorIdentifier(err) != semreg.RevisionConflict {
+	if _, err := input.ReadRelations(managedStepContext(t), query); semreg.ErrorIdentifier(err) != semreg.RevisionConflict {
 		t.Fatalf("relation read with a damaged sibling = %v, want revision conflict", err)
 	}
 	for i, config := range configs[:2] {
 		key := semdriver.InstanceKey(config.Instance)
 		before := capturePVAsset(t, input, healthy[i].AssetID)
+		ctx := managedStepContext(t)
 		(&legacyHost{host: degraded.Runtime}).setDesired(t, ctx, life.Ref{Driver: modbusKind, Instance: key}, life.MethodStart)
 		select {
 		case observation := <-starts:
@@ -335,14 +338,14 @@ func TestPVPublicationsKeepMeasurementsWhenRelationCoverageIsUnavailable(t *test
 	if t.Failed() {
 		return
 	}
-	if err := degraded.Close(ctx); err != nil {
+	if err := degraded.Close(managedStepContext(t)); err != nil {
 		t.Fatal(err)
 	}
 
 	// Reopen the intact checkpoint to restore complete coverage.
 	recovered, starts, _, _ := open(649, checkpoint, "")
 	input = recovered.Tree().SemanticInput(semdriver.Filter{})
-	if cut, err := input.Capture(ctx, semdriver.Filter{}); err != nil || len(cut.Ref.NotIncluded) != 0 {
+	if cut, err := input.Capture(managedStepContext(t), semdriver.Filter{}); err != nil || len(cut.Ref.NotIncluded) != 0 {
 		t.Fatalf("full capture after recovery: %v, missing %v", err, cut.Ref.NotIncluded)
 	}
 	for i, config := range configs[:2] {
