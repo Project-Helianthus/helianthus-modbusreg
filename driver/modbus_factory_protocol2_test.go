@@ -208,8 +208,11 @@ func (f protocolIIHostFactory) Construct(ctx context.Context, plan semdriver.Ins
 	if err != nil {
 		return nil, err
 	}
-	if inverter, ok := instance.(inspectedInstance).Instance.(*protocolIIInstance); ok {
-		inverter.open = f.ports[plan.Instance].open
+	switch typed := instance.(inspectedInstance).Instance.(type) {
+	case *protocolIIInstance:
+		typed.open = f.ports[plan.Instance].open
+	case *growattInstance:
+		typed.open = f.ports[plan.Instance].open
 	}
 	return instance, nil
 }
@@ -223,14 +226,20 @@ type protocolIIHost struct {
 // ended. A SunSpec chain can be one of them.
 func startProtocolIIHost(t *testing.T, state string, ports map[semdriver.InstanceKey]*serialReplay, configs ...semdriver.Config) protocolIIHost {
 	t.Helper()
+	return startProtocolIIHostWithAssets(t, state, ports, nil, managedHostOptions(managedStepContext(t), 512), configs...)
+}
+
+func startProtocolIIHostWithAssets(t *testing.T, state string, ports map[semdriver.InstanceKey]*serialReplay, assets map[semdriver.InstanceKey]semreg.AssetID, options runtime.HostOptions, configs ...semdriver.Config) protocolIIHost {
+	t.Helper()
 	ctx := managedStepContext(t)
 	started := make(chan startObservation, len(configs))
 	instances := make([]life.InstanceConfig, 0, len(configs))
 	for _, config := range configs {
-		instances = append(instances, life.InstanceConfig{Driver: modbusKind, Instance: semdriver.InstanceKey(config.Instance), Enabled: true, Config: config})
+		key := semdriver.InstanceKey(config.Instance)
+		instances = append(instances, life.InstanceConfig{Driver: modbusKind, Instance: key, Enabled: true, Config: config, Asset: assets[key]})
 	}
 	host, err := runtime.OpenHost(ctx, life.Installation{Key: "installation.test", Bridge: "bridge.test", StateDir: state, Instances: instances},
-		managedHostOptions(ctx, 512), protocolIIHostFactory{inspectedFactory: inspectedFactory{Factory: new(Factory), started: started}, ports: ports})
+		options, protocolIIHostFactory{inspectedFactory: inspectedFactory{Factory: new(Factory), started: started}, ports: ports})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,11 +255,14 @@ func startProtocolIIHost(t *testing.T, state string, ports map[semdriver.Instanc
 	for range configs {
 		select {
 		case start := <-started:
-			if chain, ok := start.instance.(*sunSpecInstance); ok {
-				out.starts[chain.instance] = start
-				continue
+			switch instance := start.instance.(type) {
+			case *sunSpecInstance:
+				out.starts[instance.instance] = start
+			case *growattInstance:
+				out.starts[instance.instance] = start
+			case *protocolIIInstance:
+				out.starts[instance.instance] = start
 			}
-			out.starts[start.instance.(*protocolIIInstance).instance] = start
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}

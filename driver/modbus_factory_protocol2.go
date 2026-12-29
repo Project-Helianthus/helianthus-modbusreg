@@ -424,7 +424,7 @@ func publishProtocolII(ctx context.Context, session *endpointPublicationSession,
 		return err
 	}
 	batch, err := session.Session.Prepare(func(batch *semreg.PublicationBatch) {
-		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut))
+		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cut.SemanticCut))
 		// A later cycle states the source as the first one did.
 		if session.source.SourceID != "" {
 			batch.SourceUpserts[0] = session.source
@@ -433,7 +433,7 @@ func publishProtocolII(ctx context.Context, session *endpointPublicationSession,
 		session.withdrawUnstated(batch)
 		// The options configure no array, so an array relation is not this
 		// endpoint's to end.
-		stateRelations(batch, cut, graph.relations(stamp, protocolIITopology(graph)))
+		cut.state(batch, graph.relations(stamp, protocolIITopology(graph)))
 	})
 	if err != nil {
 		return err

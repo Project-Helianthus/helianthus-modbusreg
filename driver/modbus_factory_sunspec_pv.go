@@ -69,9 +69,14 @@ func stageSunSpecPV(ctx context.Context, session *endpointPublicationSession, ow
 		for _, fact := range publication.Facts {
 			graph.facts = append(graph.facts, tcpPublicationFact{resource: fact.Node.ID, candidate: fact.Candidate})
 		}
-		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cutOfAsset(cut, stamp.AssetID)))
+		graph.fillBatch(batch, stamp, template.Origin, existingTCPResources(cutOfAsset(cut.SemanticCut, stamp.AssetID)))
 		session.updateGraph(batch)
-		updateRelations(batch, cut, graph.relations(stamp, publication), nil)
+		stated := graph.relations(stamp, publication)
+		if cut.assetOnly {
+			cut.state(batch, stated)
+		} else {
+			updateRelations(batch, cut.SemanticCut, stated, nil)
+		}
 	})
 	if err != nil {
 		return err
@@ -330,17 +335,23 @@ func relationKey(relation semreg.RelationInstance) semreg.RelationKey {
 	return semreg.RelationKey{Definition: relation.Definition, From: relation.From, To: relation.To}
 }
 
+type relationCapture struct {
+	semdriver.SemanticCut
+	assetOnly bool
+}
+
 // captureRelations reads the snapshots of every asset, because another asset can
 // hold a relation to a resource of this one. A host can hold more snapshots than
 // one cut admits. The publication then reads its own asset alone, so that its
 // values do not depend on the number of the other assets.
-func (s *endpointPublicationSession) captureRelations(ctx context.Context, asset semreg.AssetID) (semdriver.SemanticCut, error) {
+func (s *endpointPublicationSession) captureRelations(ctx context.Context, asset semreg.AssetID) (relationCapture, error) {
 	cut, err := s.SemanticInput().Capture(ctx, semdriver.Filter{})
 	var refused *semreg.Error
 	if errors.As(err, &refused) && refused.ID == semreg.BoundsExceeded {
-		return s.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{asset}})
+		local, err := s.SemanticInput().Capture(ctx, semdriver.Filter{Assets: []semreg.AssetID{asset}})
+		return relationCapture{SemanticCut: local, assetOnly: true}, err
 	}
-	return cut, err
+	return relationCapture{SemanticCut: cut}, err
 }
 
 // Publisher refuses a batch that withdraws relations when its asset has changed
@@ -414,17 +425,27 @@ func (t *relationTransaction) RetireOwnedDeclaredCandidate(key semreg.FactKey, i
 // stated relation, unless the asset has changed since the cut. It ends no other
 // relation.
 func stateRelations(batch *semreg.PublicationBatch, cut semdriver.SemanticCut, stated []semreg.RelationInstance) {
-	held := heldRelations(cut)
+	relationCapture{SemanticCut: cut}.state(batch, stated)
+}
+
+// A local capture can witness an existing assignment. It cannot rule out a
+// relation or absence elsewhere, so it only carries forward a held qualified
+// assignment when the driver's earlier epoch is being replaced.
+func (c relationCapture) state(batch *semreg.PublicationBatch, stated []semreg.RelationInstance) {
+	held := heldRelations(c.SemanticCut)
 	for _, relation := range stated {
-		if excludedByAbsence(cut, relation) {
+		if excludedByAbsence(c.SemanticCut, relation) {
 			continue
 		}
 		former, ok := held[relationKey(relation)]
-		if joined, byOperator := joinedElsewhere(cut, relation); joined {
-			if ok && byOperator && former.BasisClass == semreg.RelationGateRule && ofTheSameEpoch(former.Origin, relation.Origin) &&
-				unchangedSince(cut, batch) {
+		if joined, byOperator := joinedElsewhere(c.SemanticCut, relation); joined {
+			if !c.assetOnly && ok && byOperator && former.BasisClass == semreg.RelationGateRule &&
+				ofTheSameEpoch(former.Origin, relation.Origin) && unchangedSince(c.SemanticCut, batch) {
 				batch.RelationWithdrawals = append(batch.RelationWithdrawals, relationKey(relation))
 			}
+			continue
+		}
+		if c.assetOnly && (!ok || former.State != semreg.LinkQualified) {
 			continue
 		}
 		if !ok || ofAnEarlierEpoch(former.Origin, relation.Origin) {

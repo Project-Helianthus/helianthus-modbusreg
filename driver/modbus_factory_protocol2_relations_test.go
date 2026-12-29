@@ -9,11 +9,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/life"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/tree"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/v1/graph"
@@ -259,6 +262,11 @@ func TestProtocolIIKeepsAnOperatorRelationOfTheSameKey(t *testing.T) {
 // record stays, whether the change comes after its batch is prepared or before.
 func TestPublicationKeepsAnOperatorRelationThatReplacedItsOwn(t *testing.T) {
 	t.Parallel()
+	t.Run("replacement before the revision check", testReplacementBeforeRevisionCheck)
+	t.Run("replacement during the delegated commit", testReplacementDuringCommit)
+}
+
+func testReplacementBeforeRevisionCheck(t *testing.T) {
 	host, _, _ := startProtocolIIPair(t)
 	first := host.graphOf(t, "east")
 	_, own := systemInverterAbsence(t, first)
@@ -276,7 +284,7 @@ func TestPublicationKeepsAnOperatorRelationThatReplacedItsOwn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := func(batch *semreg.PublicationBatch) { stateRelations(batch, cut, []semreg.RelationInstance{held}) }
+	state := func(batch *semreg.PublicationBatch) { cut.state(batch, []semreg.RelationInstance{held}) }
 	early, err := session.Prepare(state)
 	if err != nil || !reflect.DeepEqual(early.RelationWithdrawals, []semreg.RelationKey{own}) {
 		t.Fatalf("the poll ends %+v: %v", early.RelationWithdrawals, err)
@@ -289,64 +297,160 @@ func TestPublicationKeepsAnOperatorRelationThatReplacedItsOwn(t *testing.T) {
 	if got := heldRelations(semdriver.SemanticCut{Snapshots: []semreg.Snapshot{seeded}})[own]; got.Origin.Kind != semreg.OriginOperator {
 		t.Fatalf("the operator relation is not held: %+v", got)
 	}
+	stale, err := session.Publisher().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = stale.Stage(early); err == nil {
+		err = stale.Commit(ctx)
+	} else if abortErr := stale.Abort(ctx); abortErr != nil {
+		t.Fatal(abortErr)
+	}
+	var refused *semreg.Error
+	if !errors.As(err, &refused) || refused.ID != semreg.RevisionConflict {
+		t.Fatalf("stale publication = %v, want revision conflict", err)
+	}
+	if got := host.assetOf(t, "east", first.AssetID); !reflect.DeepEqual(got.Relations, seeded.Relations) {
+		t.Fatalf("relations %+v, want %+v", got.Relations, seeded.Relations)
+	}
 	late, err := session.Prepare(state)
 	if err != nil || len(late.RelationWithdrawals) != 0 || len(late.RelationUpserts) != 0 {
 		t.Fatalf("the late batch ends %+v and states %+v: %v", late.RelationWithdrawals, late.RelationUpserts, err)
 	}
 	// The refused commit ends its transaction, so the next one can begin.
-	for _, batch := range []semreg.PublicationBatch{early, late} {
-		tx, err := session.Publisher().Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := tx.Stage(batch); err != nil {
-			t.Fatal(err)
-		}
-		var refused *semreg.Error
-		err = tx.Commit(ctx)
-		if stale := len(batch.RelationWithdrawals) != 0; stale != (errors.As(err, &refused) && refused.ID == semreg.RevisionConflict) || !stale && err != nil {
-			t.Fatalf("commit with withdrawals %+v = %v", batch.RelationWithdrawals, err)
-		}
-		if got := host.assetOf(t, "east", first.AssetID); !reflect.DeepEqual(got.Relations, seeded.Relations) {
-			t.Fatalf("relations %+v, want %+v", got.Relations, seeded.Relations)
-		}
+	tx, err := session.Publisher().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Stage(late); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := host.assetOf(t, "east", first.AssetID); !reflect.DeepEqual(got.Relations, seeded.Relations) {
+		t.Fatalf("relations %+v, want %+v", got.Relations, seeded.Relations)
 	}
 }
 
-// crowdedSession is the session of an instance on a host with more snapshots
-// than one cut admits. The graph refuses a cut that names no asset.
-type crowdedSession struct {
-	semdriver.ResourceIdentitySession
+// commitInterleave runs after the driver's commit check while leaving both
+// publication transactions and any retry to the real host.
+type commitInterleave struct {
+	semdriver.PublicationTransaction
+	beforeCommit func()
 }
 
-type crowdedInput struct{ semdriver.SemanticInput }
-
-func (s crowdedSession) SemanticInput() semdriver.SemanticInput {
-	return crowdedInput{s.ResourceIdentitySession.SemanticInput()}
+func (tx commitInterleave) Commit(ctx context.Context) error {
+	tx.beforeCommit()
+	return tx.PublicationTransaction.Commit(ctx)
 }
 
-func (i crowdedInput) Capture(ctx context.Context, filter semdriver.Filter) (semdriver.SemanticCut, error) {
-	if len(filter.Assets) == 0 {
-		_, err := graph.AssembleCut(make([]semreg.Snapshot, graph.MaxCutMembers+1), new(graph.Catalog), graph.CutPartial)
-		return semdriver.SemanticCut{}, err
+func testReplacementDuringCommit(t *testing.T) {
+	ctx := managedStepContext(t)
+	const shared semreg.AssetID = "asset:shared"
+	east := protocolIIPort("east", 325)
+	battery := serialCycleBattery()
+	sibling := battery.config()
+	publisher := semdriver.InstanceKey(sibling.Instance)
+	peer := newSerialReplay(battery, true)
+	peer.instance, peer.replies = sibling.Instance, battery.replies(t, 75)
+	host := startProtocolIIHostWithAssets(t, t.TempDir(), map[semdriver.InstanceKey]*serialReplay{"east": east, publisher: peer},
+		map[semdriver.InstanceKey]semreg.AssetID{"east": shared, publisher: shared}, managedHostOptions(ctx, 512),
+		protocolIIHostConfig("east", "MID", ""), sibling)
+	for _, key := range []semdriver.InstanceKey{"east", publisher} {
+		if err := host.starts[key].err; err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
 	}
-	return i.SemanticInput.Capture(ctx, filter)
+	east.await(t)
+	east.await(t)
+	session := &endpointPublicationSession{Session: host.starts["east"].session}
+	stamp, err := session.Prepare(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := host.assetOf(t, "east", shared)
+	var held semreg.RelationInstance
+	for _, relation := range first.Relations {
+		if relation.Definition.ID == "pv.relation.system_inverter" && relation.Origin.SourceID != nil && *relation.Origin.SourceID == stamp.SourceID {
+			held = relation
+			break
+		}
+	}
+	if held.From == "" {
+		t.Fatal("the first publisher has no system relation")
+	}
+	own := relationKey(held)
+	_, configured := operatorSystem(own)
+	configured.From, configured.Revision = own.From, "2"
+	host.commitRelations(t, "east", func(batch *semreg.PublicationBatch) {
+		batch.RelationUpserts = []semreg.RelationInstance{configured}
+	})
+	cut, err := session.captureRelations(ctx, shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := session.Prepare(func(batch *semreg.PublicationBatch) {
+		batch.RelationWithdrawals = []semreg.RelationKey{own}
+	})
+	if err != nil || !reflect.DeepEqual(stale.RelationWithdrawals, []semreg.RelationKey{own}) {
+		t.Fatalf("stale batch withdrawal = %v, prepare = %v", stale.RelationWithdrawals, err)
+	}
+	tx, err := session.Publisher().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Stage(stale); err != nil {
+		t.Fatal(err)
+	}
+	replacement := configured
+	replacement.Basis = []semreg.EvidenceRef{sunSpecEvidence("evidence.operator.configuration", "revised plant assignment")}
+	replacement.Origin = semreg.OriginRef{OriginID: "origin:operator:revised-plant", Kind: semreg.OriginOperator, Evidence: replacement.Basis}
+	previous := heldRelations(cut.SemanticCut)[own]
+	revision, err := strconv.ParseUint(string(previous.Revision), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement.Revision = semreg.Uint64(strconv.FormatUint(revision+1, 10))
+	var seeded semreg.Snapshot
+	guarded := tx.(*relationTransaction)
+	guarded.PublicationTransaction = commitInterleave{guarded.PublicationTransaction, func() {
+		host.commitRelations(t, publisher, func(batch *semreg.PublicationBatch) {
+			batch.RelationUpserts = []semreg.RelationInstance{replacement}
+		})
+		seeded = host.assetOf(t, "east", shared)
+	}}
+	err = tx.Commit(ctx)
+	after := host.assetOf(t, "east", shared)
+	var refused *semreg.Error
+	if !errors.As(err, &refused) || refused.ID != semreg.RevisionConflict || !reflect.DeepEqual(after.Relations, seeded.Relations) {
+		t.Fatalf("stale commit = %v, operator replacement survived = %t", err, reflect.DeepEqual(after.Relations, seeded.Relations))
+	}
+	if got := heldRelations(semdriver.SemanticCut{Snapshots: []semreg.Snapshot{after}})[own]; !reflect.DeepEqual(got, replacement) {
+		t.Fatalf("operator replacement = %+v", got)
+	}
+	east.set(func() { east.replies = protocolIIReplies(3, 533) })
+	east.step(t, "")
+	next := host.assetOf(t, "east", shared)
+	before, advanced := candidatesOf(after, "pv.ac.aggregate_active_power"), candidatesOf(next, "pv.ac.aggregate_active_power")
+	if len(before) != 1 || len(advanced) != 1 || !newReceipt(before[0], advanced[0]) {
+		t.Fatalf("subsequent poll: observation %+v after %+v", advanced, before)
+	}
+	if !reflect.DeepEqual(next.Relations, after.Relations) {
+		t.Fatal("the subsequent poll changed the operator assignment or other relations")
+	}
+	assertOperatorPath(t, host.Runtime, replacement, len(protocolIIRelations()))
 }
 
-// The values and relations of an endpoint are published at the start and in a
-// later cycle, however many other assets the host holds.
-func TestPVPublicationsDoNotDependOnTheNumberOfOtherAssets(t *testing.T) {
+func TestPVPublicationsAdvanceValuesAndRelationsOnNormalHosts(t *testing.T) {
 	t.Parallel()
 	ctx, west := managedStepContext(t), protocolIIPort("west", 417)
 	solar, storm := newGatewaySession(t, "solar-east"), &recordingTCPTestSession{growattTestSession: growattTestSession{instance: "west", members: map[string]semdriver.NativeReader{}}}
-	if _, err := (crowdedSession{solar}).SemanticInput().Capture(ctx, semdriver.Filter{}); semreg.ErrorIdentifier(err) != semreg.BoundsExceeded {
-		t.Fatalf("the cut of the host is admitted: %v", err)
-	}
 	chain := constructDefault(t, new(Factory), couplingSunSpecConfig(t, startNativePeer(t, twoInverterImage(t)), topologyPV)).(*sunSpecInstance)
-	startDefaultInstance(t, chain, crowdedSession{solar})
+	startDefaultInstance(t, chain, solar)
 	inverter := constructDefault(t, new(Factory), protocolIIHostConfig("west", "MAX", "")).(*protocolIIInstance)
 	inverter.open = west.open
-	startDefaultInstance(t, inverter, crowdedSession{storm})
+	startDefaultInstance(t, inverter, storm)
 	west.await(t)
 	west.await(t) // The first polled cycle waits.
 	chain.refresh(ctx)
@@ -366,6 +470,118 @@ func TestPVPublicationsDoNotDependOnTheNumberOfOtherAssets(t *testing.T) {
 		if len(former) == 0 || refreshed != len(former) || relations < 12 {
 			t.Errorf("%s: %d of %d values have a new receipt beside %d relations", name, refreshed, len(former), relations)
 		}
+	}
+}
+
+// TestPVPublicationsDoNotDependOnTheNumberOfOtherAssets checks an already
+// assigned inverter while the host crosses the size limit of a full cut.
+func TestPVPublicationsDoNotDependOnTheNumberOfOtherAssets(t *testing.T) {
+	t.Parallel()
+	ctx := managedStepContext(t)
+	const filler semreg.SourceID = "source:filler"
+	homes := make([]semreg.AssetID, graph.MaxCutMembers+1)
+	for index := range homes {
+		homes[index] = semreg.AssetID(fmt.Sprintf("asset:filler:%d", index))
+	}
+	options := managedHostOptions(ctx, 512)
+	options.HostPublicationGrants = []runtime.HostPublicationGrant{{Source: filler, Assets: homes}}
+	east, west := protocolIIPort("east", 325), protocolIIPort("west", 417)
+	host := startProtocolIIHostWithAssets(t, t.TempDir(), map[semdriver.InstanceKey]*serialReplay{"east": east, "west": west},
+		nil, options, protocolIIHostConfig("east", "MID", ""), protocolIIHostConfig("west", "MAX", ""))
+	for key, port := range map[semdriver.InstanceKey]*serialReplay{"east": east, "west": west} {
+		if err := host.starts[key].err; err != nil {
+			t.Fatal(err)
+		}
+		port.await(t)
+		port.await(t)
+	}
+	first, remote := host.graphOf(t, "east"), host.graphOf(t, "west")
+	_, own := systemInverterAbsence(t, first)
+	system, configured := operatorSystem(own)
+	host.commitRelations(t, "east", func(batch *semreg.PublicationBatch) {
+		batch.RelationWithdrawals = []semreg.RelationKey{own}
+	})
+	host.commitRelations(t, "west", func(batch *semreg.PublicationBatch) {
+		batch.ResourceUpserts = []semreg.Resource{system}
+		batch.RelationUpserts = []semreg.RelationInstance{configured}
+	})
+	assertOperatorPath(t, host.Runtime, configured, len(protocolIIRelations()))
+	local := host.assetOf(t, "east", first.AssetID)
+	assigned := host.assetOf(t, "west", remote.AssetID)
+	if names := topologyRelations(t, local); !slices.Equal(names, withoutSystemInverter()) {
+		t.Fatalf("local relations before the host grows = %v", names)
+	}
+
+	fill, err := host.OpenOwnedPublication(ctx, filler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp, err := host.starts["west"].session.Prepare(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := sunSpecSource(semreg.PublicationBatch{SourceID: filler, ObservedAt: stamp.ObservedAt}, "test")
+	batches := make([]semreg.PublicationBatch, 0, len(homes))
+	for _, home := range homes {
+		asset := system
+		asset.ResourceID = semreg.ResourceID("resource:" + string(home))
+		batches = append(batches, semreg.PublicationBatch{AssetID: home, SourceID: filler,
+			SourceUpserts: []semreg.SourceDescriptor{source}, ResourceUpserts: []semreg.Resource{asset}})
+	}
+	add, err := fill.Stage(ctx, batches...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := add.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.starts["east"].session.SemanticInput().Capture(ctx, semdriver.Filter{}); semreg.ErrorIdentifier(err) != semreg.BoundsExceeded {
+		t.Fatalf("full capture after adding %d snapshots = %v, want bounds exceeded", len(homes), err)
+	}
+
+	for _, power := range []int{533, 649} {
+		east.set(func() { east.replies = protocolIIReplies(3, power) })
+		east.step(t, "")
+		next := host.assetOf(t, "east", first.AssetID)
+		assertCrowdedOperatorPath(t, host, first.AssetID, remote.AssetID, configured)
+		if !reflect.DeepEqual(next.Relations, local.Relations) ||
+			!reflect.DeepEqual(host.assetOf(t, "west", remote.AssetID).Relations, assigned.Relations) {
+			t.Fatal("the poll changed the local topology or the remote assignment")
+		}
+		before, after := candidatesOf(local, "pv.ac.aggregate_active_power"), candidatesOf(next, "pv.ac.aggregate_active_power")
+		if len(before) != 1 || len(after) != 1 || !newReceipt(before[0], after[0]) {
+			t.Fatalf("observation %+v after %+v", after, before)
+		}
+		local = next
+	}
+}
+
+func assertCrowdedOperatorPath(t *testing.T, host protocolIIHost, local, remote semreg.AssetID, configured semreg.RelationInstance) {
+	t.Helper()
+	ctx := managedStepContext(t)
+	view, err := host.Tree().Capture(ctx, tree.CutOptions{Filter: semdriver.Filter{Assets: []semreg.AssetID{local, remote}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = view.Close() }()
+	walk, err := view.Traverse(ctx, graph.TraversalRequest{Entry: graph.EntryPoint{Kind: graph.EntryResource, Resource: configured.From},
+		Planes: []graph.PlaneID{graph.PlanePhysical}, Direction: graph.DirectionOutgoing, Depth: 8, PageSize: 256})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(walk.Page.Relations) != len(protocolIIRelations()) {
+		t.Fatalf("the scoped walk followed %d relations, want %d", len(walk.Page.Relations), len(protocolIIRelations()))
+	}
+	joined := false
+	for _, relation := range walk.Page.Relations {
+		if relation.State != semreg.LinkQualified {
+			t.Fatalf("the scoped walk follows %+v", relation)
+		}
+		joined = joined || relation.AssetID == remote && relation.Definition == configured.Definition &&
+			relation.From == configured.From && relation.To == configured.To
+	}
+	if !joined {
+		t.Fatal("the scoped walk missed the remote operator assignment")
 	}
 }
 
@@ -1016,6 +1232,19 @@ func TestUpdateRelationsRestatesAGateRuleOfAnEarlierEpoch(t *testing.T) {
 		if restated := len(batch.RelationUpserts) == 1; restated != test.restated || len(batch.RelationWithdrawals) != 0 {
 			t.Errorf("%s: stated %+v, ended %+v", test.name, batch.RelationUpserts, batch.RelationWithdrawals)
 		}
+	}
+
+	earlier := relation("source.a", "epoch.a", "binding@host")
+	earlier.State = semreg.LinkQualified
+	unseen := stated
+	unseen.To = "input-2"
+	local := relationCapture{SemanticCut: semdriver.SemanticCut{Snapshots: []semreg.Snapshot{
+		{Relations: []semreg.RelationInstance{earlier}},
+	}}, assetOnly: true}
+	var partial semreg.PublicationBatch
+	local.state(&partial, []semreg.RelationInstance{stated, unseen})
+	if !reflect.DeepEqual(partial.RelationUpserts, []semreg.RelationInstance{stated}) || len(partial.RelationWithdrawals) != 0 {
+		t.Errorf("local capture restated %+v, ended %+v", partial.RelationUpserts, partial.RelationWithdrawals)
 	}
 
 	// The cut holds the relations of every asset. The publication of a newly
