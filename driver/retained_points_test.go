@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/big"
 	"net"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/Project-Helianthus/helianthus-modbusreg/huawei"
 	"github.com/Project-Helianthus/helianthus-modbusreg/internal/sunspecfixture"
 	"github.com/Project-Helianthus/helianthus-modbusreg/sunspec"
+	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime"
 	"github.com/Project-Helianthus/helianthus-semreg/semreg/runtime/tree"
 	semreg "github.com/Project-Helianthus/helianthus-semreg/semreg/v1"
 	semdriver "github.com/Project-Helianthus/helianthus-semreg/semreg/v1/driver"
@@ -25,18 +27,56 @@ import (
 
 // readPoint is what a host draws from one point.
 type readPoint struct {
-	status  tree.Status
-	value   string
-	unit    semreg.DefinitionID
-	schema  semdriver.SchemaRef
-	channel string
-	age     time.Duration
-	held    bool
+	ref      tree.Ref
+	instance semdriver.InstanceKey
+	status   tree.Status
+	value    string
+	unit     semreg.DefinitionID
+	schema   semdriver.SchemaRef
+	channel  string
+	age      time.Duration
+	held     bool
+	received time.Time
+}
+
+// hostPointUnits lists the units a host draws, and whether each is a
+// temperature.
+var hostPointUnits = map[semreg.DefinitionID]bool{
+	"unit.kelvin": true, "unit.joule": false, "unit.kilowatt_hour": false, "unit.watt": false, "unit.second": false,
+	"unit.ratio": false, "unit.percent": false, "unit.count": false, "unit.hertz": false, "unit.ampere": false, "unit.volt": false,
+}
+
+var hostDeviceKind = regexp.MustCompile(`^native\.device\.[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
+
+// assertDeclaration checks one point as a host does before it draws it: the
+// contract, the device class, the mode, the name, the unit with its schema and
+// the canonical decimal of an index.
+func assertDeclaration(t *testing.T, node, member tree.Descriptor) {
+	t.Helper()
+	temperature, known := hostPointUnits[member.Unit]
+	schema := semdriver.SchemaRef("modbusreg.retained_point.number")
+	if temperature {
+		schema = "modbusreg.retained_point.temperature"
+	}
+	if node.Contract != "modbusreg.retained_point" || !hostDeviceKind.MatchString(string(node.NodeKind)) || member.Mode != "retained" ||
+		member.Local == "" || !known || member.Schema != schema {
+		t.Fatalf("a host draws no point from %s %s: %+v", node.Contract, node.NodeKind, member)
+	}
+	if member.Channel != "" {
+		if index, err := strconv.ParseUint(member.Channel, 10, 64); err != nil || strconv.FormatUint(index, 10) != member.Channel {
+			t.Fatalf("point %s has the index %q", member.Local, member.Channel)
+		}
+	}
 }
 
 // readPoints reads every retained point of the instance, keyed by device class,
 // point name and, for an indexed point, the index in brackets.
 func readPoints(t *testing.T, host *nativeTestHost) map[string]readPoint {
+	t.Helper()
+	return readInstancePoints(t, host.Runtime, host.session)
+}
+
+func readInstancePoints(t *testing.T, host *runtime.Runtime, session semdriver.Session) map[string]readPoint {
 	t.Helper()
 	ctx := managedStepContext(t)
 	cut, err := host.Cut(ctx)
@@ -44,7 +84,7 @@ func readPoints(t *testing.T, host *nativeTestHost) map[string]readPoint {
 		t.Fatal(err)
 	}
 	defer func() { _ = cut.Close() }()
-	root := host.session.Native().Root()
+	root := session.Native().Root()
 	points := map[string]readPoint{}
 	page := tree.Page{Size: 256, Filter: tree.Filter{Kind: tree.EntryNode, Contract: retainedPointContract}}
 	for {
@@ -62,9 +102,7 @@ func readPoints(t *testing.T, host *nativeTestHost) map[string]readPoint {
 				t.Fatalf("point node %s: %d members, %v", node.Ref, len(members.Entries), err)
 			}
 			member := members.Entries[0]
-			if member.Mode != "retained" {
-				t.Fatalf("point %s has mode %s", member.Local, member.Mode)
-			}
+			assertDeclaration(t, node, member)
 			key := strings.TrimPrefix(string(node.NodeKind), "native.device.") + "/" + member.Local
 			if member.Channel != "" {
 				key += "[" + member.Channel + "]"
@@ -76,7 +114,15 @@ func readPoints(t *testing.T, host *nativeTestHost) map[string]readPoint {
 			if err != nil {
 				t.Fatal(err)
 			}
-			point := readPoint{status: got.Status, value: string(got.Encoded), unit: member.Unit, schema: member.Schema, channel: member.Channel}
+			point := readPoint{ref: member.Ref, instance: member.Instance.Instance, status: got.Status, value: string(got.Encoded),
+				unit: member.Unit, schema: member.Schema, channel: member.Channel}
+			if got.ReceivedAt != nil {
+				nanoseconds, err := strconv.ParseInt(string(got.ReceivedAt.UnixNanoseconds), 10, 64)
+				if err != nil || got.ReceivedAt.ClockID != "clock.utc" {
+					t.Fatalf("point %s has the receipt %+v", member.Local, got.ReceivedAt)
+				}
+				point.received = time.Unix(0, nanoseconds)
+			}
 			if got.Age != nil {
 				nanoseconds, err := strconv.ParseInt(string(*got.Age), 10, 64)
 				if err != nil {

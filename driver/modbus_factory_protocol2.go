@@ -202,6 +202,7 @@ type protocolIIInstance struct {
 	identity      growatt.ProtocolIIIdentityObservation
 	applicability growatt.ProtocolIIFC04Applicability
 	receipt       modbus.RTUReadEvidence
+	points        *retainedPoints
 	serialInstance
 }
 
@@ -239,6 +240,7 @@ func (i *protocolIIInstance) Start(ctx context.Context, session semdriver.Sessio
 	// The cycles publish through one session, which keeps the native members and
 	// the records that are already published.
 	publication := &endpointPublicationSession{Session: newRetainedNativeSession(session)}
+	i.points = newRetainedPoints(session, map[string]pointWindow{classInverter: bothKinds(i.config.options.Freshness)})
 	read := func(ctx context.Context) error { return i.observe(ctx, publication, identity) }
 	first := time.Now()
 	if err = i.run(ctx, read); err == nil {
@@ -302,6 +304,9 @@ func (i *protocolIIInstance) observe(ctx context.Context, session *endpointPubli
 			IdentityObserved       bool   `json:"identity_observed"`
 		}{app.Family(), app.ExecutionUnit(), app.AutomaticQualification(), app.IdentityEvidence()})
 	}); err != nil {
+		return err
+	}
+	if err := i.points.holdProtocolII(telemetry, i.receipt.ReceiptWall); err != nil {
 		return err
 	}
 	return publishProtocolII(ctx, session, identity, i.config.options.Freshness, telemetry, i.receipt)
